@@ -308,6 +308,8 @@ Ideias, bugs e PRs são bem-vindos. Se for adicionar provider, siga o padrão de
 
 ## Limitações e roadmap
 
+Checklist de release e plano de lançamento para 1k★: [`docs/release-readiness.md`](docs/release-readiness.md).
+
 - MVP **Windows-first** (inclui multi-monitor: captura o monitor da janela em foco). macOS/Linux: só `--fake` por enquanto.
 - Não é full-duplex como o Skydive (vídeo contínuo + áudio tokens no modelo); o Dive loop é turno a turno com streaming de linhas e barge-in por fala. Modelos realtime (OpenAI Realtime, Gemini Live, Qwen-Omni-Realtime) estão no roadmap.
 - Sem modo "background" que age sem mover o cursor (o ponteiro se move suavemente para você acompanhar).
