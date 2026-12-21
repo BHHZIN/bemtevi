@@ -122,6 +122,7 @@ DEFAULTS: dict[str, Any] = {
         "hotkey": "ctrl+alt+b",
         "cwd": "",
         "opencode_agent": "",
+        "opencode_pure": True,
         "opencode_continue_latest": False,
         "hermes_continue_latest": False,
         "claude_model": "",

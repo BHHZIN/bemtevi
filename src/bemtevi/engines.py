@@ -50,8 +50,11 @@ def build_opencode_command(
     continue_last: bool = False,
     cwd: str | None = None,
     agent: str | None = None,
+    pure: bool = True,
 ) -> list[str]:
-    cmd = [exe, "run", "--format", "json"]
+    # `--pure` skips external OpenCode plugins (a broken goal plugin used to abort every prompt with
+    # "Unexpected server error"); MCP servers from opencode.json(c) still load.
+    cmd = [exe, "run"] + (["--pure"] if pure else []) + ["--format", "json"]
     if session_id:
         cmd += ["--session", session_id]
     elif continue_last:

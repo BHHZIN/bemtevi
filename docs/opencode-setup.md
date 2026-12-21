@@ -72,11 +72,12 @@ O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands
 - Se os comandos não aparecerem no menu `/`, confira `~/.config/opencode/commands/bemtevi*.md` e reinicie
   o OpenCode uma vez (ele recarrega comandos automaticamente ao salvar os arquivos).
 - `@bemtevi` em qualquer prompt do OpenCode carrega a skill sem comando.
-- O app também tem motores próprios: `bemtevi popup --engine opencode` chama `opencode run --format json
-  --session/--continue` e mostra a resposta em streaming na barra; `--engine claude-code` chama
-  `claude -p --output-format json`; `--engine hermes` chama `hermes chat`; `--engine dive` usa o planejador
-  configurado. Se o `opencode run` estiver indisponível no seu ambiente, use `/bemtevi` dentro do OpenCode ou
-  o motor `Dive`.
+- O app também tem motores próprios: `bemtevi popup --engine opencode` chama `opencode run --pure --format json
+  --session/--continue` (o `--pure` ignora plugins externos do OpenCode — um plugin de goal quebrado causava
+  `Unexpected server error`; desligue com `popup.opencode_pure=false`) e mostra a resposta em streaming na barra;
+  `--engine claude-code` chama `claude -p --output-format json`; `--engine hermes` chama `hermes chat`; `--engine dive`
+  usa o planejador configurado. Se o `opencode run` estiver indisponível no seu ambiente (por exemplo, chave expirada),
+  use `/bemtevi` dentro do OpenCode ou troque de motor na barra (Hermes, por exemplo).
 
 ## Voz no OpenCode
 

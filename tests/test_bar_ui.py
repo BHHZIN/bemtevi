@@ -6,7 +6,7 @@ from bemtevi import bar_ui
 from bemtevi.config import Config
 from bemtevi.engines import ClaudeCodeStreamParser, build_claude_code_command
 from bemtevi.mcp_server import _maybe_autostart_popup, popup_tool_action
-from bemtevi.popup import ENGINE_LABEL, ENGINES
+from bemtevi.popup import ENGINE_LABEL, ENGINES, PopupChat
 from bemtevi.ui import PALETTES, palette
 
 # ---------------------------------------------------------------------------
@@ -124,6 +124,7 @@ def test_mcp_popup_autostart_flags_and_spawn(monkeypatch):
     monkeypatch.delenv("BEMTEVI_NO_AUTOSTART", raising=False)
     cfg = Config()
     assert cfg.get("popup.autostart") is True
+    assert cfg.get("popup.opencode_pure") is True
     spawned: list[dict] = []
 
     class ImmediateThread:
@@ -157,6 +158,22 @@ def test_mcp_popup_autostart_flags_and_spawn(monkeypatch):
     assert not spawned
 
 
+def test_popup_single_instance_mutex():
+    import sys
+
+    if sys.platform != "win32":
+        return
+    a = PopupChat(Config())
+    b = PopupChat(Config())
+    assert a._acquire_single_instance() is True
+    try:
+        assert b._acquire_single_instance() is False
+    finally:
+        a._release_single_instance()
+    assert b._acquire_single_instance() is True
+    b._release_single_instance()
+
+
 def test_cli_and_defaults_for_floating_bar():
     from bemtevi.cli import build_parser
 
@@ -169,3 +186,4 @@ def test_cli_and_defaults_for_floating_bar():
     assert cfg.get("popup.compact_style") == "bar"
     assert cfg.get("popup.bar_width") == 780 and cfg.get("popup.bar_height") == 640
     assert cfg.get("popup.autostart") is True
+    assert cfg.get("popup.opencode_pure") is True

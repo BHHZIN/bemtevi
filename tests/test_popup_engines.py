@@ -35,10 +35,13 @@ def test_build_hermes_command():
 
 def test_build_opencode_command():
     cmd = build_opencode_command("opencode", "olá", cwd=r"C:\proj")
-    assert cmd[:4] == ["opencode", "run", "--format", "json"]
+    # --pure skips external OpenCode plugins (broken goal plugin used to abort prompts with "Unexpected server error")
+    assert cmd[:5] == ["opencode", "run", "--pure", "--format", "json"]
     assert "--continue" not in cmd and "--session" not in cmd
     assert cmd[cmd.index("--dir") + 1] == r"C:\proj"
     assert cmd[-1] == "olá"
+    cmd_plugins = build_opencode_command("opencode", "olá", pure=False)
+    assert cmd_plugins[:4] == ["opencode", "run", "--format", "json"]
 
     cmd2 = build_opencode_command("opencode", "continua", session_id="ses_123")
     assert cmd2[cmd2.index("--session") + 1] == "ses_123" and "--continue" not in cmd2

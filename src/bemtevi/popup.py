@@ -291,6 +291,7 @@ class PopupChat(BaseHUD):
         self._recorder = None
         self._closed = False
         self._ctl_server: socket.socket | None = None
+        self._single_mutex = None
         self._token = uuid.uuid4().hex[:16]
         self._stt_lock = threading.Lock()
         self._confirm_win = None
@@ -1633,6 +1634,7 @@ class PopupChat(BaseHUD):
             cmd = build_opencode_command(
                 exe, text, session_id=self.oc_session, continue_last=(self.oc_continue and not self.oc_session),
                 cwd=self.cwd, agent=str(self.cfg.get("popup.opencode_agent", "") or "") or None,
+                pure=bool(self.cfg.get("popup.opencode_pure", True)),
             )
             parser = OpenCodeStreamParser()
             label = "OpenCode"
@@ -1687,7 +1689,20 @@ class PopupChat(BaseHUD):
         elif t == "error":
             self._turn_error = True
             self._end_stream()
-            self._add_assistant(str(ev.get("text", "erro"))[:500], "error")
+            msg = str(ev.get("text", "erro"))[:500]
+            self._add_assistant(msg, "error")
+            self._set_status("erro do motor — veja a conversa", "error")
+            low = msg.lower()
+            if any(k in low for k in ("api key", "api_key", "unauthorized", "expired", "invalid key", "401")):
+                self._add_chip(
+                    "dica: renove/atualize a chave do provedor no harness (ex.: OpenCode Console) ou troque de motor na barra (ex.: Hermes)",
+                    "chip_warn",
+                )
+            elif "unexpected server error" in low:
+                self._add_chip(
+                    "dica: plugin externo do harness falhou; o motor OpenCode roda com --pure — tente de novo ou troque de motor",
+                    "chip_warn",
+                )
         elif t == "exit":
             self._end_stream()
             sid = ev.get("session_id")
@@ -1716,8 +1731,9 @@ class PopupChat(BaseHUD):
                 tail = " | ".join(ev.get("tail") or [])[:220]
                 msg = f"{ENGINE_LABEL[kind]} saiu com código {code}" + (f": {tail}" if tail else "")
                 if kind == "opencode":
-                    msg += " — se o CLI do OpenCode estiver com problema, use o motor Dive ou digite /bemtevi dentro do OpenCode."
+                    msg += " — se o CLI do OpenCode estiver com problema, use o motor Hermes ou digite /bemtevi dentro do OpenCode."
                 self._add_assistant(msg, "error")
+                self._set_status("falhou — veja a conversa", "error")
             elif kind in ("opencode", "claude-code") and not self._turn_text.strip() and not self._turn_error:
                 self._add_chip(f"{ENGINE_LABEL[kind]} terminou sem texto de resposta", "chip")
             if code == 0 and not cancelled and not self._turn_error:
@@ -2946,16 +2962,59 @@ class PopupChat(BaseHUD):
             _state_file().unlink(missing_ok=True)
         except Exception:
             pass
+        self._release_single_instance()
         try:
             self.root.quit()
             self.root.destroy()
         except Exception:
             pass
 
+    def _acquire_single_instance(self) -> bool:
+        """Windows named mutex keyed by data_dir: prevents duplicate popup processes on a startup race."""
+        if not IS_WINDOWS:
+            return True
+        try:
+            import ctypes
+            import hashlib
+
+            name = "Local\\bemtevi-popup-" + hashlib.sha1(str(data_dir()).encode("utf-8")).hexdigest()[:16]
+            handle = ctypes.windll.kernel32.CreateMutexW(None, False, name)
+            err = ctypes.windll.kernel32.GetLastError()
+            if not handle:
+                return True
+            if err == 183:  # ERROR_ALREADY_EXISTS
+                ctypes.windll.kernel32.CloseHandle(handle)
+                return False
+            self._single_mutex = handle
+            return True
+        except Exception:
+            return True
+
+    def _release_single_instance(self) -> None:
+        handle = getattr(self, "_single_mutex", None)
+        self._single_mutex = None
+        if handle and IS_WINDOWS:
+            try:
+                import ctypes
+
+                ctypes.windll.kernel32.CloseHandle(handle)
+            except Exception:
+                pass
+
     def run(self) -> int:
+        if not self._acquire_single_instance():
+            # Another instance won the startup race: give it a moment to publish its control port, then show it.
+            for _ in range(30):
+                ok, _reply = popup_control("show", timeout=0.3)
+                if ok:
+                    return 0
+                time.sleep(0.15)
+            popup_control("reveal", timeout=0.5)
+            return 0
         ok_existing, _reply = popup_control("status", timeout=0.5)
         if ok_existing:
             popup_control("show")
+            self._release_single_instance()
             return 0
         self._setup_tk()
         # Runtime wires desktop + monitor; this popup is the HUD (confirmations show inline).
