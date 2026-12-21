@@ -44,6 +44,8 @@
 | `src/bemtevi/brain/providers/*` | `OpenAICompatProvider` (SSE, retries, catálogo), `OllamaProvider`, `FakeProvider`, `registry` (specs, cache, auto-effort) |
 | `src/bemtevi/runtime.py` | Junta tudo, gerencia tarefas em background (`Task`/`snapshot`), consentimento, `run_goal` |
 | `src/bemtevi/mcp_server.py` | Servidor MCP (stdio) com as ferramentas `bemtevi_*` |
+| `src/bemtevi/popup.py` | `PopupChat`: Dive Bar flutuante (Tk) — chat inline com bolhas, chips de ação, confirmação inline, voz PTT, 3 motores, servidor de controle local (single instance, `--show/--ask/--transcript`) |
+| `src/bemtevi/engines.py` | `HermesStreamParser` (`hermes chat -Q --format stream-json`, `--resume`), `OpenCodeStreamParser` (`opencode run --format json`, `--session/--continue`), builders de comando, `EngineRun` (subprocesso + eventos) |
 | `src/bemtevi/voice/*` | `Recorder`, `stt` (local/nuvem), `tts` (SAPI), `VoiceDaemon` (PTT → STT → roteador, barge-in) |
 | `src/bemtevi/integrations.py` | `setup hermes|opencode`, snippets MCP, status |
 | `skills/bemtevi/SKILL.md` | Skill (Hermes/OpenCode): regras, ferramentas, linguagem de comandos, segurança |
@@ -69,6 +71,31 @@
 - `planner_turn`: `ttft_ms` (requisição → 1ª linha), `first_action_ms` (requisição → 1º comando não-`say`), `total_ms`, `lines`, `usage`, `allowance` (OpenCode Go devolve `usage.opencode`).
 - `command`: `decision.verdict`, `action.ms` (inclui espera de confirmação), `ok/denied/dry_run/detail`.
 - Resumo: p50/p95 por etapa, contagens de ok/negados/dry-run/confirmações.
+
+## Popup (Dive Bar) e motores
+
+```
+bemtevi popup [--engine dive|opencode|hermes]
+   │
+   ├─ Tk root (overrideredirect, topmost, WDA_EXCLUDEFROMCAPTURE):
+   │    header (⠿ 🐦 bemtevi ● [Dive][OpenCode][Hermes] 🎤 ▴ ✕) + corpo expansível
+   │    transcript (Text com tags: user/assistant/chip/error) + confirm bar + entry
+   │
+   ├─ InputMonitor (hooks): Ctrl+Alt+Espaço = PTT (mostra popup + grava), Ctrl+Alt+B = mostrar/esconder,
+   │    Enter/Esc = confirmação inline, Esc×2 = parar tudo
+   ├─ Recorder + STT (faster-whisper local / nuvem) → transcrição vira mensagem do usuário
+   ├─ Runtime(hud=popup): motor Dive → run_goal(background, on_event=cb)
+   │    eventos: say → bolha do agente; action → chip; note/error → chip/bolha; done → fecha o turno
+   ├─ EngineRun(Hermes): hermes chat -Q --format stream-json -s bemtevi [--resume sid] --query=...
+   │    parser → text_delta (bolha em streaming), tool (chip), result (sessão/tokens), exit
+   ├─ EngineRun(OpenCode): opencode run --format json [--session sid|--continue] [--dir cwd] "texto"
+   │    parser tolerante → text_delta, tool, error, exit (captura sessionID p/ continuar)
+   └─ servidor TCP 127.0.0.1 (popup.json com pid/porta/token): show/hide/toggle/quit/ask/transcript/status
+```
+
+- Single instance: `bemtevi popup --show` fala com a instância em execução (ou faz spawn destacado).
+- O popup é o HUD do motor Dive: `ask_confirm` mostra a barra inline; `Enter/Esc` físicos chegam pelos hooks; `annotate` desenha os destaques nas mesmas janelas overlay excluídas da captura.
+- Confirmação inline: `Executor` bloqueia a thread do runner no `Future`; o UI resolve pelo botão, pelos atalhos Tk (quando focado) ou pelos hooks globais.
 
 ## Decisões de design
 

@@ -94,6 +94,16 @@ DEFAULTS: dict[str, Any] = {
         "max_record_s": 30,
     },
     "hud": {"enabled": True},
+    "popup": {
+        "engine": "dive",
+        "hotkey": "ctrl+alt+b",
+        "cwd": "",
+        "opencode_agent": "",
+        "opencode_continue_latest": False,
+        "hermes_continue_latest": False,
+        "width": 440,
+        "height": 580,
+    },
 }
 
 

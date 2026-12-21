@@ -43,6 +43,15 @@ bemtevi setup hermes --write       # skill + MCP snippet for Hermes Agent
 bemtevi setup opencode --write     # skill + MCP entry for OpenCode
 ```
 
+## Popup chat (Skydive-style) and buttons inside OpenCode / Hermes
+
+`bemtevi popup` (or just `bemtevi`) opens an always-on-top floating chat (Dive Bar): bubbles, streaming agent replies, action chips (`› click #12 · ok 225ms`), inline confirmation bar, push-to-talk mic button, Stop / New chat, and three engines — **Dive** (bemtevi's own planner), **OpenCode** (`opencode run --format json`, sessions continued with `--session`) and **Hermes** (`hermes chat -Q --format stream-json -s bemtevi`, then `--resume`). Global hotkeys: hold `Ctrl+Alt+Espaço` to talk (works while hidden), `Ctrl+Alt+B` to show/hide, `Esc`×2 stops everything.
+
+- OpenCode: `setup opencode` installs `/bemtevi` — opens the popup and switches the current chat into bemtevi mode.
+- Hermes: `setup hermes` installs the `/bemtevi-popup` slash command (plugin) and the `bemtevi` skill (`/bemtevi <request>`).
+- Control: `bemtevi popup --show --quiet`, `--hide`, `--toggle`, `--ask "text"`, `--transcript`, `--quit`.
+- The popup window is excluded from screen capture so it never pollutes the agent's own observations.
+
 ## MCP tools
 
 `bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, `bemtevi_task_status`, `bemtevi_stop`,

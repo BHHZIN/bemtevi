@@ -111,17 +111,24 @@ if IS_WINDOWS:
     user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 
 
+_COMBO_KEY_NAMES = {"esc": "esc", "escape": "esc", "enter": "enter", "return": "enter", "tab": "tab", "space": "space"}
+
+
+def _parse_combo(combo: str) -> tuple[frozenset[str], str]:
+    toks = [t.strip().lower() for t in str(combo or "").replace(" ", "+").split("+") if t.strip()]
+    mods = frozenset(t for t in toks[:-1] if t in ("ctrl", "alt", "shift", "win"))
+    main = toks[-1] if toks else "space"
+    return mods, _COMBO_KEY_NAMES.get(main, main)
+
+
 class InputMonitor:
     """Background input monitor. Callbacks run on the hook thread — keep them tiny."""
 
-    def __init__(self, combo: str = "ctrl+alt+space"):
-        toks = [t.strip().lower() for t in str(combo).replace(" ", "+").split("+") if t.strip()]
-        self._combo_mods = frozenset(t for t in toks[:-1] if t in ("ctrl", "alt", "shift", "win"))
-        main = toks[-1] if toks else "space"
-        if len(main) == 1:
-            self._combo_main = main  # letters/digits compare via _key_name
-        else:
-            self._combo_main = {"esc": "esc", "enter": "enter", "tab": "tab", "space": "space"}.get(main, main)
+    def __init__(self, combo: str = "ctrl+alt+space", toggle_combo: str | None = None):
+        self._combo_mods, self._combo_main = _parse_combo(combo)
+        self._toggle_mods, self._toggle_main = _parse_combo(toggle_combo) if toggle_combo else (frozenset(), "")
+        self._toggle_active = False
+        self.on_toggle = None
 
         self.on_ptt_down = None
         self.on_ptt_up = None
@@ -267,6 +274,18 @@ class InputMonitor:
                                     self.on_ptt_up()
                                 except Exception:
                                     pass
+                        # Second global shortcut (e.g. show/hide popup).
+                        if self._toggle_main and (down or up):
+                            key_ok = _key_name(vk) == self._toggle_main
+                            if down and key_ok and self._toggle_mods.issubset(self._mods_down) and not self._toggle_active:
+                                self._toggle_active = True
+                                if self.on_toggle is not None:
+                                    try:
+                                        self.on_toggle()
+                                    except Exception:
+                                        pass
+                            if up and self._toggle_active and (key_ok or norm is not None):
+                                self._toggle_active = False
         except Exception:
             pass
         return user32.CallNextHookEx(None, n_code, w_param, l_param)
@@ -297,12 +316,14 @@ class NullMonitor:
     hooked = False
     last_activity_ts = 0.0
 
-    def __init__(self, combo: str = "ctrl+alt+space"):
+    def __init__(self, combo: str = "ctrl+alt+space", toggle_combo: str | None = None):
         self.combo = combo
+        self.toggle_combo = toggle_combo
         self.on_ptt_down = None
         self.on_ptt_up = None
         self.on_kill = None
         self.on_activity = None
+        self.on_toggle = None
 
     def start(self) -> bool:
         return False

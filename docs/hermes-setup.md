@@ -37,6 +37,17 @@ hermes skills tap add BHHZIN/bemtevi
 hermes skills search bemtevi
 ```
 
+## Botão no Hermes: `/bemtevi-popup`
+
+O `bemtevi setup hermes` (mesmo sem `--write`) instala um plugin mínimo em
+`$HERMES_HOME/plugins/bemtevi-popup/` (`plugin.yaml` + `__init__.py`) que registra o comando de barra
+`/bemtevi-popup` — ele chama `bemtevi popup --show --quiet` e abre (ou traz) o chat flutuante.
+`/bemtevi-popup hide` esconde. Se o comando ainda não aparecer, rode `hermes plugins enable bemtevi-popup`
+e abra uma nova conversa.
+
+Além dele, `/bemtevi <pedido>` já funciona como slash command da skill (modo bemtevi no chat atual), e
+`/voice on` + `Ctrl+B` continuam sendo a voz nativa.
+
 ## Uso com voz (nativa do Hermes)
 
 O Hermes já tem modo voz completo (`/voice on`, `Ctrl+B`, transcrição local faster-whisper, barge-in, TTS).

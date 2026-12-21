@@ -556,6 +556,76 @@ def cmd_voice(args: argparse.Namespace) -> int:
         rt.stop()
 
 
+def cmd_popup(args: argparse.Namespace) -> int:
+    from .popup import PopupChat, ensure_popup, popup_control
+
+    if args.quit:
+        ok, reply = popup_control("quit")
+        _out("popup fechado" if ok else "popup não está rodando")
+        return 0
+    if args.hide:
+        ok, _reply = popup_control("hide")
+        _out("popup escondido" if ok else "popup não está rodando")
+        return 0
+    if getattr(args, "transcript", False):
+        ok, reply = popup_control("transcript")
+        if not ok:
+            _err("popup não está rodando")
+            return 1
+        try:
+            _out(json.loads(reply[3:].strip()))
+        except Exception:
+            _out(reply)
+        return 0
+    if args.ask and not getattr(args, "ask_here", None):
+        ok, _reply = popup_control("ask " + args.ask)
+        if ok:
+            if not args.quiet:
+                _out("bemtevi: enviado ao popup")
+            return 0
+        args.show = True
+    if args.show or args.toggle:
+        extra: list[str] = []
+        if args.engine:
+            extra += ["--engine", args.engine]
+        if args.model:
+            extra += ["--model", args.model]
+        if args.decider:
+            extra += ["--decider", args.decider]
+        if args.mode:
+            extra += ["--mode", args.mode]
+        if args.cwd:
+            extra += ["--cwd", args.cwd]
+        if getattr(args, "yes", False):
+            extra += ["--yes"]
+        if getattr(args, "fake", False):
+            extra += ["--fake"]
+        if args.ask:
+            extra += ["--ask-here", args.ask]
+        if getattr(args, "no_hooks", False):
+            extra += ["--no-hooks"]
+        ok, msg = ensure_popup(show=True, quiet=bool(args.quiet), extra_args=extra)
+        if ok:
+            _out(msg)
+            return 0
+        _err(msg)
+        return 1
+    cfg = Config.load()
+    popup = PopupChat(
+        cfg,
+        engine=args.engine,
+        planner=args.model,
+        decider=args.decider,
+        mode=args.mode,
+        cwd=args.cwd,
+        no_hooks=bool(args.no_hooks),
+        fake=bool(args.fake),
+        assume_yes=bool(getattr(args, "yes", False)),
+        initial_ask=getattr(args, "ask_here", None) or args.ask,
+    )
+    return popup.run()
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     from .config import Config
     from .mcp_server import run_mcp
@@ -828,11 +898,34 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--input", action="store_true")
     st.set_defaults(func=cmd_selftest)
 
+    pp = sub.add_parser("popup", aliases=["chat"], help="chat flutuante (Dive Bar) com motores Dive, Hermes e OpenCode")
+    pp.add_argument("--engine", choices=["dive", "opencode", "hermes"], help="motor do chat (padrão: config popup.engine = dive)")
+    pp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVEDOR:MODELO", help="planejador do motor Dive")
+    pp.add_argument("--decider", metavar="SPEC", help="decisor rápido do motor Dive")
+    pp.add_argument("--mode", choices=[m.value for m in Mode], help="modo de segurança do motor Dive")
+    pp.add_argument("--cwd", "--dir", dest="cwd", help="diretório de trabalho dos motores Hermes/OpenCode")
+    pp.add_argument("--yes", "-y", action="store_true", help="aceita consentimento do provedor sem perguntar")
+    pp.add_argument("--no-hooks", action="store_true", help="sem atalhos globais (Ctrl+Alt+Espaço / Ctrl+Alt+B / Esc×2)")
+    pp.add_argument("--fake", action="store_true")
+    pp.add_argument("--ask", metavar="TEXTO", help="envia uma mensagem ao popup (abre um novo se não houver)")
+    pp.add_argument("--ask-here", dest="ask_here", metavar="TEXTO", help=argparse.SUPPRESS)
+    pp.add_argument("--transcript", action="store_true", help="imprime a conversa atual do popup em execução")
+    pp.add_argument("--show", action="store_true", help="mostra o popup em execução (ou abre um novo, destacado)")
+    pp.add_argument("--toggle", action="store_true", help="alterna mostrar/esconder o popup em execução (ou abre um)")
+    pp.add_argument("--hide", action="store_true", help="esconde o popup em execução")
+    pp.add_argument("--quit", action="store_true", help="fecha o popup em execução")
+    pp.add_argument("--quiet", "-q", action="store_true", help="com --show/--toggle: imprime só uma linha curta")
+    pp.set_defaults(func=cmd_popup)
+
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    if argv is None:
+        argv = sys.argv[1:]
+        if not argv:
+            argv = ["popup"]
     args = parser.parse_args(argv)
     try:
         return int(args.func(args) or 0)

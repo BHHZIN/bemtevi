@@ -37,6 +37,24 @@ Exemplo no formato V2:
 
 Confira dentro do OpenCode com `/mcps` (deve aparecer `bemtevi` conectado) ou `opencode mcp list`.
 
+## Botão no OpenCode: `/bemtevi`
+
+O `bemtevi setup opencode` instala o comando `/bemtevi` em `~/.config/opencode/commands/bemtevi.md` (e no
+diretório legado `command/`; no escopo `--project`, em `.opencode/commands/`). O template tem um bloco de shell
+que roda `bemtevi popup --show --quiet` (abre o popup flutuante) e instrui o OpenCode a carregar a skill
+`bemtevi` e operar o desktop pelas ferramentas `bemtevi_*`:
+
+```text
+/bemtevi abra o Bloco de Notas e escreva "oi do OpenCode"
+```
+
+- O pedido é submetido **no chat atual do OpenCode em modo bemtevi**; o popup aberto é o mesmo chat flutuante
+  (você pode continuar por lá com o motor `OpenCode`, `Hermes` ou `Dive`).
+- `/bemtevi` sem argumentos só ativa o modo e pergunta o que fazer.
+- O popup também tem seu próprio motor OpenCode (`bemtevi popup --engine opencode`): ele chama
+  `opencode run --format json --session/--continue` e mostra a resposta em streaming. Se o `opencode run`
+  estiver indisponível no seu ambiente, use `/bemtevi` dentro do OpenCode ou o motor `Dive`.
+
 ## Voz no OpenCode
 
 ```powershell

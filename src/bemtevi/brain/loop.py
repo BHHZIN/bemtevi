@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from ..config import Config
@@ -64,9 +64,11 @@ class DiveRunner:
         private: bool | None = None,
         instant_grammar: InstantGrammar | None = None,
         instant_commands: list[Command] | None = None,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
     ):
         self.goal = (goal or "").strip()
         self.instant_commands = instant_commands
+        self.on_event = on_event
         self.desktop = desktop
         self.executor = executor
         self.config = config
@@ -174,6 +176,24 @@ class DiveRunner:
                 return dec, ActionResult(ok=False, kind=cmd.kind, detail=dec.reason, denied=True, ms=0)
         return self.executor.execute(cmd, obs, self.mode, allow_confirm=True)
 
+    def _emit(self, event_type: str, **fields: Any) -> None:
+        """Best-effort UI callback (popup chat). Never breaks the loop."""
+        cb = self.on_event
+        if cb is None:
+            return
+        try:
+            cb({"type": event_type, **fields})
+        except Exception:
+            pass
+
+    def _emit_action(self, raw: str, cmd: Command, result: ActionResult) -> None:
+        if cmd.kind in ("wait", "done", "fail", "point", "circle", "highlight", "clear"):
+            return
+        self._emit(
+            "action", raw=raw[:140], kind=cmd.kind, ok=result.ok, denied=result.denied,
+            dry_run=result.dry_run, detail=result.detail, ms=result.ms,
+        )
+
     # -- instant commands (no model) -----------------------------------------
     def _run_instant(self, cmds: list[Command], obs: Observation) -> dict[str, Any]:
         self.turns_used = 0
@@ -198,6 +218,9 @@ class DiveRunner:
             if cmd.kind == "say":
                 self.say_lines.append(str(cmd.args.get("text", "")))
                 self._speak(str(cmd.args.get("text", "")))
+                self._emit("say", text=str(cmd.args.get("text", "")))
+            else:
+                self._emit_action(cmd.raw or format_command(cmd), cmd, result)
             if cmd.kind == "fail" or (not result.ok and not result.dry_run):
                 status, summary = "failed", result.detail or "comando falhou"
                 break
@@ -208,15 +231,17 @@ class DiveRunner:
     def run(self) -> dict[str, Any]:
         self._started_at = time.perf_counter()
         try:
-            return self._run_inner()
+            res = self._run_inner()
         except Exception as exc:  # pragma: no cover - defensive
             self.status = "failed"
             self.summary = f"erro inesperado: {type(exc).__name__}: {exc}"
             if self.journal:
                 self.journal.add("error", message=self.summary[:500])
-            return {"status": self.status, "summary": self.summary, "error": self.summary}
+            res = {"status": self.status, "summary": self.summary, "error": self.summary}
         finally:
             self._finish()
+        self._emit("done", status=res.get("status", self.status), summary=res.get("summary", self.summary))
+        return res
 
     def _run_inner(self) -> dict[str, Any]:
         if not self.goal:
@@ -313,6 +338,9 @@ class DiveRunner:
                         self._speak(text)
                         if self.journal:
                             self.journal.add("say", turn=turn, text=text)
+                        self._emit("say", text=text)
+                    else:
+                        self._emit_action(line, cmd, result)
                     if cmd.kind == "done":
                         text = str(cmd.args.get("text", "")) or "Concluído"
                         ok_done, why = True, ""
@@ -325,6 +353,7 @@ class DiveRunner:
                                 f"- VERIFICAÇÃO: o objetivo ainda NÃO parece concluído ({why or 'sem evidência'}). "
                                 "Continue e só use done quando estiver visivelmente feito."
                             )
+                            self._emit("note", text=f"verificação: objetivo ainda não parece concluído ({why or 'sem evidência'}) — continuando")
                         break
                     if cmd.kind == "fail":
                         self.status = "failed"
@@ -339,11 +368,13 @@ class DiveRunner:
                 self.history.append(f"- ERRO DO PROVEDOR: {exc}")
                 if self.journal:
                     self.journal.add("error", turn=turn, message=str(exc)[:500])
+                self._emit("error", text=self.summary)
             except Exception as exc:
                 self.status = "failed"
                 self.summary = f"erro inesperado: {type(exc).__name__}: {exc}"
                 if self.journal:
                     self.journal.add("error", turn=turn, message=f"{type(exc).__name__}: {exc}"[:500])
+                self._emit("error", text=self.summary)
             finally:
                 if stream is not None and hasattr(stream, "close"):
                     try:

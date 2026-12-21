@@ -168,6 +168,27 @@ say "frase curta"                          done "resumo" | fail "motivo"
 Coordenadas são pixels da **imagem** retornada por `bemtevi_observe` (o harness converte para a tela real);
 prefira `#N`. O elemento é revalidado antes de agir (`elemento mudou antes de agir` se a tela mudou).
 
+## Popup flutuante (experiência estilo Skydive) e botões no OpenCode/Hermes
+
+`bemtevi popup` (ou só `bemtevi`) abre um **chat flutuante sempre-no-topo** — o *Dive Bar* — que vira o seu copiloto na tela:
+
+- **Barra recolhida** (arraste pelo cabeçalho): `🐦 bemtevi` + chips de motor `Dive | OpenCode | Hermes` + 🎤 + ▴ + ✕.
+- **Expandido**: histórico de conversa (bolhas do usuário, respostas do agente em streaming, chips de ação como `› click #12 · ok 225ms`, `dry-run · open "notepad"`, `não confirmado · click #4`), barra de status, botões `＋ nova` e `■ parar`, barra de **confirmação inline** (Sim/Enter · Não/Esc) e campo de texto com envio.
+- **Atalhos globais**: `Ctrl+Alt+Espaço` (segure e fale — abre o popup, grava, transcreve e envia; funciona mesmo escondido) e `Ctrl+Alt+B` (mostra/esconde). `Esc` cancela gravação / para a tarefa / esconde; `Esc`×2 para tudo.
+- **Três motores no mesmo chat**: `Dive` (loop próprio do bemtevi, planejador configurável), `OpenCode` (CLI `opencode run --format json`; cria uma sessão e continua com `--session`) e `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`; nova sessão e depois `--resume`). `＋ nova` recomeça a conversa; o popup fica **excluído da captura de tela** para não aparecer nas próprias observações.
+- **Controle por linha de comando**: `bemtevi popup --show --quiet` (abre/traz o popup; usado pelos botões dos agentes), `--hide`, `--toggle`, `--ask "texto"` (manda uma mensagem ao popup), `--transcript`, `--quit`.
+- **Botão no OpenCode**: `bemtevi setup opencode --write` instala o comando `/bemtevi` (`~/.config/opencode/commands/bemtevi.md`) — ele abre o popup via shell e injeta o “modo bemtevi” + seu pedido (`/bemtevi abra o bloco de notas e escreva oi`).
+- **Botão no Hermes**: `bemtevi setup hermes --write` instala o plugin `/bemtevi-popup` (comando de barra que abre/esconde o popup) além da skill; `/bemtevi <pedido>` já entra em modo bemtevi carregando a skill (e `/voice on` + `Ctrl+B` continua valendo para falar).
+
+```powershell
+bemtevi popup                                   # abre o Dive Bar (motor Dive)
+bemtevi popup --engine hermes                   # chat com o Hermes Agent dentro do popup
+bemtevi popup --engine opencode --cwd C:\proj   # chat com o OpenCode dentro do popup
+bemtevi popup --show --quiet                    # traz o popup existente (ou abre um)
+bemtevi popup --ask "rolar para baixo"          # manda uma mensagem ao popup
+bemtevi popup --quit                            # fecha
+```
+
 ## Voz
 
 ```powershell
@@ -222,6 +243,7 @@ bemtevi act 'click #3' 'type "oi"' [--mode M] [--yes]
 bemtevi run "objetivo" [--model P:M] [--decider SPEC] [--mode M] [--private] [--yes] [--max-turns N] [--json]
 bemtevi voice [--target dive|opencode|hermes|clipboard] [--model P:M] [--dir DIR]
 bemtevi mcp [--yes] [--no-hud] [--no-hooks]         (stdio; usado por Hermes/OpenCode)
+bemtevi popup [--engine dive|opencode|hermes] [--model P:M] [--cwd DIR] [--show|--hide|--toggle|--quit] [--ask TEXTO] [--transcript]
 bemtevi replay [RUN_DIR] [--json]                   tabela de ações e métricas (6 relógios)
 bemtevi bench [-n 5]                                latência local de captura e UIA
 bemtevi demo [--type demo|enviar|annotate|password] demo offline no desktop falso

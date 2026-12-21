@@ -76,6 +76,67 @@ def opencode_snippet() -> str:
     )
 
 
+def opencode_command_text() -> str:
+    """Markdown template for the OpenCode `/bemtevi` command (opens the popup + enters bemtevi mode)."""
+    cmd, _ = mcp_command()
+    cmd_str = f'"{cmd}"' if " " in cmd else cmd
+    return f"""---
+description: Modo bemtevi — abre o popup de chat e opera o desktop com segurança
+---
+!`{cmd_str} popup --show --quiet`
+
+[MODO BEMTEVI ATIVADO] O popup flutuante do bemtevi foi aberto na sua tela. A partir de agora, carregue a skill `bemtevi` e siga-a para qualquer pedido que envolva operar o computador:
+- Use as ferramentas `bemtevi_observe`, `bemtevi_act` e `bemtevi_run_task` (MCP `bemtevi`) em vez de tentar adivinhar a tela.
+- Ações de risco (enviar, excluir, pagar, confirmar…) mostram um pill de confirmação para o humano na tela (Enter = sim, Esc = não). Nunca tente burlar a política.
+- Se o pedido do usuário abaixo vier vazio, apenas confirme em uma frase que o modo bemtevi está ativo e pergunte o que ele quer fazer.
+
+Pedido do usuário: $ARGUMENTS
+"""
+
+
+def hermes_plugin_files() -> dict[str, str]:
+    """Files of the tiny Hermes plugin that adds the /bemtevi-popup slash command."""
+    manifest = (
+        "name: bemtevi-popup\n"
+        "version: 0.1.0\n"
+        "description: Slash command /bemtevi-popup that opens the bemtevi floating popup chat\n"
+    )
+    init = '''"""Hermes plugin: /bemtevi-popup opens (or hides) the bemtevi floating chat popup."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+
+
+def _open_popup(raw_args: str = "") -> str:
+    args = ["popup", "--hide", "--quiet"] if "hide" in (raw_args or "").lower().split() else ["popup", "--show", "--quiet"]
+    exe = shutil.which("bemtevi")
+    cmd = [exe, *args] if exe else [sys.executable, "-m", "bemtevi", *args]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace",
+            creationflags=0x08000000 if sys.platform == "win32" else 0,
+        )
+        out = (proc.stdout or proc.stderr or "").strip()
+        return out.splitlines()[-1] if out else "bemtevi: popup alternado"
+    except Exception as exc:
+        return f"bemtevi: não consegui abrir o popup ({exc})"
+
+
+def register(ctx):
+    ctx.register_command(
+        "bemtevi-popup",
+        handler=_open_popup,
+        description="Abre o popup de chat do bemtevi (modo bemtevi) — use: /bemtevi-popup [hide]",
+        args_hint="[hide]",
+        busy_policy="dispatch",
+    )
+'''
+    return {"plugin.yaml": manifest, "__init__.py": init}
+
+
 def _write_skill(dest_dir: Path) -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
     p = dest_dir / "SKILL.md"
@@ -365,9 +426,18 @@ def _merge_hermes_yaml(text: str) -> tuple[str | None, str]:
     return new_text, "ok"
 
 
+def _write_hermes_plugin(home: Path) -> Path:
+    pdir = home / "plugins" / "bemtevi-popup"
+    pdir.mkdir(parents=True, exist_ok=True)
+    for name, content in hermes_plugin_files().items():
+        (pdir / name).write_text(content, encoding="utf-8")
+    return pdir
+
+
 def setup_hermes(*, write: bool = False) -> dict[str, Any]:
     home = hermes_home()
     skill_path = _write_skill(home / "skills" / "desktop" / "bemtevi")
+    plugin_dir = _write_hermes_plugin(home)
     cfg_path = home / "config.yaml"
     snippet = hermes_snippet()
     wrote_config = False
@@ -392,7 +462,11 @@ def setup_hermes(*, write: bool = False) -> dict[str, Any]:
                 note = f"config.yaml criado em {cfg_path}"
         except Exception as exc:
             note = f"não consegui escrever config.yaml ({exc}); adicione manualmente"
-    return {"skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config, "note": note}
+    return {
+        "skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config,
+        "note": note, "plugin": str(plugin_dir),
+        "plugin_note": "plugin /bemtevi-popup instalado; se ainda não aparecer, rode `hermes plugins enable bemtevi-popup` e abra uma nova conversa",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -406,6 +480,16 @@ def setup_opencode(*, write: bool = False, project_dir: str | None = None) -> di
     else:
         base = opencode_config_dir()
         skill_path = _write_skill(base / "skills" / "bemtevi")
+    # `/bemtevi` slash command (new style commands/ + legacy command/) — opens the popup and enters bemtevi mode.
+    command_dirs = [base / ".opencode" / "commands", base / ".opencode" / "command"] if project_dir else [base / "commands", base / "command"]
+    command_path = command_dirs[0] / "bemtevi.md"
+    try:
+        text_cmd = opencode_command_text()
+        for d in command_dirs:
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "bemtevi.md").write_text(text_cmd, encoding="utf-8")
+    except Exception:
+        pass
     existing = _find_opencode_file(base, ("opencode.jsonc", "opencode.json"))
     cfg_path = existing or (base / "opencode.json")
     snippet = opencode_snippet()
@@ -445,7 +529,10 @@ def setup_opencode(*, write: bool = False, project_dir: str | None = None) -> di
                 note = f"{cfg_path.name} criado em {cfg_path}"
         except Exception as exc:
             note = f"não consegui escrever {cfg_path} ({exc}); adicione manualmente"
-    return {"skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config, "note": note}
+    return {
+        "skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config,
+        "note": note, "command": str(command_path),
+    }
 
 
 def _oc_cfg_has_bemtevi(p: Path) -> bool:
@@ -480,11 +567,17 @@ def integration_status() -> dict[str, Any]:
     lskill = Path.cwd() / ".opencode" / "skills" / "bemtevi" / "SKILL.md"
     lcfg = _find_opencode_file(Path.cwd(), ("opencode.jsonc", "opencode.json"))
     oc_cfg_ok = bool((gcfg and _oc_cfg_has_bemtevi(gcfg)) or (lcfg and _oc_cfg_has_bemtevi(lcfg)))
+    oc_cmd = any(
+        (d / "bemtevi.md").exists()
+        for d in (gdir / "commands", gdir / "command", Path.cwd() / ".opencode" / "commands", Path.cwd() / ".opencode" / "command")
+    )
     return {
         "hermes_skill": h_skill.exists(),
         "hermes_config": h_cfg_ok,
+        "hermes_plugin": (h / "plugins" / "bemtevi-popup" / "__init__.py").exists(),
         "opencode_skill": gskill.exists() or lskill.exists(),
         "opencode_config": oc_cfg_ok,
+        "opencode_command": oc_cmd,
     }
 
 

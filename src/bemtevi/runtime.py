@@ -108,7 +108,10 @@ class Runtime:
             if headless or fake or no_hooks:
                 monitor = NullMonitor()
             else:
-                monitor = InputMonitor(combo=str(self.config.get("voice.hotkey", "ctrl+alt+space")))
+                monitor = InputMonitor(
+                    combo=str(self.config.get("voice.hotkey", "ctrl+alt+space")),
+                    toggle_combo=str(self.config.get("popup.hotkey", "ctrl+alt+b") or "") or None,
+                )
         self.monitor = monitor
 
         self.policy = PolicyEngine(self.config)
@@ -205,6 +208,7 @@ class Runtime:
         interactive: bool | None = None,
         label: str | None = None,
         max_turns: int | None = None,
+        on_event: Any = None,
     ) -> dict[str, Any]:
         goal = (goal or "").strip()
         if not goal:
@@ -267,6 +271,7 @@ class Runtime:
             max_turns=max_turns,
             private=private,
             instant_commands=instant_cmds,
+            on_event=on_event,
         )
         task = Task(
             id="task_" + uuid.uuid4().hex[:8],

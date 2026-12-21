@@ -45,6 +45,17 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 9. `dry-run` só planeja; `guide` só aponta (`point`/`circle`/`highlight`); `review` é o padrão; `auto`
    não pede confirmação (use só quando o usuário pedir explicitamente).
 
+## Popup flutuante (Dive Bar) e atalhos
+
+- `bemtevi popup` abre um chat flutuante sempre-no-topo (motor **Dive**, **OpenCode** ou **Hermes**), com bolhas de
+  conversa, chips de ação (`› click #12 · ok 225ms`), confirmação inline, botão de voz (segurar) e **Esc** para parar.
+- `Ctrl+Alt+Espaço` (segurar e falar) funciona com o popup aberto ou escondido: abre, grava, transcreve e envia.
+  `Ctrl+Alt+B` mostra/esconde o popup. `bemtevi popup --show --quiet` abre ou traz o popup existente (use quando o
+  usuário pedir "abre o bemtevi", "abre o popup" ou "modo bemtevi").
+- No Hermes, `/bemtevi <pedido>` carrega esta skill e entra em modo bemtevi; `/bemtevi-popup` (plugin instalado por
+  `bemtevi setup hermes`) abre o popup. No OpenCode, `/bemtevi <pedido>` abre o popup e instrui o modo bemtevi.
+- O agente também pode mandar uma mensagem direto ao popup: `bemtevi popup --ask "..."` (em background).
+
 ## Ferramentas
 
 | Ferramenta | Para quê |
