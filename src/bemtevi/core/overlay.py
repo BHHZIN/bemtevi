@@ -146,6 +146,8 @@ class TkHUD(BaseHUD):
 
             root.bind("<Return>", lambda _e: self._resolve_confirm(True))
             root.bind("<Escape>", lambda _e: self._resolve_confirm(False))
+            root.bind("<Enter>", lambda _e: self._put("hover", True))
+            root.bind("<Leave>", lambda _e: self._put("hover", False))
 
             from .annotations import AnnotationLayer
 
@@ -194,6 +196,8 @@ class TkHUD(BaseHUD):
                 elif kind == "resolve":
                     _, answer = item
                     self._finish_confirm(answer)
+                elif kind == "hover":
+                    self._confirm_hover(bool(item[1]))
             except Exception:
                 pass
             try:
@@ -227,18 +231,39 @@ class TkHUD(BaseHUD):
         except Exception:
             return None
 
+    _popup_check_at: float = 0.0
+    _popup_check_ok: bool = False
+
+    def _popup_is_running(self) -> bool:
+        """True when the Dive Bar popup is open (its pill lives at top-center; shift ours below it)."""
+        now = time.time()
+        if now - self._popup_check_at < 3.0:
+            return self._popup_check_ok
+        running = False
+        try:
+            from ..popup import popup_control
+
+            ok, _ = popup_control("status", timeout=0.12)
+            running = bool(ok)
+        except Exception:
+            running = False
+        self._popup_check_at = now
+        self._popup_check_ok = running
+        return running
+
     def _place_pill(self, extra_width: int = 0) -> None:
         root = self._root
         root.update_idletasks()
         w = root.winfo_reqwidth()
+        offset = 78 if self._popup_is_running() else 18
         mon = self._status_monitor()
         if mon:
             x = int(mon["left"]) + max(10, (int(mon["width"]) - w) // 2)
-            y = int(mon["top"]) + 18
+            y = int(mon["top"]) + offset
         else:
             sw = root.winfo_screenwidth()
             x = max(10, (sw - w) // 2)
-            y = 18
+            y = offset
         root.geometry(f"+{x}+{y}")
 
     def _apply_status(self, text: str, state: str) -> None:
@@ -271,10 +296,11 @@ class TkHUD(BaseHUD):
 
     # -- confirmations -------------------------------------------------------
     _confirm_fut: Future | None = None
-    _confirm_timer: str | None = None
     _confirm_tick_job: str | None = None
     _confirm_anchor: tuple[int, int] | None = None
     _confirm_deadline: float = 0.0
+    _confirm_paused: bool = False
+    _confirm_remaining_s: float = 0.0
 
     def confirm_pending(self) -> bool:
         fut = self._confirm_fut
@@ -292,8 +318,7 @@ class TkHUD(BaseHUD):
             return False
 
     def _resolve_confirm(self, answer: bool) -> None:
-        if self._confirm_fut is not None and not self._confirm_fut.done():
-            self._confirm_fut.set_result(bool(answer))
+        self._finish_confirm(answer)
 
     def _place_confirm(self) -> None:
         root = self._root
@@ -315,17 +340,43 @@ class TkHUD(BaseHUD):
             x, y = anchored_pill_position(None, bounds, w, h)
         root.geometry(f"+{x}+{y}")
 
-    def _confirm_tick(self) -> None:
-        self._confirm_tick_job = None
-        if not self.confirm_pending():
+    def _render_confirm_countdown(self) -> None:
+        if self._confirm_fut is None:
             return
-        rem = max(0, int(math.ceil(self._confirm_deadline - time.time())))
         try:
-            self._count_lbl.configure(text=f"⏱ {rem}s")
+            if self._confirm_paused:
+                rem = int(math.ceil(max(0.0, self._confirm_remaining_s)))
+                txt = f"⏸ {rem}s pausado"
+            else:
+                rem = int(math.ceil(max(0.0, self._confirm_deadline - time.time())))
+                txt = f"⏱ {rem}s"
+            self._count_lbl.configure(text=txt)
         except Exception:
             pass
+
+    def _confirm_hover(self, inside: bool) -> None:
+        """Hovering the confirm pill pauses the countdown; leaving resumes with the remaining time."""
+        if self._confirm_fut is None or self._confirm_fut.done():
+            return
+        if inside and not self._confirm_paused:
+            self._confirm_paused = True
+            self._confirm_remaining_s = max(0.0, self._confirm_deadline - time.time())
+        elif not inside and self._confirm_paused:
+            self._confirm_paused = False
+            self._confirm_deadline = time.time() + self._confirm_remaining_s
+        self._render_confirm_countdown()
+        self._confirm_tick()
+
+    def _confirm_tick(self) -> None:
+        self._confirm_tick_job = None
+        if self._confirm_fut is None or self._confirm_fut.done():
+            return
+        if not self._confirm_paused and time.time() >= self._confirm_deadline:
+            self._finish_confirm(False)
+            return
+        self._render_confirm_countdown()
         try:
-            self._confirm_tick_job = self._root.after(250, self._confirm_tick)
+            self._confirm_tick_job = self._root.after(150, self._confirm_tick)
         except Exception:
             self._confirm_tick_job = None
 
@@ -338,11 +389,13 @@ class TkHUD(BaseHUD):
             pass
         self._confirm_fut = fut
         self._confirm_anchor = anchor
+        self._confirm_paused = False
+        self._confirm_remaining_s = float(timeout_s)
         self._confirm_deadline = time.time() + float(timeout_s)
         bg, fg, accent = self.COLORS["confirm"]
         self._frame.configure(bg=bg)
         self._dot.configure(bg=bg, fg=accent)
-        self._label.configure(bg=bg, fg=fg, text=f"Confirmar: {text}")
+        self._label.configure(bg=bg, fg=fg, text=f"Confirmar: {text}  ·  mouse em cima pausa")
         self._btn_row.configure(bg=bg)
         for wdg in (self._count_lbl, self._voice_lbl):
             try:
@@ -365,31 +418,32 @@ class TkHUD(BaseHUD):
             except Exception:
                 pass
             self._hide_job = None
-        for attr in ("_confirm_timer", "_confirm_tick_job"):
-            job = getattr(self, attr)
-            if job:
-                try:
-                    self._root.after_cancel(job)
-                except Exception:
-                    pass
-                setattr(self, attr, None)
-        self._confirm_timer = self._root.after(int(float(timeout_s) * 1000), lambda: self._finish_confirm(False))
+        if self._confirm_tick_job:
+            try:
+                self._root.after_cancel(self._confirm_tick_job)
+            except Exception:
+                pass
+            self._confirm_tick_job = None
         self._confirm_tick()
 
     def _finish_confirm(self, answer: bool) -> None:
-        if self._confirm_fut is None:
+        fut = self._confirm_fut
+        if fut is None:
             return
-        self._resolve_confirm(answer)
-        for attr in ("_confirm_timer", "_confirm_tick_job"):
-            job = getattr(self, attr)
-            if job:
-                try:
-                    self._root.after_cancel(job)
-                except Exception:
-                    pass
-                setattr(self, attr, None)
         self._confirm_fut = None
+        if not fut.done():
+            try:
+                fut.set_result(bool(answer))
+            except Exception:
+                pass
+        if self._confirm_tick_job:
+            try:
+                self._root.after_cancel(self._confirm_tick_job)
+            except Exception:
+                pass
+            self._confirm_tick_job = None
         self._confirm_anchor = None
+        self._confirm_paused = False
         self._btn_row.pack_forget()
         self._apply_status("bemtevi", "info")
 

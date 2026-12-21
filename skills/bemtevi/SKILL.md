@@ -68,9 +68,10 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 - Se o usuário pedir para abrir o bemtevi/popup/modo bemtevi, rode (terminal): `bemtevi popup --show --quiet`.
   Para mandar uma mensagem direto ao popup: `bemtevi popup --ask "..."`. Para ver a conversa: `bemtevi popup --transcript`.
 - No Hermes, `/bemtevi <pedido>` carrega esta skill e entra em modo bemtevi; `/bemtevi-popup` (plugin instalado por
-  `bemtevi setup hermes`) abre a pílula. No OpenCode, `/bemtevi <pedido>` ativa o modo bemtevi no chat atual (sem abrir
-  outra janela) e o agente escreve na tela pelo overlay do MCP (pílula no monitor da janela ativa + balões verdes
-  `callout`); `/bemtevi-guia [pedido]` chama `bemtevi_act` com `mode="guide"` (só balões `callout`, sem clicar/digitar).
+  `bemtevi setup hermes`) abre a pílula. No OpenCode, `/bemtevi <pedido>` abre a pílula flutuante e ativa o modo
+  bemtevi no chat atual; o agente escreve na tela pelo overlay do MCP (status, balões verdes `callout` e confirmação
+  ancorada); `/bemtevi-guia [pedido]` também abre a pílula e chama `bemtevi_act` com `mode="guide"` (só balões
+  `callout`, sem clicar/digitar).
 - **Sem voz**: microfone, wake word e TTS são opcionais — as ferramentas MCP e os comandos do OpenCode funcionam só
   escrevendo na tela. Para o popup também ficar mudo: `bemtevi config set popup.speak false` e
   `bemtevi config set voice.always_listen false` (ou `bemtevi popup --mute --no-listen`).

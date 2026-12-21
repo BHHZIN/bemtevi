@@ -208,6 +208,10 @@ def run_mcp(
 
     cfg = config or Config.load()
     rt = Runtime(cfg, fake=fake, headless=headless, no_hooks=no_hooks, assume_yes=assume_yes)
+    try:
+        rt.start()  # global hooks (Esc×2 stop) + TkHUD thread when available
+    except Exception:
+        pass
     voice = None
     try:
         from .voice.overlay_voice import OverlayVoice

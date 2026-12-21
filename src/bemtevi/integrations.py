@@ -85,12 +85,15 @@ def opencode_snippet() -> str:
 
 
 def opencode_command_text() -> str:
-    """Markdown template for the OpenCode `/bemtevi` command (enters bemtevi mode in the current chat)."""
-    return """---
-description: Modo bemtevi — opera o desktop com segurança e escreve na tela
+    """Markdown template for the OpenCode `/bemtevi` command (opens the floating pill + enters bemtevi mode)."""
+    cmd, _ = mcp_command()
+    cmd_str = f'"{cmd}"' if " " in cmd else cmd
+    return f"""---
+description: Modo bemtevi — abre o popup flutuante e opera o desktop com segurança
 ---
+!`{cmd_str} popup --show --quiet`
 
-[MODO BEMTEVI ATIVADO] A partir de agora, carregue a skill `bemtevi` e siga-a para qualquer pedido que envolva operar o computador:
+[MODO BEMTEVI ATIVADO] O popup flutuante do bemtevi foi aberto na sua tela. A partir de agora, carregue a skill `bemtevi` e siga-a para qualquer pedido que envolva operar o computador:
 - Use as ferramentas `bemtevi_observe`, `bemtevi_act` e `bemtevi_run_task` (MCP `bemtevi`) em vez de tentar adivinhar a tela. O `bemtevi_act` já devolve uma observação nova — não chame `observe` de novo sem motivo.
 - O bemtevi escreve na sua tela: a pílula mostra o status e `callout #N "frase curta"` (ou `callout X Y "frase"`) desenha balões verdes numerados com seta apontando para os elementos; use 1–3 callouts curtos para explicar o que está fazendo ou o que encontrou.
 - Ações de risco (enviar, excluir, pagar, confirmar…) mostram um pill de confirmação para o humano na tela (Enter = sim, Esc = não). Nunca tente burlar a política.
@@ -101,12 +104,15 @@ Pedido do usuário: $ARGUMENTS
 
 
 def opencode_guide_command_text() -> str:
-    """Markdown template for the OpenCode `/bemtevi-guia` command: guide mode only writes callouts on screen."""
-    return """---
+    """Markdown template for the OpenCode `/bemtevi-guia` command: opens the pill, guide mode writes callouts only."""
+    cmd, _ = mcp_command()
+    cmd_str = f'"{cmd}"' if " " in cmd else cmd
+    return f"""---
 description: Modo guia do bemtevi — só escreve balões na tela (não clica nem digita)
 ---
+!`{cmd_str} popup --show --quiet`
 
-[MODO GUIA DO BEMTEVI] Siga este procedimento à risca:
+[MODO GUIA DO BEMTEVI] O popup flutuante do bemtevi foi aberto na sua tela. Siga este procedimento à risca:
 1. Chame `bemtevi_observe` para ver a tela e os elementos `#N` da janela em foco.
 2. Chame `bemtevi_act` com `mode="guide"` e 1 a 3 linhas `callout #N "frase curta"` (ou `callout X Y "frase"`), apontando e explicando o que o usuário pediu. O modo `guide` só permite anotações (`callout`, `point`, `circle`, `highlight`, `clear`, `say`): click, type, press, drag, scroll e open são bloqueados pela política. O `bemtevi_act` já devolve uma observação nova.
 3. Se o pedido envolver mais elementos, repita observe/act se precisar; depois responda em texto com um resumo curto do que foi apontado.

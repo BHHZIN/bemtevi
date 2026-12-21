@@ -6,6 +6,7 @@ Entry point: `bemtevi console [run]` (CLI `--print`/`--json`/`--list` work headl
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -171,6 +172,17 @@ class ConsoleApp:
             if "Reproduzir" in text:
                 self.play_btn = b
             _ = tip
+        for text, cmd in (
+            ("Abrir pasta", self._open_folder),
+            ("Copiar JSONL", self._copy_jsonl),
+            ("Copiar log", self._copy_log),
+        ):
+            b = tk.Button(
+                ctrl, text=text, command=cmd, bg=PANEL, fg=DIM, relief="flat", bd=0, activebackground=PANEL2,
+                activeforeground=FG, font=("Segoe UI", 8), padx=8, pady=4, cursor="hand2",
+            )
+            b.pack(side="right", padx=(6, 0))
+        self._flash_job: str | None = None
 
         # ---------------- footer
         footer = tk.Frame(root, bg=BG, padx=14, pady=6)
@@ -189,8 +201,86 @@ class ConsoleApp:
     def _mk_btn(self, *a: Any, **k: Any):  # pragma: no cover - trivial factory kept for readability
         return self.tk.Button(*a, **k)
 
+    def _flash(self, text: str, *, ok: bool = True) -> None:
+        try:
+            self.status_lbl.configure(text=text, fg=OK if ok else ERR)
+            if self._flash_job is not None:
+                try:
+                    self.root.after_cancel(self._flash_job)
+                except Exception:
+                    pass
+            self._flash_job = self.root.after(2600, self._reset_status)
+        except Exception:
+            pass
+
+    def _reset_status(self) -> None:
+        self._flash_job = None
+        run = self.current_run
+        try:
+            if run:
+                self.status_lbl.configure(
+                    text=f"run: {run.get('dir', '')}   ·   replay somente leitura (nada é executado)", fg=DIM,
+                )
+            else:
+                self.status_lbl.configure(text=f"pasta de runs: {runs_dir()}", fg=DIM)
+        except Exception:
+            pass
+
+    def _copy_text(self, text: str, label: str) -> None:
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+            self.root.update_idletasks()
+            self._flash(label)
+        except Exception as exc:
+            self._flash(f"não consegui copiar: {exc}", ok=False)
+
+    def _copy_log(self) -> None:
+        run = self.current_run
+        if not run:
+            self._flash("nenhuma execução selecionada", ok=False)
+            return
+        from .core.history import format_run_text
+
+        self._copy_text(format_run_text(run), "log copiado para a área de transferência")
+
+    def _copy_jsonl(self) -> None:
+        run = self.current_run
+        if not run:
+            self._flash("nenhuma execução selecionada", ok=False)
+            return
+        try:
+            text = (Path(run["dir"]) / "events.jsonl").read_text(encoding="utf-8")
+        except Exception as exc:
+            self._flash(f"sem events.jsonl: {exc}", ok=False)
+            return
+        self._copy_text(text, "JSONL copiado para a área de transferência")
+
+    def _open_folder(self) -> None:
+        run = self.current_run
+        if not run:
+            self._flash("nenhuma execução selecionada", ok=False)
+            return
+        try:
+            folder = str(Path(run["dir"]))
+            if hasattr(os, "startfile"):
+                os.startfile(folder)  # type: ignore[attr-defined]
+            else:
+                import subprocess
+
+                subprocess.Popen(["xdg-open", folder])
+            self._flash("pasta aberta")
+        except Exception as exc:
+            self._flash(f"não consegui abrir a pasta: {exc}", ok=False)
+
     def _close(self) -> None:
         self._stop_play()
+        if self._flash_job is not None:
+            try:
+                self.root.after_cancel(self._flash_job)
+            except Exception:
+                pass
+            self._flash_job = None
         try:
             self.root.destroy()
         except Exception:

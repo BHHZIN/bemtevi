@@ -56,10 +56,14 @@ O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands
 /bemtevi-guia onde fica o botão de salvar?
 ```
 
-- Os comandos rodam **no chat atual do OpenCode** e não abrem outra janela; o que aparece na tela vem do
-  overlay do servidor MCP (funciona em vários monitores: o balão fica no monitor do elemento apontado).
+- Os comandos rodam **no chat atual do OpenCode** e abrem a **pílula flutuante do bemtevi**: o bloco de shell
+  `!`… popup --show --quiet`` roda antes do prompt (se já houver um popup aberto, só o traz de volta). O status,
+  os `callout` e a confirmação ancorada continuam vindo do overlay do MCP (funciona em vários monitores; a pílula
+  do MCP fica logo abaixo da pílula do popup quando os dois estão abertos).
+- Se o comando não abrir a pílula, rode `bemtevi popup --show --quiet` uma vez no terminal e confira
+  `bemtevi popup --transcript`.
 - **Sem voz, sem spam de screenshots**: esses comandos não usam microfone nem TTS (voz só no popup
-  `bemtevi popup` ou no daemon `bemtevi voice`). Cada `bemtevi_observe` ou `bemtevi_act` devolve **um**
+  `bemtevi popup` ou no daemon `bemtevi voice`, ou no overlay quando `voice.always_listen=true`). Cada `bemtevi_observe` ou `bemtevi_act` devolve **um**
   screenshot do monitor ativo (JPEG até 1280px); não há captura contínua. Não precisa chamar `observe` de novo
   logo após `bemtevi_act` (ele já devolve a observação nova); `include_image=false` desliga a imagem.
   Para deixar o popup mudo também: `bemtevi config set popup.speak false` e
