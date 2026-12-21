@@ -200,7 +200,8 @@ def test_apply_onboarding_saves_config_and_integrates(monkeypatch, tmp_path):
     assert reloaded.get("desktop.background") is True and reloaded.get("voice.always_listen") is False
     assert reloaded.get("realtime.model") == "fake:demo"
     assert load_secrets().get("BEMTEVI_TEST_OPENAI") == "sk-onboard"
-    assert res["installed"]["opencode"]["wrote_config"] is True
+    assert res["installed"]["opencode"]["native"] is True
+    assert (tmp_path / "xdg" / "opencode" / "plugins" / "bemtevi" / "index.js").exists()
     cmd_file = tmp_path / "xdg" / "opencode" / "commands" / "bemtevi.md"
     cmd_text = cmd_file.read_text(encoding="utf-8")
     assert cmd_file.exists() and "MODO BEMTEVI" in cmd_text

@@ -193,7 +193,7 @@ def test_parse_stt_role():
 # integrations
 # ---------------------------------------------------------------------------
 
-def test_setup_hermes_writes_skill_and_config(tmp_path, monkeypatch):
+def test_setup_hermes_native_plugin_and_legacy_mcp(tmp_path, monkeypatch):
     import yaml
 
     from bemtevi.integrations import integration_status, setup_hermes
@@ -202,21 +202,58 @@ def test_setup_hermes_writes_skill_and_config(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(hh))
     res = setup_hermes(write=False)
     assert Path(res["skill"]).exists() and "name: bemtevi" in Path(res["skill"]).read_text(encoding="utf-8")
+    assert res["native"] is True and Path(res["plugin"]) == hh / "plugins" / "bemtevi"
+    assert (hh / "plugins" / "bemtevi" / "plugin.yaml").exists()
+    assert (hh / "plugins" / "bemtevi" / "__init__.py").exists()
     assert not (hh / "config.yaml").exists()
-    assert "mcp_servers:" in res["snippet"] and "bemtevi" in res["snippet"]
     res = setup_hermes(write=True)
-    assert res["wrote_config"] is True
-    text = (hh / "config.yaml").read_text(encoding="utf-8")
-    parsed = yaml.safe_load(text)
-    assert parsed["mcp_servers"]["bemtevi"]["args"][-1] == "mcp"
-    # second call does not duplicate
-    res_again = setup_hermes(write=True)
-    assert res_again["wrote_config"] is False and (hh / "config.yaml").read_text(encoding="utf-8").count("bemtevi:") == 1
+    assert res["native"] is True and res["wrote_config"] is False
+    assert "mcp" in res["note"].lower()
     st = integration_status()
-    assert st["hermes_skill"] and st["hermes_config"]
+    assert st["hermes_skill"] and st["hermes_native"]
+    # legacy MCP mode stays available via mcp=True
+    res_mcp = setup_hermes(write=True, mcp=True)
+    assert res_mcp["wrote_config"] is True and "mcp_servers:" in res_mcp["snippet"]
+    parsed = yaml.safe_load((hh / "config.yaml").read_text(encoding="utf-8"))
+    assert parsed["mcp_servers"]["bemtevi"]["args"][-1] == "mcp"
+    assert (hh / "plugins" / "bemtevi-popup" / "__init__.py").exists()
+    assert integration_status()["hermes_config"] is True
 
 
-def test_setup_hermes_inserts_into_existing_mcp_servers(tmp_path, monkeypatch):
+def test_setup_hermes_native_migrates_old_mcp_entry(tmp_path, monkeypatch):
+    import yaml
+
+    from bemtevi.integrations import setup_hermes
+
+    hh = tmp_path / "hh"
+    hh.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(hh))
+    original = (
+        'model: foo\nmcp_servers:\n  other:\n    command: x\n  bemtevi:\n    command: "C:\\x\\bemtevi.exe"\n'
+        '    args: ["mcp"]\ntoolsets: [web]\n'
+    )
+    (hh / "config.yaml").write_text(original, encoding="utf-8")
+    (hh / "plugins" / "bemtevi-popup").mkdir(parents=True)
+    (hh / "plugins" / "bemtevi-popup" / "__init__.py").write_text("x", encoding="utf-8")
+    res = setup_hermes(write=True)
+    assert res["native"] is True and res["wrote_config"] is True
+    parsed = yaml.safe_load((hh / "config.yaml").read_text(encoding="utf-8"))
+    assert parsed["model"] == "foo" and parsed["toolsets"] == ["web"]
+    assert set(parsed["mcp_servers"].keys()) == {"other"}
+    assert (hh / "config.yaml.bak").read_text(encoding="utf-8") == original
+    assert not (hh / "plugins" / "bemtevi-popup").exists()
+    assert setup_hermes(write=True)["wrote_config"] is False
+    # when bemtevi was the only MCP server, the empty mcp_servers block is dropped too
+    (hh / "config.yaml").write_text(
+        'mcp_servers:\n  bemtevi:\n    command: x\n    args: ["mcp"]\ntoolsets: [web]\n', encoding="utf-8"
+    )
+    res3 = setup_hermes(write=True)
+    assert res3["wrote_config"] is True
+    parsed3 = yaml.safe_load((hh / "config.yaml").read_text(encoding="utf-8"))
+    assert "mcp_servers" not in parsed3 and parsed3["toolsets"] == ["web"]
+
+
+def test_setup_hermes_legacy_mcp_inserts_into_existing_mcp_servers(tmp_path, monkeypatch):
     import yaml
 
     from bemtevi.integrations import setup_hermes
@@ -226,7 +263,7 @@ def test_setup_hermes_inserts_into_existing_mcp_servers(tmp_path, monkeypatch):
     original = 'model: foo\nmcp_servers:\n  other:\n    command: x\n    args: ["a"]\ntoolsets: [web]\n'
     (hh / "config.yaml").write_text(original, encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(hh))
-    res = setup_hermes(write=True)
+    res = setup_hermes(write=True, mcp=True)
     assert res["wrote_config"] is True and "adicionada" in res["note"]
     parsed = yaml.safe_load((hh / "config.yaml").read_text(encoding="utf-8"))
     assert set(parsed["mcp_servers"].keys()) == {"other", "bemtevi"}
@@ -234,7 +271,7 @@ def test_setup_hermes_inserts_into_existing_mcp_servers(tmp_path, monkeypatch):
     assert parsed["mcp_servers"]["other"] == {"command": "x", "args": ["a"]}
     assert parsed["mcp_servers"]["bemtevi"]["args"][-1] == "mcp"
     assert (hh / "config.yaml.bak").read_text(encoding="utf-8") == original
-    res2 = setup_hermes(write=True)
+    res2 = setup_hermes(write=True, mcp=True)
     assert res2["wrote_config"] is False
     assert (hh / "config.yaml").read_text(encoding="utf-8").count("bemtevi:") == 1
 
@@ -247,34 +284,200 @@ def test_hermes_inline_mcp_servers_is_left_alone(tmp_path, monkeypatch):
     original = "mcp_servers: {other: {command: x}}\n"
     (hh / "config.yaml").write_text(original, encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(hh))
-    res = setup_hermes(write=True)
+    res = setup_hermes(write=True, mcp=True)
     assert res["wrote_config"] is False and "manual" in res["note"].lower()
+    assert (hh / "config.yaml").read_text(encoding="utf-8") == original
+    # native mode leaves inline mcp_servers untouched too (no bemtevi line to migrate)
+    res_native = setup_hermes(write=True)
+    assert res_native["native"] is True and res_native["wrote_config"] is False
     assert (hh / "config.yaml").read_text(encoding="utf-8") == original
 
 
-def test_setup_opencode_global_and_project(tmp_path, monkeypatch):
+def test_native_plugin_packages_are_bundled_and_valid(tmp_path):
+    import importlib.util
+
+    from bemtevi.integrations import native_plugin_source
+
+    hsrc = native_plugin_source("hermes")
+    assert (hsrc / "plugin.yaml").exists() and (hsrc / "__init__.py").exists()
+    assert "name: bemtevi" in (hsrc / "plugin.yaml").read_text(encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("bemtevi_native_plugin_unit", hsrc / "__init__.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    class Ctx:
+        def __init__(self):
+            self.tools, self.commands, self.hooks = [], [], []
+
+        def register_tool(self, **kw):
+            self.tools.append((kw["name"], kw["toolset"], kw["schema"], kw["handler"]))
+
+        def register_command(self, name, handler, **kw):
+            self.commands.append(name)
+
+        def register_hook(self, name, callback, **kw):
+            self.hooks.append(name)
+
+    ctx = Ctx()
+    mod.register(ctx)
+    names = [t[0] for t in ctx.tools]
+    for required in ("bemtevi_observe", "bemtevi_act", "bemtevi_run_task", "bemtevi_task_status",
+                     "bemtevi_stop", "bemtevi_set_mode", "bemtevi_models", "bemtevi_confirm", "bemtevi_popup"):
+        assert required in names
+    assert all(t[1] == "bemtevi" for t in ctx.tools)
+    obs_schema = next(t[2] for t in ctx.tools if t[0] == "bemtevi_observe")
+    assert obs_schema["parameters"]["type"] == "object" and "include_image" in obs_schema["parameters"]["properties"]
+    assert ctx.commands == ["bemtevi-popup"]
+
+    osrc = native_plugin_source("opencode")
+    index = (osrc / "index.js").read_text(encoding="utf-8")
+    assert (osrc / "package.json").exists() and (osrc / "mcp-client.js").exists()
+    assert 'id: "bemtevi"' in index and "async setup(ctx)" in index and "async server(" in index
+    for name in ("bemtevi_observe", "bemtevi_act", "bemtevi_run_task", "bemtevi_popup"):
+        assert name in index
+    pkg = json.loads((osrc / "package.json").read_text(encoding="utf-8"))
+    assert pkg["exports"]["."] == "./index.js"
+
+
+def test_setup_opencode_native_and_legacy_mcp(tmp_path, monkeypatch):
     from bemtevi.integrations import setup_opencode
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    base = tmp_path / "xdg" / "opencode"
     res = setup_opencode(write=True)
-    cfg_path = Path(res["config"])
+    assert res["native"] is True and Path(res["skill"]).exists()
+    pdir = Path(res["plugin"])
+    assert pdir == base / "plugins" / "bemtevi"
+    assert (pdir / "index.js").exists() and (pdir / "package.json").exists() and (pdir / "mcp-client.js").exists()
+    assert not (base / "opencode.json").exists() and res["wrote_config"] is False
+    assert "mcp" in res["note"].lower()
+    # project scope: .opencode/plugins/bemtevi
+    proj = tmp_path / "proj"
+    res_p = setup_opencode(write=True, project_dir=str(proj))
+    assert Path(res_p["plugin"]) == proj / ".opencode" / "plugins" / "bemtevi"
+    assert (proj / ".opencode" / "plugins" / "bemtevi" / "index.js").exists()
+    assert (proj / ".opencode" / "skills" / "bemtevi" / "SKILL.md").exists()
+    # legacy MCP mode
+    res_m = setup_opencode(write=True, mcp=True)
+    cfg_path = Path(res_m["config"])
     data = json.loads(cfg_path.read_text(encoding="utf-8"))
     assert data["mcp"]["servers"]["bemtevi"]["type"] == "local"
     assert data["mcp"]["servers"]["bemtevi"]["command"][-1] == "mcp"
-    assert Path(res["skill"]).exists()
-
-    # merge into an existing config keeps other keys
     data["model"] = "opencode-go/deepseek-v4.1-flash"
     cfg_path.write_text(json.dumps(data), encoding="utf-8")
-    setup_opencode(write=True)
+    setup_opencode(write=True, mcp=True)
     data2 = json.loads(cfg_path.read_text(encoding="utf-8"))
     assert data2["model"] == "opencode-go/deepseek-v4.1-flash" and "bemtevi" in data2["mcp"]["servers"]
+    proj2 = tmp_path / "proj2"
+    setup_opencode(write=True, project_dir=str(proj2), mcp=True)
+    assert json.loads((proj2 / "opencode.json").read_text(encoding="utf-8"))["mcp"]["servers"]["bemtevi"]
 
-    # project scope
-    proj = tmp_path / "proj"
-    setup_opencode(write=True, project_dir=str(proj))
-    assert (proj / ".opencode" / "skills" / "bemtevi" / "SKILL.md").exists()
-    assert json.loads((proj / "opencode.json").read_text(encoding="utf-8"))["mcp"]["servers"]["bemtevi"]
+
+def test_setup_opencode_jsonc_flat_with_comments(tmp_path, monkeypatch):
+    """Mirrors the real OpenCode 1.19.x global config: JSONC with comments and flat mcp.<name> entries."""
+    from bemtevi.integrations import parse_jsonc, setup_opencode
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    base = tmp_path / "xdg" / "opencode"
+    base.mkdir(parents=True)
+    original = (
+        "{\n"
+        "  // meu comentário importante\n"
+        '  "model": "opencode-go/deepseek-v4.1-flash",\n'
+        '  "mcp": {\n'
+        '    "duckduckgo": {\n'
+        '      "type": "local",\n'
+        '      "command": ["npx", "-y", "duckduckgo-mcp"],\n'
+        '      "enabled": true\n'
+        "    }\n"
+        "  },\n"
+        '  "experimental": { "mcp_apps": true }\n'
+        "}\n"
+    )
+    cfg = base / "opencode.jsonc"
+    cfg.write_text(original, encoding="utf-8")
+    res = setup_opencode(write=True, mcp=True)
+    assert res["wrote_config"] is True and res["config"].endswith("opencode.jsonc")
+    new_text = cfg.read_text(encoding="utf-8")
+    assert "// meu comentário importante" in new_text  # comments preserved
+    data = parse_jsonc(new_text)
+    assert data["model"] == "opencode-go/deepseek-v4.1-flash"
+    assert data["experimental"] == {"mcp_apps": True}
+    assert set(data["mcp"].keys()) == {"duckduckgo", "bemtevi"}
+    assert data["mcp"]["bemtevi"]["type"] == "local" and data["mcp"]["bemtevi"]["enabled"] is True
+    assert data["mcp"]["bemtevi"]["command"][-1] == "mcp"
+    assert data["mcp"]["duckduckgo"]["command"][0] == "npx"
+    res2 = setup_opencode(write=True, mcp=True)
+    assert res2["wrote_config"] is False
+    assert cfg.read_text(encoding="utf-8").count('"bemtevi"') == 1
+
+
+def test_setup_opencode_native_removes_legacy_mcp_and_keeps_comments(tmp_path, monkeypatch):
+    from bemtevi.integrations import parse_jsonc, setup_opencode
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    base = tmp_path / "xdg" / "opencode"
+    base.mkdir(parents=True)
+    original = (
+        "{\n"
+        "  // meu comentário importante\n"
+        '  "model": "opencode-go/deepseek-v4.1-flash",\n'
+        '  "mcp": {\n'
+        '    "duckduckgo": { "type": "local", "command": ["npx"], "enabled": true },\n'
+        '    "bemtevi": { "type": "local", "command": ["C:\\\\x\\\\bemtevi.exe", "mcp"], "enabled": true }\n'
+        "  },\n"
+        '  "experimental": { "mcp_apps": true }\n'
+        "}\n"
+    )
+    cfg = base / "opencode.jsonc"
+    cfg.write_text(original, encoding="utf-8")
+    res = setup_opencode(write=True)
+    assert res["native"] is True and res["wrote_config"] is True
+    text = cfg.read_text(encoding="utf-8")
+    assert "// meu comentário importante" in text and "duckduckgo" in text
+    data = parse_jsonc(text)
+    assert set(data["mcp"].keys()) == {"duckduckgo"} and data["experimental"] == {"mcp_apps": True}
+    assert data["model"] == "opencode-go/deepseek-v4.1-flash"
+    assert (base / "opencode.jsonc.bak").read_text(encoding="utf-8") == original
+    assert (base / "plugins" / "bemtevi" / "index.js").exists()
+    res2 = setup_opencode(write=True)
+    assert res2["wrote_config"] is False
+
+
+def test_setup_opencode_jsonc_v2_style_and_no_mcp(tmp_path, monkeypatch):
+    from bemtevi.integrations import parse_jsonc, setup_opencode
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    base = tmp_path / "xdg" / "opencode"
+    base.mkdir(parents=True)
+    v2 = base / "opencode.jsonc"
+    v2.write_text(
+        '{\n  "$schema": "https://opencode.ai/config.json",\n  "mcp": {\n    "servers": {\n'
+        '      "other": { "type": "local", "command": ["x"] }\n    }\n  }\n}\n',
+        encoding="utf-8",
+    )
+    res = setup_opencode(write=True, mcp=True)
+    assert res["wrote_config"] is True
+    d = parse_jsonc(v2.read_text(encoding="utf-8"))
+    assert set(d["mcp"]["servers"].keys()) == {"other", "bemtevi"}
+    assert "enabled" not in d["mcp"]["servers"]["bemtevi"]
+
+    # native migration removes mcp.servers.bemtevi and keeps other servers
+    res_native = setup_opencode(write=True)
+    assert res_native["wrote_config"] is True
+    d2 = parse_jsonc(v2.read_text(encoding="utf-8"))
+    assert set(d2["mcp"]["servers"].keys()) == {"other"}
+
+    # file without mcp key gets a new mcp.servers block in legacy MCP mode
+    base2 = tmp_path / "xdg2" / "opencode"
+    base2.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg2"))
+    plain = base2 / "opencode.json"
+    plain.write_text('{\n  "model": "x/y"\n}\n', encoding="utf-8")
+    res = setup_opencode(write=True, mcp=True)
+    assert res["wrote_config"] is True, res["note"]
+    d = parse_jsonc(plain.read_text(encoding="utf-8"))
+    assert d["model"] == "x/y" and "bemtevi" in d["mcp"]["servers"]
 
 
 # ---------------------------------------------------------------------------
@@ -329,75 +532,6 @@ def test_mcp_server_tools_roundtrip(tmp_path):
         assert json.loads(r.content[0].text)["stopped"] in (True, False)
 
     asyncio.run(flow())
-
-
-def test_setup_opencode_jsonc_flat_with_comments(tmp_path, monkeypatch):
-    """Mirrors the real OpenCode 1.19.x global config: JSONC with comments and flat mcp.<name> entries."""
-    from bemtevi.integrations import parse_jsonc, setup_opencode
-
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
-    base = tmp_path / "xdg" / "opencode"
-    base.mkdir(parents=True)
-    original = (
-        "{\n"
-        "  // meu comentário importante\n"
-        '  "model": "opencode-go/deepseek-v4.1-flash",\n'
-        '  "mcp": {\n'
-        '    "duckduckgo": {\n'
-        '      "type": "local",\n'
-        '      "command": ["npx", "-y", "duckduckgo-mcp"],\n'
-        '      "enabled": true\n'
-        "    }\n"
-        "  },\n"
-        '  "experimental": { "mcp_apps": true }\n'
-        "}\n"
-    )
-    cfg = base / "opencode.jsonc"
-    cfg.write_text(original, encoding="utf-8")
-    res = setup_opencode(write=True)
-    assert res["wrote_config"] is True and res["config"].endswith("opencode.jsonc")
-    new_text = cfg.read_text(encoding="utf-8")
-    assert "// meu comentário importante" in new_text  # comments preserved
-    data = parse_jsonc(new_text)
-    assert data["model"] == "opencode-go/deepseek-v4.1-flash"
-    assert data["experimental"] == {"mcp_apps": True}
-    assert set(data["mcp"].keys()) == {"duckduckgo", "bemtevi"}
-    assert data["mcp"]["bemtevi"]["type"] == "local" and data["mcp"]["bemtevi"]["enabled"] is True
-    assert data["mcp"]["bemtevi"]["command"][-1] == "mcp"
-    assert data["mcp"]["duckduckgo"]["command"][0] == "npx"
-    res2 = setup_opencode(write=True)
-    assert res2["wrote_config"] is False
-    assert cfg.read_text(encoding="utf-8").count('"bemtevi"') == 1
-
-
-def test_setup_opencode_jsonc_v2_style_and_no_mcp(tmp_path, monkeypatch):
-    from bemtevi.integrations import parse_jsonc, setup_opencode
-
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
-    base = tmp_path / "xdg" / "opencode"
-    base.mkdir(parents=True)
-    v2 = base / "opencode.jsonc"
-    v2.write_text(
-        '{\n  "$schema": "https://opencode.ai/config.json",\n  "mcp": {\n    "servers": {\n'
-        '      "other": { "type": "local", "command": ["x"] }\n    }\n  }\n}\n',
-        encoding="utf-8",
-    )
-    res = setup_opencode(write=True)
-    assert res["wrote_config"] is True
-    d = parse_jsonc(v2.read_text(encoding="utf-8"))
-    assert set(d["mcp"]["servers"].keys()) == {"other", "bemtevi"}
-    assert "enabled" not in d["mcp"]["servers"]["bemtevi"]
-
-    # file without mcp key gets a new mcp.servers block
-    base2 = tmp_path / "xdg2" / "opencode"
-    base2.mkdir(parents=True)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg2"))
-    plain = base2 / "opencode.json"
-    plain.write_text('{\n  "model": "x/y"\n}\n', encoding="utf-8")
-    res = setup_opencode(write=True)
-    assert res["wrote_config"] is True, res["note"]
-    d = parse_jsonc(plain.read_text(encoding="utf-8"))
-    assert d["model"] == "x/y" and "bemtevi" in d["mcp"]["servers"]
 
 
 def test_cli_demo_and_replay_and_config(tmp_path, capsys, monkeypatch):

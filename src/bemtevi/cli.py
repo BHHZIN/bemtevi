@@ -251,8 +251,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     from .integrations import integration_status
 
     st = integration_status()
-    add("OK" if st["hermes_skill"] and st["hermes_config"] else "WARN", "Hermes Agent", f"skill={'ok' if st['hermes_skill'] else 'ausente'}, mcp={'ok' if st['hermes_config'] else 'ausente'} — `bemtevi setup hermes --write`")
-    add("OK" if st["opencode_skill"] and st["opencode_config"] else "WARN", "OpenCode", f"skill={'ok' if st['opencode_skill'] else 'ausente'}, mcp={'ok' if st['opencode_config'] else 'ausente'} — `bemtevi setup opencode --write`")
+    add(
+        "OK" if st["hermes_skill"] and (st["hermes_config"] or st.get("hermes_native")) else "WARN",
+        "Hermes Agent",
+        f"skill={'ok' if st['hermes_skill'] else 'ausente'}, plugin_nativo={'ok' if st.get('hermes_native') else 'ausente'}, mcp={'ok' if st['hermes_config'] else 'ausente'} — `bemtevi setup hermes --write`",
+    )
+    add(
+        "OK" if st["opencode_skill"] and (st["opencode_config"] or st.get("opencode_native")) else "WARN",
+        "OpenCode",
+        f"skill={'ok' if st['opencode_skill'] else 'ausente'}, plugin_nativo={'ok' if st.get('opencode_native') else 'ausente'}, mcp={'ok' if st['opencode_config'] else 'ausente'} — `bemtevi setup opencode --write`",
+    )
     add("OK" if st["claude_skill"] and st["claude_config"] else "WARN", "Claude Code", f"skill={'ok' if st['claude_skill'] else 'ausente'}, mcp={'ok' if st['claude_config'] else 'ausente'} — `bemtevi setup claude-code --write`")
 
     ping_result: dict[str, Any] | None = None
@@ -1015,10 +1023,13 @@ def cmd_setup(args: argparse.Namespace) -> int:
     target = str(args.target).strip().lower().replace("_", "-")
     if target == "claude":
         target = "claude-code"
+    use_mcp = bool(getattr(args, "mcp", False))
     if target == "hermes":
-        res = integ.setup_hermes(write=bool(args.write))
+        res = integ.setup_hermes(write=bool(args.write), mcp=use_mcp)
     elif target == "opencode":
-        res = integ.setup_opencode(write=bool(args.write), project_dir=args.project if args.project else None)
+        res = integ.setup_opencode(
+            write=bool(args.write), project_dir=args.project if args.project else None, mcp=use_mcp,
+        )
     elif target == "claude-code":
         res = integ.setup_claude_code(write=bool(args.write))
     else:
@@ -1030,7 +1041,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
     for c in res.get("commands") or []:
         _out(f"comando instalado em: {c}")
     if res.get("plugin"):
-        _out(f"plugin /bemtevi-popup instalado em: {res['plugin']}")
+        label = "plugin nativo instalado em" if res.get("native") else "plugin /bemtevi-popup instalado em"
+        _out(f"{label}: {res['plugin']}")
         if res.get("plugin_note"):
             _out(res["plugin_note"])
     _out(res["note"])
@@ -1234,6 +1246,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("target", choices=["hermes", "opencode", "claude-code", "claude"])
     s.add_argument("--write", action="store_true", help="grava o trecho MCP no config (com backup) quando possível")
     s.add_argument("--project", help="para opencode: instala no projeto neste diretório em vez de global")
+    s.add_argument("--mcp", action="store_true", help="para hermes/opencode: usa o modo MCP antigo em vez do plugin nativo")
     s.set_defaults(func=cmd_setup)
 
     sc = sub.add_parser("shortcut", help="cria atalho do app bemtevi no Menu Iniciar (use --desktop para criar também na Área de Trabalho)")

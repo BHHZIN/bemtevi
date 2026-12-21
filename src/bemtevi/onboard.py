@@ -189,7 +189,10 @@ def apply_onboarding(
             continue
         try:
             res = fn()
-            installed[t] = {"skill": res.get("skill"), "config": res.get("config"), "wrote_config": res.get("wrote_config"), "note": res.get("note")}
+            installed[t] = {
+                "skill": res.get("skill"), "config": res.get("config"), "wrote_config": res.get("wrote_config"),
+                "note": res.get("note"), "native": bool(res.get("native")), "plugin": res.get("plugin", ""),
+            }
         except Exception as exc:
             installed[t] = {"error": f"{type(exc).__name__}: {exc}"}
     return {

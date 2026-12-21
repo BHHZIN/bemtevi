@@ -459,22 +459,22 @@ def _merge_hermes_yaml(text: str) -> tuple[str | None, str]:
     return new_text, "ok"
 
 
-def _enable_hermes_plugin(home: Path) -> str:
+def _enable_hermes_plugin(home: Path, name: str = "bemtevi") -> str:
     exe = None if os.environ.get("BEMTEVI_NO_CLI_ENABLE") else shutil.which("hermes")
     if not exe:
-        return "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` se ainda não aparecer"
+        return f"plugin {name} instalado; rode `hermes plugins enable {name}` se ainda não aparecer"
     try:
         env = dict(os.environ)
         env["HERMES_HOME"] = str(home)
         proc = subprocess.run(
-            [exe, "plugins", "enable", "bemtevi-popup"], capture_output=True, text=True, timeout=45,
+            [exe, "plugins", "enable", name], capture_output=True, text=True, timeout=45,
             encoding="utf-8", errors="replace", env=env, creationflags=0x08000000 if sys.platform == "win32" else 0,
         )
         if proc.returncode == 0:
-            return "plugin /bemtevi-popup instalado e habilitado no Hermes (novas conversas já enxergam o comando)"
-        return "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` se ainda não aparecer"
+            return f"plugin {name} instalado e habilitado no Hermes (novas conversas já usam)"
+        return f"plugin {name} instalado; rode `hermes plugins enable {name}` se ainda não aparecer"
     except Exception:
-        return "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` se ainda não aparecer"
+        return f"plugin {name} instalado; rode `hermes plugins enable {name}` se ainda não aparecer"
 
 
 def _write_hermes_plugin(home: Path) -> Path:
@@ -485,40 +485,152 @@ def _write_hermes_plugin(home: Path) -> Path:
     return pdir
 
 
-def setup_hermes(*, write: bool = False) -> dict[str, Any]:
+# ---------------------------------------------------------------------------
+# Native plugins (bundled in the wheel under resources/plugins/<app>/bemtevi/)
+# ---------------------------------------------------------------------------
+
+def native_plugin_source(app: str) -> Path:
+    """Folder with the native plugin shipped for Hermes (`hermes`) or OpenCode (`opencode`)."""
+    return Path(__file__).resolve().parent / "resources" / "plugins" / app / "bemtevi"
+
+
+def install_native_plugin(app: str, dest: Path) -> Path:
+    src = native_plugin_source(app)
+    if not src.is_dir():
+        raise FileNotFoundError(f"plugin nativo ausente no pacote: {src}")
+    if dest.exists():
+        shutil.rmtree(dest, ignore_errors=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+    return dest
+
+
+def _remove_hermes_mcp_entry(text: str) -> tuple[str | None, str]:
+    """Remove the `bemtevi` child of `mcp_servers:` from a YAML config (line-based; keeps the rest)."""
+    lines = text.splitlines(keepends=True)
+    mcp_idx = None
+    for i, ln in enumerate(lines):
+        if re.match(r"^mcp_servers:\s*(#.*)?\r?\n?$", ln):
+            mcp_idx = i
+            break
+    if mcp_idx is None:
+        return None, "config.yaml sem bloco mcp_servers; nada a migrar"
+    block_end = len(lines)
+    for j in range(mcp_idx + 1, len(lines)):
+        raw = lines[j].rstrip("\r\n")
+        if not raw.strip():
+            continue
+        if not raw.startswith((" ", "\t")):
+            block_end = j
+            break
+    child_idx = None
+    child_indent = 0
+    for j in range(mcp_idx + 1, block_end):
+        m = re.match(r"^([ \t]+)bemtevi:\s*(#.*)?\r?\n?$", lines[j])
+        if m:
+            child_idx = j
+            child_indent = len(m.group(1))
+            break
+    if child_idx is None:
+        return None, "config.yaml sem mcp_servers.bemtevi; nada a migrar"
+    last = child_idx
+    for j in range(child_idx + 1, block_end):
+        raw = lines[j].rstrip("\r\n")
+        if not raw.strip():
+            continue
+        indent = len(raw) - len(raw.lstrip(" \t"))
+        if indent > child_indent:
+            last = j
+        else:
+            break
+    new_lines = lines[:child_idx] + lines[last + 1 :]
+    # Drop an mcp_servers header that became empty.
+    for i, ln in enumerate(new_lines):
+        if re.match(r"^mcp_servers:\s*(#.*)?\r?\n?$", ln):
+            has_child = False
+            for j in range(i + 1, len(new_lines)):
+                raw = new_lines[j].rstrip("\r\n")
+                if not raw.strip() or raw.lstrip().startswith("#"):
+                    continue
+                if not raw.startswith((" ", "\t")):
+                    break
+                has_child = True
+                break
+            if not has_child:
+                del new_lines[i]
+            break
+    return "".join(new_lines), "entrada mcp_servers.bemtevi removida do config.yaml (o plugin nativo não usa MCP)"
+
+
+def setup_hermes(*, write: bool = False, mcp: bool = False) -> dict[str, Any]:
     home = hermes_home()
     skill_path = _write_skill(home / "skills" / "desktop" / "bemtevi")
-    plugin_dir = _write_hermes_plugin(home)
     cfg_path = home / "config.yaml"
     snippet = hermes_snippet()
+
+    if mcp:
+        # Legacy MCP mode: tiny /bemtevi-popup plugin + mcp_servers.bemtevi block in config.yaml.
+        plugin_dir = _write_hermes_plugin(home)
+        wrote_config = False
+        note = "cole o trecho abaixo em ~/.hermes/config.yaml (ou rode com --write)"
+        if write:
+            try:
+                if cfg_path.exists():
+                    original = cfg_path.read_text(encoding="utf-8")
+                    new_text, msg = _merge_hermes_yaml(original)
+                    if new_text is not None:
+                        backup = cfg_path.with_suffix(".yaml.bak")
+                        backup.write_text(original, encoding="utf-8")
+                        cfg_path.write_text(new_text, encoding="utf-8")
+                        wrote_config = True
+                        note = f"entrada bemtevi adicionada a {cfg_path} (backup em {backup.name})"
+                    else:
+                        note = msg
+                else:
+                    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+                    cfg_path.write_text(snippet, encoding="utf-8")
+                    wrote_config = True
+                    note = f"config.yaml criado em {cfg_path}"
+            except Exception as exc:
+                note = f"não consegui escrever config.yaml ({exc}); adicione manualmente"
+        plugin_note = _enable_hermes_plugin(home, "bemtevi-popup") if write else (
+            "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` (ou use --write)"
+        )
+        return {
+            "skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config,
+            "note": note, "plugin": str(plugin_dir), "plugin_note": plugin_note, "native": False, "mcp": True,
+        }
+
+    # Native plugin mode (default): Hermes ganha as ferramentas bemtevi_* no registro nativo (toolset bemtevi).
+    plugin_dir = install_native_plugin("hermes", home / "plugins" / "bemtevi")
+    legacy = home / "plugins" / "bemtevi-popup"
+    if legacy.exists():
+        shutil.rmtree(legacy, ignore_errors=True)
     wrote_config = False
-    note = "cole o trecho abaixo em ~/.hermes/config.yaml (ou rode com --write)"
+    note = "plugin nativo instalado; rode `bemtevi setup hermes --write` para habilitar e remover o MCP antigo"
     if write:
         try:
             if cfg_path.exists():
                 original = cfg_path.read_text(encoding="utf-8")
-                new_text, msg = _merge_hermes_yaml(original)
-                if new_text is not None:
+                new_text, msg = _remove_hermes_mcp_entry(original)
+                if new_text is not None and new_text != original:
                     backup = cfg_path.with_suffix(".yaml.bak")
                     backup.write_text(original, encoding="utf-8")
                     cfg_path.write_text(new_text, encoding="utf-8")
                     wrote_config = True
-                    note = f"entrada bemtevi adicionada a {cfg_path} (backup em {backup.name})"
+                    note = msg
                 else:
                     note = msg
             else:
-                cfg_path.parent.mkdir(parents=True, exist_ok=True)
-                cfg_path.write_text(snippet, encoding="utf-8")
-                wrote_config = True
-                note = f"config.yaml criado em {cfg_path}"
+                note = "config.yaml não existe; o plugin nativo não precisa de mcp_servers (nada a migrar)"
         except Exception as exc:
-            note = f"não consegui escrever config.yaml ({exc}); adicione manualmente"
-    plugin_note = _enable_hermes_plugin(home) if write else (
-        "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` (ou use --write) e abra uma nova conversa"
+            note = f"não consegui migrar config.yaml ({exc}); remova a entrada mcp_servers.bemtevi manualmente"
+    plugin_note = _enable_hermes_plugin(home, "bemtevi") if write else (
+        "plugin nativo instalado; rode `hermes plugins enable bemtevi` (ou use --write) e abra uma nova conversa"
     )
     return {
-        "skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config,
-        "note": note, "plugin": str(plugin_dir), "plugin_note": plugin_note,
+        "skill": str(skill_path), "config": str(cfg_path), "snippet": "", "wrote_config": wrote_config,
+        "note": note, "plugin": str(plugin_dir), "plugin_note": plugin_note, "native": True, "mcp": False,
     }
 
 
@@ -526,15 +638,140 @@ def setup_hermes(*, write: bool = False) -> dict[str, Any]:
 # OpenCode
 # ---------------------------------------------------------------------------
 
-def setup_opencode(*, write: bool = False, project_dir: str | None = None) -> dict[str, Any]:
+def _value_end(text: str, pos: int) -> int:
+    """End index of the JSON value starting at/after `pos` (objects/arrays/strings/primitives)."""
+    i = pos
+    while i < len(text) and text[i] in " \t\r\n":
+        i += 1
+    if i >= len(text):
+        return i
+    ch = text[i]
+    if ch == "{":
+        close = find_matching_brace(text, i)
+        return close + 1 if close >= 0 else i + 1
+    if ch == "[":
+        depth = 0
+        in_str = False
+        esc = False
+        j = i
+        while j < len(text):
+            c = text[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif c == "\\":
+                    esc = True
+                elif c == '"':
+                    in_str = False
+            elif c == '"':
+                in_str = True
+            elif c == "/" and j + 1 < len(text) and text[j + 1] == "/":
+                nl = text.find("\n", j)
+                j = nl if nl >= 0 else len(text)
+                continue
+            elif c == "[":
+                depth += 1
+            elif c == "]":
+                depth -= 1
+                if depth == 0:
+                    return j + 1
+            j += 1
+        return i + 1
+    if ch == '"':
+        j = i + 1
+        esc = False
+        while j < len(text):
+            c = text[j]
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == '"':
+                return j + 1
+            j += 1
+        return len(text)
+    j = i
+    while j < len(text) and text[j] not in ",}]\r\n":
+        j += 1
+    return j
+
+
+def _remove_member_from_object(text: str, open_idx: int, close_idx: int, key: str) -> tuple[str | None, str]:
+    region = text[open_idx + 1 : close_idx]
+    m = re.search(r'"' + re.escape(key) + r'"\s*:\s*', region)
+    if not m:
+        return None, f"{key} não encontrado no objeto"
+    ks = open_idx + 1 + m.start()
+    vs = open_idx + 1 + m.end()
+    ve = _value_end(text, vs)
+    before = ks - 1
+    while before > open_idx and text[before] in " \t\r\n":
+        before -= 1
+    if text[before] == ",":
+        start, end = before, ve
+    else:
+        after = ve
+        while after < close_idx and text[after] in " \t\r\n":
+            after += 1
+        if after < close_idx and text[after] == ",":
+            end = after + 1
+            while end < close_idx and text[end] in " \t":
+                end += 1
+        else:
+            end = ve
+        start = ks
+    return text[:start] + text[end:], "ok"
+
+
+def remove_opencode_mcp_entry(text: str) -> tuple[str | None, str]:
+    """Remove mcp.bemtevi (flat 1.19.x) or mcp.servers.bemtevi (V2 docs) from JSONC, preserving comments."""
+    cur = text
+    changed = False
+    loc = _find_key_object(cur, "mcp")
+    if loc is None:
+        return None, "sem bloco mcp; nada a migrar"
+    o, c = loc
+    srv = _find_key_object(cur, "servers", o + 1, c)
+    if srv is not None and re.search(r'"bemtevi"\s*:', cur[srv[0] : srv[1]]):
+        nt, msg = _remove_member_from_object(cur, srv[0], srv[1], "bemtevi")
+        if nt is None:
+            return None, msg
+        cur = nt
+        changed = True
+        loc = _find_key_object(cur, "mcp")
+        if loc is None:
+            return (cur if changed else None), "ok"
+        o, c = loc
+    if re.search(r'"bemtevi"\s*:', cur[o:c]):
+        nt, msg = _remove_member_from_object(cur, o, c, "bemtevi")
+        if nt is None:
+            return None, msg
+        cur = nt
+        changed = True
+    if not changed:
+        return None, "sem mcp.bemtevi; nada a migrar"
+    try:
+        parse_jsonc(cur)
+    except Exception as exc:
+        return None, f"remoção não validou o JSONC ({exc}); remova mcp.bemtevi manualmente"
+    return cur, "entrada MCP bemtevi removida do opencode.json(c) (o plugin nativo cuida das ferramentas)"
+
+
+def setup_opencode(*, write: bool = False, project_dir: str | None = None, mcp: bool = False) -> dict[str, Any]:
     if project_dir:
         base = Path(project_dir).expanduser().resolve()
         skill_path = _write_skill(base / ".opencode" / "skills" / "bemtevi")
+        config_base = base / ".opencode"
     else:
         base = opencode_config_dir()
+        config_base = base
         skill_path = _write_skill(base / "skills" / "bemtevi")
-    # `/bemtevi` slash command (new style commands/ + legacy command/) — enters bemtevi mode in the chat.
-    command_dirs = [base / ".opencode" / "commands", base / ".opencode" / "command"] if project_dir else [base / "commands", base / "command"]
+    # `/bemtevi` slash commands (new style commands/ + legacy command/) — enter bemtevi/guide mode in this chat.
+    command_dirs = (
+        [base / ".opencode" / "commands", base / ".opencode" / "command"]
+        if project_dir
+        else [base / "commands", base / "command"]
+    )
     command_path = command_dirs[0] / "bemtevi.md"
     try:
         text_cmd = opencode_command_text()
@@ -547,48 +784,83 @@ def setup_opencode(*, write: bool = False, project_dir: str | None = None) -> di
             (d / "bemtevi-app.md").write_text(app_cmd, encoding="utf-8")
     except Exception:
         pass
+
     existing = _find_opencode_file(base, ("opencode.jsonc", "opencode.json"))
     cfg_path = existing or (base / "opencode.json")
     snippet = opencode_snippet()
-    wrote_config = False
-    note = "junte o trecho abaixo no seu opencode.json(c) (chave mcp.servers.bemtevi, ou mcp.bemtevi em versões antigas)"
-    if write:
-        try:
-            entry_nested = opencode_server_entry(flat=False)
-            entry_flat = opencode_server_entry(flat=True)
-            if cfg_path.exists():
-                original = cfg_path.read_text(encoding="utf-8")
-                new_text, msg = _merge_opencode_text(original, entry_flat, entry_nested)
-                if new_text is not None:
-                    try:
-                        parsed = parse_jsonc(new_text)
-                        m = parsed.get("mcp", {})
-                        found = (isinstance(m.get("servers"), dict) and "bemtevi" in m["servers"]) or (
-                            "bemtevi" in m and isinstance(m.get("bemtevi"), dict)
-                        )
-                        if not found:
-                            raise ValueError("bemtevi não encontrado após inserção")
-                    except Exception as exc:
-                        note = f"inserção em {cfg_path.name} não validou ({exc}); adicione manualmente"
-                        new_text = None
-                if new_text is not None:
-                    backup = cfg_path.with_suffix(cfg_path.suffix + ".bak")
-                    backup.write_text(original, encoding="utf-8")
-                    cfg_path.write_text(new_text, encoding="utf-8")
-                    wrote_config = True
-                    note = f"entrada bemtevi ({msg}) gravada em {cfg_path} (backup em {backup.name})"
+    if mcp:
+        # Legacy MCP mode: mcp.<bemtevi> entry in opencode.json(c).
+        wrote_config = False
+        note = "junte o trecho abaixo no seu opencode.json(c) (chave mcp.servers.bemtevi, ou mcp.bemtevi em versões antigas)"
+        if write:
+            try:
+                entry_nested = opencode_server_entry(flat=False)
+                entry_flat = opencode_server_entry(flat=True)
+                if cfg_path.exists():
+                    original = cfg_path.read_text(encoding="utf-8")
+                    new_text, msg = _merge_opencode_text(original, entry_flat, entry_nested)
+                    if new_text is not None:
+                        try:
+                            parsed = parse_jsonc(new_text)
+                            m = parsed.get("mcp", {})
+                            found = (isinstance(m.get("servers"), dict) and "bemtevi" in m["servers"]) or (
+                                "bemtevi" in m and isinstance(m.get("bemtevi"), dict)
+                            )
+                            if not found:
+                                raise ValueError("bemtevi não encontrado após inserção")
+                        except Exception as exc:
+                            note = f"inserção em {cfg_path.name} não validou ({exc}); adicione manualmente"
+                            new_text = None
+                    if new_text is not None:
+                        backup = cfg_path.with_suffix(cfg_path.suffix + ".bak")
+                        backup.write_text(original, encoding="utf-8")
+                        cfg_path.write_text(new_text, encoding="utf-8")
+                        wrote_config = True
+                        note = f"entrada bemtevi ({msg}) gravada em {cfg_path} (backup em {backup.name})"
+                    else:
+                        note = msg
                 else:
-                    note = msg
-            else:
-                cfg_path.parent.mkdir(parents=True, exist_ok=True)
-                cfg_path.write_text(snippet + "\n", encoding="utf-8")
+                    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+                    cfg_path.write_text(snippet + "\n", encoding="utf-8")
+                    wrote_config = True
+                    note = f"{cfg_path.name} criado em {cfg_path}"
+            except Exception as exc:
+                note = f"não consegui escrever {cfg_path} ({exc}); adicione manualmente"
+        return {
+            "skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config,
+            "note": note, "command": str(command_path), "native": False, "mcp": True,
+        }
+
+    # Native plugin mode (default): ~/.config/opencode/plugins/bemtevi/ (or .opencode/plugins/bemtevi/ in a project).
+    plugin_dir = install_native_plugin("opencode", config_base / "plugins" / "bemtevi")
+    wrote_config = False
+    note = "plugin nativo instalado; opencode.json(c) não precisa de entrada MCP do bemtevi"
+    if write and cfg_path.exists():
+        try:
+            original = cfg_path.read_text(encoding="utf-8")
+            new_text, msg = remove_opencode_mcp_entry(original)
+            if new_text is not None and new_text != original:
+                backup = cfg_path.with_suffix(cfg_path.suffix + ".bak")
+                backup.write_text(original, encoding="utf-8")
+                cfg_path.write_text(new_text, encoding="utf-8")
                 wrote_config = True
-                note = f"{cfg_path.name} criado em {cfg_path}"
+                note = msg
+            else:
+                note = msg
         except Exception as exc:
-            note = f"não consegui escrever {cfg_path} ({exc}); adicione manualmente"
+            note = f"não consegui migrar {cfg_path.name} ({exc}); remova mcp.bemtevi manualmente"
+    deps = config_base / "node_modules" / "@opencode-ai" / "plugin"
+    dep_note = ""
+    if not deps.exists():
+        dep_note = (
+            "dependência @opencode-ai/plugin não encontrada em "
+            f"{config_base / 'node_modules'}; se o OpenCode CLI não carregar o plugin rode: "
+            f'npm install --prefix "{config_base}" @opencode-ai/plugin zod'
+        )
     return {
-        "skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config,
-        "note": note, "command": str(command_path),
+        "skill": str(skill_path), "config": str(cfg_path), "snippet": "", "wrote_config": wrote_config,
+        "note": (note + (" · " + dep_note if dep_note else "")), "command": str(command_path),
+        "plugin": str(plugin_dir), "native": True, "mcp": False,
     }
 
 
@@ -725,12 +997,18 @@ def integration_status() -> dict[str, Any]:
         for d in (gdir / "commands", gdir / "command", Path.cwd() / ".opencode" / "commands", Path.cwd() / ".opencode" / "command")
     )
     cdir = claude_dir()
+    hermes_native = (h / "plugins" / "bemtevi" / "__init__.py").exists()
+    oc_native = (gdir / "plugins" / "bemtevi" / "index.js").exists() or (
+        Path.cwd() / ".opencode" / "plugins" / "bemtevi" / "index.js"
+    ).exists()
     return {
         "hermes_skill": h_skill.exists(),
         "hermes_config": h_cfg_ok,
-        "hermes_plugin": (h / "plugins" / "bemtevi-popup" / "__init__.py").exists(),
+        "hermes_native": hermes_native,
+        "hermes_plugin": (h / "plugins" / "bemtevi-popup" / "__init__.py").exists() or hermes_native,
         "opencode_skill": gskill.exists() or lskill.exists(),
         "opencode_config": oc_cfg_ok,
+        "opencode_native": oc_native,
         "opencode_command": oc_cmd,
         "claude_skill": (cdir / "skills" / "bemtevi" / "SKILL.md").exists(),
         "claude_config": _json_mcp_has_bemtevi(claude_config_file()),
@@ -740,6 +1018,7 @@ def integration_status() -> dict[str, Any]:
 
 __all__ = [
     "skill_text", "mcp_command", "hermes_snippet", "opencode_snippet", "opencode_server_entry",
+    "native_plugin_source", "install_native_plugin", "remove_opencode_mcp_entry",
     "setup_hermes", "setup_opencode", "setup_claude_code",
     "integration_status", "parse_jsonc", "strip_jsonc", "Config",
 ]

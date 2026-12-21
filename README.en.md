@@ -11,6 +11,12 @@ any OpenAI-compatible endpoint).
 
 > Independent MIT project. **Not affiliated** with OpenAI, OpenCode, Nous Research or Freefall.
 
+## v0.10.0 — native plugins for Hermes Desktop & OpenCode (Claude Code stays skill + MCP)
+
+- **Where it runs**: in **Hermes Agent / Hermes Desktop** and **OpenCode (CLI + Desktop)** bemtevi is now a **native plugin** — its 9 `bemtevi_*` tools live in each app's own tool registry (one `bemtevi mcp` bridge child, screenshots as native attachments/multimodal content) and `/bemtevi-guia` forces `mode="guide"` inside the plugin. No `mcp_servers` / `mcp.bemtevi` config entry is needed anymore: `bemtevi setup hermes --write` / `bemtevi setup opencode --write` install the plugin and **migrate the old MCP entry out** (with backup). **Claude Code** (closed source) remains skill + MCP (`bemtevi setup claude-code --write`). Legacy MCP is still available with `--mcp`.
+- Hermes plugin: `$HERMES_HOME/plugins/bemtevi/` (`plugin.yaml` + `__init__.py`) — toolset `bemtevi`, `/bemtevi-popup`, sanitized child env (Hermes' Python 3.14 venv no longer leaks into bemtevi's 3.12 venv).
+- OpenCode plugin: `~/.config/opencode/plugins/bemtevi/` (or `.opencode/plugins/bemtevi/`), one package supporting both loaders of OpenCode 1.19 — V2 (`id` + `setup(ctx)` via `ctx.tool.transform`) and V1 (`server()` hooks + zod tools). See [`docs/hermes-setup.md`](docs/hermes-setup.md) and [`docs/opencode-setup.md`](docs/opencode-setup.md).
+
 ## v0.9.0 — “Skydive mode”: Rust speed core, live stream, hands-on takeover
 
 - **Native Rust core (`bemtevi-core`, 0.9 MB, bundled in the wheel)**: screen capture + downscale + JPEG, 96×54 frame diff, UI Automation tree, window/monitor info, focus and a change-gated stream — all in Rust, with automatic fallback to the Python path (`BEMTEVI_NATIVE=0` disables it). `bemtevi bench --compare` measures both sides on your machine: on our Windows 11 test box capture+JPEG at 1280×720 dropped from ~51 ms (Python) to **34 ms**, and the native stream sustains **30 fps at 768–960 px** ([numbers + method](docs/benchmarks.md)).
@@ -22,7 +28,7 @@ any OpenAI-compatible endpoint).
 
 ## Features
 
-- **One core, three agents**: `bemtevi mcp` + `skills/bemtevi/SKILL.md` for OpenCode, Hermes Agent and Claude Code.
+- **One core, three agents**: `bemtevi mcp` + `skills/bemtevi/SKILL.md`. **Hermes Agent/Desktop** and **OpenCode** load bemtevi as a **native plugin** (tools in their own registry, no MCP config entry); **Claude Code** uses skill + MCP.
 - **Model per role** (`provider:model`): `planner` (default `opencode-go:deepseek-v4.1-flash`), `decider` (`local` or a fast Go model) and `stt` (`local:faster-whisper:small`). Run `ollama:qwen4` fully offline or any other provider. See [`docs/models.md`](docs/models.md).
 - **Freefall-inspired loop**: planner + decider, streaming line commands executed as the model writes, instant model-free commands ("scroll down", "next tab", "zoom in", "open notepad", "again"), modes `dry-run` / `review` / `auto` / `guide`, consent before the first frame, private mode (focused window only), offline demo (`fake:demo`), per-stage clocks in JSONL, `replay`, `bench`, `doctor --ping`.
 - **Voice**: hold `Ctrl+Alt+Espaço`, speak (local faster-whisper, PT-BR/EN), release → routed to the Dive loop, OpenCode (`opencode run --continue`), Hermes CLI, Claude Code CLI (`claude -p --continue`) or clipboard. Barge-in while a task runs, optional spoken replies (Windows SAPI). Hermes' own native voice mode (`Ctrl+B`) works alongside.

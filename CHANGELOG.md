@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.10.0 — native plugins: bemtevi inside Hermes Desktop and OpenCode (Claude Code stays skill + MCP)
+
+- **Hermes Agent / Hermes Desktop → native plugin** (`plugins/bemtevi/`): registers `bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, `bemtevi_task_status`, `bemtevi_stop`, `bemtevi_set_mode`, `bemtevi_models`, `bemtevi_confirm`, `bemtevi_popup` as **native Hermes tools** (toolset `bemtevi`) plus `/bemtevi-popup`, with screenshots returned in Hermes' multimodal envelope. **No `mcp_servers` block needed**. `bemtevi setup hermes --write` installs it, enables it with `hermes plugins enable bemtevi`, removes the legacy `bemtevi-popup` plugin and migrates the old `mcp_servers.bemtevi` entry out of `config.yaml` (backup `.yaml.bak`). The plugin bridges to one `bemtevi mcp` child with a sanitized environment (strips Hermes' Python 3.14 `PYTHON*`/`__PYVENV_LAUNCHER__` so the bemtevi 3.12 tool venv launches cleanly).
+- **OpenCode (CLI + Desktop) → native plugin** (`~/.config/opencode/plugins/bemtevi/`, or `.opencode/plugins/bemtevi/` with `--project`): one package that works with both loaders OpenCode 1.19 uses — **V2** (`id` + `setup(ctx)` via `ctx.tool.transform`, loaded by the Desktop/server from the global plugins dir) and **V1** (`server()` hooks with zod tools, loaded by `opencode run` via the `plugin` entry). It registers the same 9 `bemtevi_*` tools directly in OpenCode's tool registry (one `bemtevi mcp` bridge child, screenshots as file attachments), enforces `mode="guide"` for `/bemtevi-guia` sessions, and starts the floating bar through the bridge. `bemtevi setup opencode --write` removes the old `mcp.bemtevi` / `mcp.servers.bemtevi` entry from `opencode.json(c)` (backup `.bak`, comments/other keys preserved).
+- **Claude Code (closed source) → skill + MCP** unchanged (`bemtevi setup claude-code --write`).
+- Legacy MCP mode remains available with `bemtevi setup hermes --mcp --write` / `bemtevi setup opencode --mcp --write`.
+- Bundled plugin sources live in `src/bemtevi/resources/plugins/{hermes,opencode}/bemtevi/` (inside the wheel).
+- Docs: rewrite of `docs/hermes-setup.md` + `docs/opencode-setup.md`, README “where it runs” wording updated.
+- Tested live: Hermes 0.20.x plugin → native `bemtevi_observe` + `bemtevi_act` (guide callout) in a fresh Hermes home; OpenCode 1.19.6 → native `bemtevi_observe` + `bemtevi_act` with image attachment in the tool result.
+
 ## v0.9.0 — 2026-12-21 — “Skydive mode”: Rust core, live stream, hands-on takeover, guardrails
 
 ### Native Rust core (`native/bemtevi-core`, packaged in the wheel)

@@ -271,15 +271,21 @@ def test_setup_hermes_installs_popup_plugin(tmp_path, monkeypatch):
     hh = tmp_path / "hermes_home"
     monkeypatch.setenv("HERMES_HOME", str(hh))
     res = setup_hermes(write=False)
-    pdir = hh / "plugins" / "bemtevi-popup"
+    pdir = hh / "plugins" / "bemtevi"
     assert (pdir / "plugin.yaml").exists() and (pdir / "__init__.py").exists()
-    assert res["plugin"] == str(pdir)
+    assert res["plugin"] == str(pdir) and res["native"] is True
     src = (pdir / "__init__.py").read_text(encoding="utf-8")
     ast.parse(src)
     assert "register_command" in src and "bemtevi-popup" in src and '"--show"' in src and '"popup"' in src
-    assert "name: bemtevi-popup" in (pdir / "plugin.yaml").read_text(encoding="utf-8")
+    assert "register_tool" in src and "bemtevi_observe" in src and "bemtevi_act" in src
+    assert "name: bemtevi" in (pdir / "plugin.yaml").read_text(encoding="utf-8")
     st = integration_status()
-    assert st["hermes_plugin"] is True
+    assert st["hermes_plugin"] is True and st["hermes_native"] is True
+    # legacy MCP mode still ships the tiny /bemtevi-popup plugin
+    legacy = setup_hermes(write=False, mcp=True)
+    ldir = hh / "plugins" / "bemtevi-popup"
+    assert (ldir / "plugin.yaml").exists() and legacy["plugin"] == str(ldir)
+    assert "name: bemtevi-popup" in (ldir / "plugin.yaml").read_text(encoding="utf-8")
 
 
 def test_popup_control_without_running_instance(tmp_path):

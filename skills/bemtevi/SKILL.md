@@ -15,6 +15,12 @@ bemtevi (o pássaro que vê e fala) dá ao agente controle de desktop com trava 
 captura de tela + elementos de UI Automation numerados (`#N`), comandos em linha, confirmação
 física para ações de risco, HUD na tela e um loop próprio (`bemtevi_run_task`) com escolha de modelo.
 
+> **Ferramentas**: no Hermes Desktop/Agent e no OpenCode o bemtevi é um **plugin nativo** — as ferramentas
+> `bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, `bemtevi_task_status`, `bemtevi_stop`, `bemtevi_set_mode`,
+> `bemtevi_models`, `bemtevi_confirm` e `bemtevi_popup` aparecem direto no registro do agente (sem entrada MCP).
+> No Claude Code (fechado) elas vêm do servidor MCP `bemtevi` (nomes `mcp__bemtevi__bemtevi_*`). O
+> `bemtevi_app` (cartão MCP App dentro do OpenCode Desktop) só existe no modo MCP (`setup opencode --mcp`).
+
 ## Quando usar
 
 - O usuário pedir para **operar o computador**: abrir apps, clicar, digitar, preencher formulários,

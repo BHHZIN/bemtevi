@@ -1,41 +1,46 @@
 # OpenCode
 
-No OpenCode o bemtevi fornece:
+No OpenCode (CLI 1.19+ e Desktop) o bemtevi agora é um **plugin nativo** (`opencode-bemtevi`) — sem entrada MCP no
+`opencode.json(c)`:
 
-1. **Skill** `bemtevi` (`.opencode/skills/bemtevi/SKILL.md` ou `~/.config/opencode/skills/bemtevi/SKILL.md`);
-2. **Servidor MCP local** em `opencode.json` (formato V2: `mcp.servers`);
-3. **Voz** (o OpenCode não tem entrada de voz nativa): `bemtevi voice --target opencode`.
+1. **Plugin nativo** em `~/.config/opencode/plugins/bemtevi/` (ou `.opencode/plugins/bemtevi/` no projeto):
+
+   - registra as ferramentas `bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, `bemtevi_task_status`,
+     `bemtevi_stop`, `bemtevi_set_mode`, `bemtevi_models`, `bemtevi_confirm`, `bemtevi_popup` **direto no registro
+     de tools do OpenCode** (um único processo filho `bemtevi mcp` em modo bridge, sob demanda; screenshots vão
+     como anexos `file` no resultado);
+   - força `mode="guide"` em `bemtevi_act` nas sessões abertas com `/bemtevi-guia` (garantia no plugin, além do
+     prompt do comando);
+   - sobe a barra flutuante junto com o OpenCode (o bridge roda `bemtevi mcp`, que respeita `popup.autostart`);
+   - funciona nos dois loaders do OpenCode 1.19: **V2** (`id` + `setup(ctx)` via `ctx.tool.transform`, usado pelo
+     Desktop/servidor a partir do diretório global de plugins) e **V1** (`server()` com ferramentas zod, usado pelo
+     `opencode run` via `plugin` no config).
+2. **Skill** `bemtevi` (`~/.config/opencode/skills/bemtevi/SKILL.md` ou `.opencode/skills/bemtevi/SKILL.md`);
+3. **Comandos** `/bemtevi`, `/bemtevi-guia`, `/bemtevi-app` em `~/.config/opencode/commands/` (ou `command/` legado);
+4. **Voz** (o OpenCode não tem entrada de voz nativa): `bemtevi voice --target opencode`.
 
 ## Instalação
 
 ```powershell
-bemtevi setup opencode --write             # global: ~/.config/opencode/skills + ~/.config/opencode/opencode.json
-bemtevi setup opencode --write --project   # projeto atual: .opencode/skills + ./opencode.json
+bemtevi setup opencode --write             # global: ~/.config/opencode/plugins/bemtevi + skill + comandos
+bemtevi setup opencode --write --project   # projeto atual: .opencode/plugins/bemtevi + skill + comandos
+
+# modo MCP legado (se preferir mcp.<bemtevi> no opencode.json(c)):
+bemtevi setup opencode --write --mcp
 ```
 
-O `--write` faz backup do `opencode.json(c)` antes de mesclar a entrada. **Os dois formatos são suportados e
-detectados automaticamente**: o OpenCode 1.19.x usa entradas planas em `mcp.<nome>` (como
-`"mcp": { "bemtevi": { "type": "local", "command": ["bemtevi", "mcp"], "enabled": true } }`), enquanto a
-documentação V2 usa `mcp.servers.<nome>`. Comentários e o restante do JSONC são preservados; se o arquivo
-não for JSON/JSONC válido, nada é alterado e o trecho é mostrado para colar.
+O `--write` (modo nativo) **remove** a entrada antiga `mcp.bemtevi` (flat) ou `mcp.servers.bemtevi` do
+`opencode.json(c)` — com backup `.bak`, preservando comentários e as demais entradas MCP — para não duplicar
+ferramentas. O plugin usa `@opencode-ai/plugin` + `zod` do próprio diretório de config; se `node_modules` não
+existir, o `setup` avisa e basta rodar
+`npm install --prefix "$HOME/.config/opencode" @opencode-ai/plugin zod` (ou instalar via `opencode plugin`).
+O bridge encontra o CLI do bemtevi no `PATH` (ou `BEMTEVI_BIN` apontando para o `bemtevi.exe`).
 
-Exemplo no formato V2:
+**Reinicie o OpenCode/servidor** depois de instalar (no Desktop: Settings → Extensions → Plugins → Reload se
+aparecer; o servidor recarrega `~/.config/opencode/plugins` ao salvar arquivos).
 
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "bemtevi": {
-        "type": "local",
-        "command": ["bemtevi", "mcp"]
-      }
-    }
-  }
-}
-```
-
-Confira dentro do OpenCode com `/mcps` (deve aparecer `bemtevi` conectado) ou `opencode mcp list`.
+Confira com `/bemtevi-guia ...` no chat (o modelo chama `bemtevi_observe` e `bemtevi_act` nativos — sem prefixo
+`mcp__`). `opencode run` com o `plugin` no config usa o loader V1; `opencode desktop` usa o V2.
 
 ## Botão no OpenCode: `/bemtevi` e `/bemtevi-guia`
 

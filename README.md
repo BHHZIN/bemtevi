@@ -11,6 +11,16 @@ qualquer endpoint OpenAI-compatível).
 
 > Projeto independente, licença MIT. **Não afiliado** à OpenAI, ao OpenCode, ao Nous Research ou ao Freefall.
 
+## Novidades da v0.10.0 — plugins nativos no Hermes Desktop e no OpenCode (Claude Code fica em skill + MCP)
+
+- **Onde roda agora**:
+  - **Hermes Agent / Hermes Desktop** → **plugin nativo** em `$HERMES_HOME/plugins/bemtevi/`: registra as 9 ferramentas `bemtevi_*` no toolset nativo `bemtevi` (screenshot no envelope multimodal), `/bemtevi-popup`, e dispensa `mcp_servers` no `config.yaml`.
+  - **OpenCode (CLI 1.19+ e Desktop)** → **plugin nativo** em `~/.config/opencode/plugins/bemtevi/` (ou `.opencode/plugins/bemtevi/` no projeto): um pacote só, compatível com os dois loaders do 1.19 (V2 `id + setup(ctx)` via `ctx.tool.transform` e V1 `server()` com ferramentas zod), registra as mesmas 9 ferramentas direto no registro do OpenCode, força `mode="guide"` nas sessões `/bemtevi-guia` e sobe a barra flutuante.
+  - **Claude Code** (fechado) → continua como **skill + MCP** (`bemtevi setup claude-code --write`).
+- **Migração automática**: `bemtevi setup hermes --write` e `bemtevi setup opencode --write` instalam o plugin e **removem a entrada MCP antiga** (`mcp_servers.bemtevi` no `config.yaml`, `mcp.bemtevi`/`mcp.servers.bemtevi` no `opencode.json(c)`) com backup — sem duplicar ferramentas. O modo MCP legado continua disponível com `--mcp`.
+- **Correção de ambiente**: o bridge do plugin do Hermes limpa `PYTHON*`/`__PYVENV_LAUNCHER__` antes de iniciar o filho `bemtevi mcp` (o venv Python 3.14 do Hermes não contamina mais o venv 3.12 do bemtevi).
+- Docs atualizadas: [`docs/hermes-setup.md`](docs/hermes-setup.md), [`docs/opencode-setup.md`](docs/opencode-setup.md), [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Novidades da v0.9.0 — “Skydive mode”: núcleo Rust, stream ao vivo, takeover e guardrails
 
 - **Núcleo nativo em Rust (`bemtevi-core`, 0,9 MB, incluído na wheel)**: captura de tela + downscale + JPEG, diff 96×54, árvore de UI Automation, monitores/janelas/foco e stream com detecção de mudança — tudo em Rust, com fallback automático para Python (`BEMTEVI_NATIVE=0` desliga). `bemtevi bench --compare` mede os dois: nesta máquina Windows 11, captura+JPEG em 1280×720 caiu de ~51 ms (Python) para **34 ms**, e o stream nativo sustenta **30 fps em 768–960 px** (veja [`docs/benchmarks.md`](docs/benchmarks.md)).

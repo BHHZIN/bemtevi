@@ -182,3 +182,24 @@ bemtevi popup [--engine dive|opencode|hermes|live] [--background] [--expanded] [
 - **Cursor do agente**: `Executor._cursor_item()` emite `{"kind":"cursor", x, y, from_x, from_y, ms, label}` (janela Tk transparente, click-through, `WDA_EXCLUDEFROMCAPTURE`, animada por `glide_positions`) em anotações (`point`/`callout`/…), em ações `background` e com `overlay.cursor=always`. `overlay.cursor=off` desliga.
 - **Guardrails**: `PolicyEngine` ganhou `secret_patterns`/`shell_patterns` (bloqueio duro na digitação, sem ecoar o segredo), quebra de linha (confirma), Enter/Ctrl+Enter/Alt+S após rajada de `type` no mesmo foco (`Executor._typed_burst`, `safety.send_text_min_chars`), `shift+delete`/Delete no Explorer, drag para lixeira/alvo de risco, `open_deny`/extensões perigosas/esquemas, `PolicyDecision.excerpt` na cápsula; `DiveRunner._limit_reason()` aplica `safety.max_actions`/`max_runtime_s`.
 - **Bench**: `bemtevi bench -n N --compare [--stream] [--json]` → Python puro vs núcleo; `docs/benchmarks.md` publica os números com método e ressalvas.
+
+## v0.10.0 — plugins nativos (Hermes Desktop + OpenCode) e Claude Code via skill/MCP
+
+```
+Hermes Agent / Desktop                         OpenCode (CLI 1.19+ / Desktop)
+  plugins/bemtevi/                               plugins/bemtevi/ (um pacote, dois loaders)
+    plugin.yaml                                    package.json exports "." -> index.js
+    __init__.py                                    index.js default { id, setup(ctx) }   <- V2 (Desktop/servidor)
+      register(ctx):                               index.js default.server()             <- V1 (opencode run / plugin)
+        9x ctx.register_tool(toolset=bemtevi)      ctx.tool.transform(editor.add(...)) / hooks.tool
+        /bemtevi-popup                            9 ferramentas bemtevi_* + guide forçado
+      bridge (JSON-RPC stdio, env limpo)          mcp-client.js (JSON-RPC stdio, 1 filho)
+              │                                             │
+              └────────────► bemtevi mcp  (um filho por processo; sobe a barra flutuante) ◄──┘
+Claude Code (fechado): skill + MCP (bemtevi setup claude-code --write) — inalterado.
+```
+
+- **Recursos no pacote**: `src/bemtevi/resources/plugins/hermes/bemtevi/` e `.../opencode/bemtevi/` (copiados pelo `setup` para `$HERMES_HOME/plugins/bemtevi/` e `~/.config/opencode/plugins/bemtevi/`).
+- **Hermes**: `ctx.register_tool(...)` cria as ferramentas nativas (toolset `bemtevi`, plataformas padrão conforme `hermes plugins enable bemtevi`); `observe`/`act` retornam `{"_multimodal": True, "content": [text, image_url...]}`. O bridge remove `PYTHON*`/`__PYVENV_LAUNCHER__`/`VIRTUAL_ENV` do ambiente para o `bemtevi.exe` (venv 3.12) não herdar o venv 3.14 do Hermes, e captura stderr para diagnóstico.
+- **OpenCode**: `setup opencode` instala em `~/.config/opencode/plugins/bemtevi/` (ou `.opencode/plugins/bemtevi/`), e `remove_opencode_mcp_entry()` tira `mcp.bemtevi`/`mcp.servers.bemtevi` do JSONC com backup. O loader V2 chama `setup(ctx)` e registra `editor.add({name, description, input: JSON Schema, options:{codemode:false}, execute})` retornando `{content: string | [{type:"text"}|{type:"file", uri:dataURL, mime}]}`. O loader V1 chama `server()` e devolve `{tool: {nome: tool({description, args: zod, execute})}, "tool.execute.before", ...}` com anexos `{type:"file", url:dataURL}`. `ctx.session.hook("prompt")`/`command.execute.before` detectam `/bemtevi-guia` e forçam `mode="guide"` em `bemtevi_act`.
+- **Migração**: `setup hermes --write` remove `mcp_servers.bemtevi` (e o bloco vazio) do YAML e o plugin legado `bemtevi-popup`; `setup opencode --write` remove a entrada MCP; `--mcp` restaura o modo antigo. `integration_status()` ganhou `hermes_native`/`opencode_native` e o `doctor` aceita plugin nativo OU MCP.

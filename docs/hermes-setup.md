@@ -1,9 +1,18 @@
-# Hermes Agent
+# Hermes Agent / Hermes Desktop
 
-O bemtevi entra no Hermes de duas formas complementares:
+No Hermes (CLI e Desktop) o bemtevi agora é um **plugin nativo** (`plugins/bemtevi/`): as ferramentas entram no
+registro nativo do Hermes (toolset `bemtevi`) — **sem `mcp_servers` no `config.yaml`**.
 
-1. **Skill** (`bemtevi`) — playbook de como usar as ferramentas, regras de segurança e fluxo.
-2. **Servidor MCP** (`bemtevi mcp`) — as funções `bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, etc.
+## O que o plugin nativo registra
+
+- **Ferramentas nativas**: `bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, `bemtevi_task_status`,
+  `bemtevi_stop`, `bemtevi_set_mode`, `bemtevi_models`, `bemtevi_confirm`, `bemtevi_popup`. Os handlers falam com
+  um único processo filho `bemtevi mcp` via JSON-RPC (stdio, sob demanda); `bemtevi_observe`/`bemtevi_act` devolvem
+  o screenshot no envelope multimodal do Hermes (`_multimodal` + `image_url`), então o modelo vê a tela.
+- **Comando** `/bemtevi-popup [hide]` (abre/esconde a barra flutuante do bemtevi).
+- O processo filho roda com ambiente sanitizado (remove `PYTHON*`/`__PYVENV_LAUNCHER__` do venv 3.14 do Hermes
+  para não contaminar o venv 3.12 do bemtevi) e reinicia sozinho se cair.
+- A skill `bemtevi` continua em `~/.hermes/skills/desktop/bemtevi/SKILL.md` (comandos `/bemtevi`, `/bemtevi-guia`).
 
 ## Instalação automática
 
@@ -12,41 +21,19 @@ bemtevi setup hermes --write
 ```
 
 - copia `SKILL.md` para `~/.hermes/skills/desktop/bemtevi/SKILL.md` (ou `$HERMES_HOME/skills/...`);
-- adiciona ao `~/.hermes/config.yaml` (com backup `.yaml.bak`) o bloco abaixo — se já existir uma seção
-  `mcp_servers`, ele **não** mexe no arquivo e mostra o trecho para você colar;
-- se `bemtevi` não estiver no PATH, usa `python -m bemtevi mcp` com o executável atual.
+- instala o plugin nativo em `$HERMES_HOME/plugins/bemtevi/` (e remove o plugin legado `bemtevi-popup/`);
+- remove a entrada antiga `mcp_servers.bemtevi` do `$HERMES_HOME/config.yaml` (backup `.yaml.bak`; mantém os
+  outros servidores MCP e o restante do arquivo; se `mcp_servers` ficar vazio, remove o bloco);
+- roda `hermes plugins enable bemtevi` para habilitar o plugin (novas conversas já enxergam as ferramentas).
 
-```yaml
-mcp_servers:
-  bemtevi:
-    command: "bemtevi"
-    args: ["mcp"]
-    timeout: 120
-```
+> **Reinicie o Hermes Desktop / o gateway** se ele já estava aberto antes do setup: o gateway em execução pode
+> manter o módulo antigo em memória; um processo novo (CLI ou Desktop reaberto) carrega o plugin novo.
 
-Sem `--write`, só copia a skill e imprime o trecho.
+Modo MCP legado (se preferir `mcp_servers.bemtevi` no `config.yaml`): `bemtevi setup hermes --write --mcp`
+(mantém o plugin mínimo `/bemtevi-popup`).
 
-## Instalação via GitHub (tap)
-
-O repositório tem o layout de tap (`skills/bemtevi/SKILL.md`):
-
-```powershell
-hermes skills install BHHZIN/bemtevi/bemtevi
-# ou
-hermes skills tap add BHHZIN/bemtevi
-hermes skills search bemtevi
-```
-
-## Botão no Hermes: `/bemtevi-popup`
-
-O `bemtevi setup hermes` (mesmo sem `--write`) instala um plugin mínimo em
-`$HERMES_HOME/plugins/bemtevi-popup/` (`plugin.yaml` + `__init__.py`) que registra o comando de barra
-`/bemtevi-popup` — ele chama `bemtevi popup --show --quiet` e abre (ou traz) a barra flutuante do bemtevi.
-`/bemtevi-popup hide` esconde. Se o comando ainda não aparecer, rode `hermes plugins enable bemtevi-popup`
-e abra uma nova conversa.
-
-Além dele, `/bemtevi <pedido>` já funciona como slash command da skill (modo bemtevi no chat atual), e
-`/voice on` + `Ctrl+B` continuam sendo a voz nativa.
+Confira com `hermes plugins list` (deve mostrar `bemtevi enabled`) e `hermes tools`: as ferramentas aparecem no
+toolset `bemtevi`. `hermes skills install BHHZIN/bemtevi/bemtevi` continua funcionando como tap da skill.
 
 ## Uso com voz (nativa do Hermes)
 
