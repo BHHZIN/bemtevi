@@ -210,9 +210,10 @@ class ActionResult:
     simulated: bool = False
     denied: bool = False
     dry_run: bool = False
+    target: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out = {
             "ok": self.ok,
             "kind": self.kind,
             "detail": self.detail,
@@ -221,6 +222,9 @@ class ActionResult:
             "denied": self.denied,
             "dry_run": self.dry_run,
         }
+        if self.target:
+            out["target"] = self.target
+        return out
 
 
 def format_command(cmd: Command) -> str:

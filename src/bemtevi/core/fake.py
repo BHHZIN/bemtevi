@@ -175,6 +175,54 @@ class FakeDesktop(BaseDesktop):
         self.opened.append(target)
         return True, f"abrindo {target}"
 
+    # -- background mode (simulated: records bg_* calls instead of moving the cursor) -------------
+    def _bg_click_effect(self, x: int, y: int) -> None:
+        hits = [e for e in self._elements if e.rect[0] <= x <= e.rect[2] and e.rect[1] <= y <= e.rect[3]]
+        if not hits:
+            return
+        el = min(hits, key=lambda e: e.area)
+        if el.role == "ButtonControl":
+            if el.name == "Salvar":
+                self.calls.append(("saved", self.text))
+                self.focused_id = 1
+            elif el.name == "Enviar":
+                self.calls.append(("sent", self.text))
+        elif el.role == "EditControl":
+            self.focused_id = el.id
+
+    def click_background(self, hwnd: int, x: int, y: int, button: str = "left", count: int = 1, element=None, abort_check=None) -> tuple[bool, str]:
+        if abort_check is not None and abort_check():
+            return False, "background interrompido"
+        self.calls.append(("bg_click", int(hwnd), int(x), int(y), button, int(count)))
+        self._bg_click_effect(int(x), int(y))
+        return True, "fake background"
+
+    def drag_background(self, hwnd: int, x1: int, y1: int, x2: int, y2: int, abort_check=None) -> tuple[bool, str]:
+        if abort_check is not None and abort_check():
+            return False, "background interrompido"
+        self.calls.append(("bg_drag", int(hwnd), int(x1), int(y1), int(x2), int(y2)))
+        return True, "fake background"
+
+    def scroll_background(self, hwnd: int, x: int, y: int, dx: int, dy: int) -> tuple[bool, str]:
+        self.calls.append(("bg_scroll", int(hwnd), int(x), int(y), int(dx), int(dy)))
+        return True, "fake background"
+
+    def type_background(self, hwnd: int, text: str, element=None, abort_check=None) -> tuple[bool, str]:
+        if abort_check is not None and abort_check():
+            return False, "background interrompido"
+        target_id = int(getattr(element, "id", 0) or 0) if element is not None else int(self.focused_id)
+        self.calls.append(("bg_type", int(hwnd), str(text), target_id))
+        if target_id == 5 or (element is not None and bool(getattr(element, "password", False))):
+            self.calls.append(("ERROR_typed_into_password", text))
+            return True, "fake background"
+        if target_id == 2:
+            self.text += text
+        return True, "fake background"
+
+    def press_background(self, hwnd: int, keys: str, abort_check=None) -> tuple[bool, str]:
+        self.calls.append(("bg_press", int(hwnd), str(keys)))
+        return True, "fake background"
+
     def list_windows(self, limit: int = 20) -> list[WindowInfo]:
         return list(self.windows[:limit])
 

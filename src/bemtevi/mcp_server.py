@@ -83,11 +83,14 @@ def build_server(runtime: Runtime):
             "Commands: click X Y|#N [left|right|middle] [xN], double, right, move X Y, drag X1 Y1 X2 Y2, "
             "scroll X Y DX DY, type [\"text\"] | type #N \"text\", press ctrl+s, focus \"window title\", "
             "open \"notepad\", wait MS, say \"...\", point/circle/highlight/clear, done \"summary\", fail \"reason\". "
-            "Coordinates are screenshot pixels from the latest bemtevi_observe; prefer #N refs. Returns per-command "
-            "results and a fresh observation."
+            "Coordinates are screenshot pixels from the latest bemtevi_observe; prefer #N refs. background=true acts "
+            "without moving the physical cursor (UIA patterns + window messages; best-effort per app). Returns "
+            "per-command results and a fresh observation."
         ),
     )
-    def bemtevi_act(commands: str, mode: str = "", private: bool = False, include_image: bool = True) -> list[Any]:
+    def bemtevi_act(
+        commands: str, mode: str = "", private: bool = False, include_image: bool = True, background: bool | None = None
+    ) -> list[Any]:
         use_mode = _mode(mode or None)
         obs = _observe(private=private, include_image=False)
         lines = [ln.strip() for ln in str(commands or "").splitlines() if ln.strip()]
@@ -100,7 +103,7 @@ def build_server(runtime: Runtime):
             except CommandParseError as exc:
                 report.append(f"- {raw[:120]!r} -> INVALIDO: {exc}")
                 continue
-            decision, result = runtime.executor.execute(cmd, obs, use_mode, allow_confirm=True)
+            decision, result = runtime.executor.execute(cmd, obs, use_mode, allow_confirm=True, background=background)
             if result.dry_run:
                 state = f"dry-run ({result.detail})"
             elif result.denied:
@@ -127,7 +130,8 @@ def build_server(runtime: Runtime):
         ),
     )
     def bemtevi_run_task(
-        text: str, mode: str = "", provider: str = "", decider: str = "", private: bool = False, max_turns: int = 0
+        text: str, mode: str = "", provider: str = "", decider: str = "", private: bool = False, max_turns: int = 0,
+        background_mode: bool | None = None,
     ) -> str:
         res = runtime.run_goal(
             text,
@@ -139,6 +143,7 @@ def build_server(runtime: Runtime):
             use_instant=True,
             interactive=False,
             max_turns=max_turns or None,
+            background_mode=background_mode,
         )
         return json.dumps(res, ensure_ascii=False)
 
@@ -203,9 +208,22 @@ def run_mcp(
 
     cfg = config or Config.load()
     rt = Runtime(cfg, fake=fake, headless=headless, no_hooks=no_hooks, assume_yes=assume_yes)
+    voice = None
+    try:
+        from .voice.overlay_voice import OverlayVoice
+
+        voice = OverlayVoice(rt)
+        voice.start()
+    except Exception:
+        voice = None
     srv = build_server(rt)
     try:
         srv.run("stdio")
         return 0
     finally:
+        if voice is not None:
+            try:
+                voice.stop()
+            except Exception:
+                pass
         rt.stop()

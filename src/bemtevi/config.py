@@ -72,6 +72,15 @@ DEFAULTS: dict[str, Any] = {
         "openai": {"base_url": "https://api.openai.com/v1", "api_key_env": "OPENAI_API_KEY"},
         "openrouter": {"base_url": "https://openrouter.ai/api/v1", "api_key_env": "OPENROUTER_API_KEY"},
         "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key_env": "DEEPSEEK_API_KEY"},
+        "gemini": {"base_url": "https://generativelanguage.googleapis.com", "api_key_env": "GEMINI_API_KEY"},
+        "qwen": {"base_url": "https://dashscope-intl.aliyuncs.com", "api_key_env": "DASHSCOPE_API_KEY"},
+    },
+    "realtime": {
+        "model": "gemini:gemini-live-2.5-flash-native-audio",
+        "voice": "",
+        "send_screen": True,
+        "screen_fps": 1.0,
+        "screen_width": 768,
     },
     "safety": {
         "mode": "review",
@@ -95,6 +104,7 @@ DEFAULTS: dict[str, Any] = {
         "sample_rate": 16000,
         "max_record_s": 30,
         "always_listen": True,
+        "overlay": True,
         "followup_s": 8,
         "partial_commands": True,
         "speech_rms": 0.014,
@@ -103,6 +113,7 @@ DEFAULTS: dict[str, Any] = {
         "early_start": True,
     },
     "hud": {"enabled": True},
+    "desktop": {"background": False, "background_fallback": False},
     "popup": {
         "engine": "dive",
         "hotkey": "ctrl+alt+b",

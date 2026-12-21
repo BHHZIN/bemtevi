@@ -579,6 +579,205 @@ def setup_opencode(*, write: bool = False, project_dir: str | None = None) -> di
     }
 
 
+# ---------------------------------------------------------------------------
+# Claude Code / Codex / Cursor
+# ---------------------------------------------------------------------------
+
+def claude_dir() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude")).expanduser()
+
+
+def claude_config_file() -> Path:
+    env = os.environ.get("CLAUDE_CONFIG_JSON")
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / ".claude.json"
+
+
+def codex_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser()
+
+
+def cursor_dir() -> Path:
+    return Path(os.environ.get("CURSOR_CONFIG_DIR", "~/.cursor")).expanduser()
+
+
+def _mcp_server_entry() -> dict[str, Any]:
+    cmd, args = mcp_command()
+    return {"command": cmd, "args": list(args)}
+
+
+def snippet_mcp_json() -> str:
+    return json.dumps({"mcpServers": {"bemtevi": _mcp_server_entry()}}, indent=2, ensure_ascii=False)
+
+
+def _write_agent_commands(dirs: list[Path], command_dirs: list[Path] | None = None) -> list[str]:
+    """Write /bemtevi + /bemtevi-guia markdown command files (and optional legacy command dirs)."""
+    texts = {"bemtevi.md": opencode_command_text(), "bemtevi-guia.md": opencode_guide_command_text()}
+    written: list[str] = []
+    for d in list(dirs) + list(command_dirs or []):
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            for name, content in texts.items():
+                p = d / name
+                p.write_text(content, encoding="utf-8")
+                if str(p) not in written:
+                    written.append(str(p))
+        except Exception:
+            pass
+    return written
+
+
+def _merge_json_mcp_config(path: Path, *, write: bool) -> tuple[bool, str]:
+    """Add `mcpServers.bemtevi` to a JSON config (Claude Code `~/.claude.json`, Cursor `mcp.json`)."""
+    if not write:
+        return False, f"adicione mcpServers.bemtevi em {path} (ou rode com --write)"
+    entry = _mcp_server_entry()
+    try:
+        if path.exists():
+            raw = path.read_text(encoding="utf-8")
+            if raw.strip():
+                try:
+                    data = json.loads(raw)
+                except Exception as exc:
+                    return False, f"{path.name} não é JSON válido ({exc}); nada alterado — adicione manualmente"
+            else:
+                data = {}
+            if not isinstance(data, dict):
+                return False, f"{path.name} não contém um objeto JSON; nada alterado"
+            servers = data.setdefault("mcpServers", {})
+            if not isinstance(servers, dict):
+                return False, f"{path.name}: mcpServers não é um objeto; nada alterado"
+            if "bemtevi" in servers:
+                return False, f"{path.name} já tem mcpServers.bemtevi; nada alterado"
+            servers["bemtevi"] = entry
+            backup = path.with_name(path.name + ".bak")
+            backup.write_text(raw, encoding="utf-8")
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            return True, f"entrada bemtevi gravada em {path} (backup em {backup.name})"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"mcpServers": {"bemtevi": entry}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return True, f"{path.name} criado em {path.parent} com mcpServers.bemtevi"
+    except Exception as exc:
+        return False, f"não consegui escrever {path} ({exc}); adicione manualmente"
+
+
+def _toml_str(value: str) -> str:
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def codex_mcp_block() -> str:
+    cmd, args = mcp_command()
+    args_toml = ", ".join(_toml_str(a) for a in args)
+    return f"[mcp_servers.bemtevi]\ncommand = {_toml_str(cmd)}\nargs = [{args_toml}]\n"
+
+
+def _merge_codex_toml(original: str) -> tuple[str | None, str]:
+    """Insert/replace `[mcp_servers.bemtevi]` in ~/.codex/config.toml, preserving the rest."""
+    block = codex_mcp_block()
+    lines = original.splitlines()
+    header_idx = None
+    for i, ln in enumerate(lines):
+        if ln.strip() == "[mcp_servers.bemtevi]":
+            header_idx = i
+            break
+    if header_idx is not None:
+        end = len(lines)
+        for j in range(header_idx + 1, len(lines)):
+            if lines[j].strip().startswith("["):
+                end = j
+                break
+        new_lines = lines[:header_idx] + block.rstrip("\n").splitlines() + lines[end:]
+        new_text = "\n".join(new_lines).rstrip() + "\n"
+        note = "mcp_servers.bemtevi atualizado no config.toml"
+    else:
+        new_text = (original.rstrip() + "\n\n" if original.strip() else "") + block
+        note = "mcp_servers.bemtevi adicionado ao config.toml"
+    try:
+        import tomllib
+
+        parsed = tomllib.loads(new_text)
+        if "bemtevi" not in (parsed.get("mcp_servers") or {}):
+            return None, "validação do TOML falhou; nada alterado"
+    except Exception as exc:
+        return None, f"o TOML resultante não seria válido ({exc}); nada alterado"
+    return new_text, note
+
+
+def setup_claude_code(*, write: bool = False) -> dict[str, Any]:
+    """Install skill, slash commands and MCP entry for Claude Code (~/.claude + ~/.claude.json)."""
+    cdir = claude_dir()
+    skill_path = _write_skill(cdir / "skills" / "bemtevi")
+    commands = _write_agent_commands([cdir / "commands"])
+    cfg_path = claude_config_file()
+    wrote, note = _merge_json_mcp_config(cfg_path, write=write)
+    return {
+        "skill": str(skill_path), "commands": commands, "config": str(cfg_path), "snippet": snippet_mcp_json(),
+        "wrote_config": wrote, "note": note,
+    }
+
+
+def setup_codex(*, write: bool = False) -> dict[str, Any]:
+    """Install skill (~/.agents/skills), prompts and MCP entry for Codex CLI (~/.codex/config.toml)."""
+    chome = codex_home()
+    skill_path = _write_skill(Path.home() / ".agents" / "skills" / "bemtevi")
+    commands = _write_agent_commands([chome / "prompts"])
+    cfg_path = chome / "config.toml"
+    wrote = False
+    note = f"cole o bloco abaixo em {cfg_path} (ou rode com --write)"
+    if write:
+        try:
+            original = cfg_path.read_text(encoding="utf-8") if cfg_path.exists() else ""
+            new_text, msg = _merge_codex_toml(original)
+            if new_text is not None:
+                if cfg_path.exists() and original:
+                    backup = cfg_path.with_name(cfg_path.name + ".bak")
+                    backup.write_text(original, encoding="utf-8")
+                cfg_path.parent.mkdir(parents=True, exist_ok=True)
+                cfg_path.write_text(new_text, encoding="utf-8")
+                wrote = True
+                note = msg + (f" (backup em {cfg_path.name}.bak)" if cfg_path.with_name(cfg_path.name + ".bak").exists() else "")
+            else:
+                note = msg
+        except Exception as exc:
+            note = f"não consegui escrever {cfg_path} ({exc}); adicione manualmente"
+    return {
+        "skill": str(skill_path), "commands": commands, "config": str(cfg_path), "snippet": codex_mcp_block(),
+        "wrote_config": wrote, "note": note,
+    }
+
+
+def setup_cursor(*, write: bool = False) -> dict[str, Any]:
+    """Install skill, commands and MCP entry for Cursor (~/.cursor/skills, commands and mcp.json)."""
+    udir = cursor_dir()
+    skill_path = _write_skill(udir / "skills" / "bemtevi")
+    commands = _write_agent_commands([udir / "commands"])
+    cfg_path = udir / "mcp.json"
+    wrote, note = _merge_json_mcp_config(cfg_path, write=write)
+    return {
+        "skill": str(skill_path), "commands": commands, "config": str(cfg_path), "snippet": snippet_mcp_json(),
+        "wrote_config": wrote, "note": note,
+    }
+
+
+def _json_mcp_has_bemtevi(path: Path) -> bool:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return isinstance(data, dict) and isinstance(data.get("mcpServers"), dict) and "bemtevi" in data["mcpServers"]
+    except Exception:
+        return False
+
+
+def _codex_cfg_has_bemtevi(path: Path) -> bool:
+    try:
+        import tomllib
+
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        return "bemtevi" in (data.get("mcp_servers") or {})
+    except Exception:
+        return False
+
+
 def _oc_cfg_has_bemtevi(p: Path) -> bool:
     if not p.exists():
         return False
@@ -615,6 +814,9 @@ def integration_status() -> dict[str, Any]:
         (d / "bemtevi.md").exists()
         for d in (gdir / "commands", gdir / "command", Path.cwd() / ".opencode" / "commands", Path.cwd() / ".opencode" / "command")
     )
+    cdir = claude_dir()
+    chome = codex_home()
+    udir = cursor_dir()
     return {
         "hermes_skill": h_skill.exists(),
         "hermes_config": h_cfg_ok,
@@ -622,10 +824,20 @@ def integration_status() -> dict[str, Any]:
         "opencode_skill": gskill.exists() or lskill.exists(),
         "opencode_config": oc_cfg_ok,
         "opencode_command": oc_cmd,
+        "claude_skill": (cdir / "skills" / "bemtevi" / "SKILL.md").exists(),
+        "claude_config": _json_mcp_has_bemtevi(claude_config_file()),
+        "claude_command": (cdir / "commands" / "bemtevi.md").exists(),
+        "codex_skill": (Path.home() / ".agents" / "skills" / "bemtevi" / "SKILL.md").exists(),
+        "codex_config": _codex_cfg_has_bemtevi(chome / "config.toml"),
+        "codex_command": (chome / "prompts" / "bemtevi.md").exists(),
+        "cursor_skill": (udir / "skills" / "bemtevi" / "SKILL.md").exists(),
+        "cursor_config": _json_mcp_has_bemtevi(udir / "mcp.json"),
+        "cursor_command": (udir / "commands" / "bemtevi.md").exists(),
     }
 
 
 __all__ = [
     "skill_text", "mcp_command", "hermes_snippet", "opencode_snippet", "opencode_server_entry",
-    "setup_hermes", "setup_opencode", "integration_status", "parse_jsonc", "strip_jsonc", "Config",
+    "setup_hermes", "setup_opencode", "setup_claude_code", "setup_codex", "setup_cursor",
+    "integration_status", "parse_jsonc", "strip_jsonc", "Config",
 ]

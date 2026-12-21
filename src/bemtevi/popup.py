@@ -56,8 +56,8 @@ ERR = "#ff6b6b"
 WARN = "#ffd166"
 _KEY = "#010203"
 
-ENGINES = ("dive", "opencode", "hermes")
-ENGINE_LABEL = {"dive": "Dive", "opencode": "OpenCode", "hermes": "Hermes"}
+ENGINES = ("dive", "opencode", "hermes", "live")
+ENGINE_LABEL = {"dive": "Dive", "opencode": "OpenCode", "hermes": "Hermes", "live": "Live"}
 
 _REQUEST_VERBS = {
     "abra", "abre", "abrir", "open", "clique", "clica", "clicar", "click", "feche", "fecha", "fechar", "close",
@@ -157,8 +157,10 @@ class PopupChat(BaseHUD):
         initial_ask: str | None = None,
         mute: bool = False,
         no_listen: bool = False,
+        background: bool | None = None,
     ):
         self.cfg = config or Config.load()
+        self.background_override = background
         self.q: queue.Queue = queue.Queue()
         self.engine = (engine or str(self.cfg.get("popup.engine", "dive")) or "dive").lower()
         if self.engine not in ENGINES:
@@ -224,6 +226,13 @@ class PopupChat(BaseHUD):
         self._stt_lock = threading.Lock()
         self._confirm_win = None
         self._confirm_lbl2 = None
+        self._confirm_anchor = None
+        # Live (realtime) engine state
+        self._live = None
+        self._live_ready = False
+        self._live_pending_text = ""
+        self._live_user_buf = ""
+        self._live_stream_open = False
 
         # Tk refs
         self.root = None
@@ -248,11 +257,11 @@ class PopupChat(BaseHUD):
     def status(self, text: str, state: str = "info") -> None:
         self.q.put(("hud_status", (str(text), state)))
 
-    def ask_confirm(self, text: str, timeout_s: float = 45.0) -> bool:
+    def ask_confirm(self, text: str, timeout_s: float = 45.0, anchor: tuple[int, int] | None = None) -> bool:
         if self._closed:
             return False
         fut: Future = Future()
-        self.q.put(("hud_confirm", (str(text), fut, float(timeout_s))))
+        self.q.put(("hud_confirm", (str(text), fut, float(timeout_s), anchor)))
         try:
             return bool(fut.result(timeout=timeout_s + 4.0))
         except Exception:
@@ -261,6 +270,10 @@ class PopupChat(BaseHUD):
 
     def resolve_confirm(self, answer: bool) -> None:
         self.q.put(("hud_resolve", bool(answer)))
+
+    def confirm_pending(self) -> bool:
+        fut = getattr(self, "_confirm_fut", None)
+        return fut is not None and not fut.done()
 
     def annotate(self, items: list[dict[str, Any]], ttl_s: float = 2.5) -> None:
         self.q.put(("hud_annotate", (items, ttl_s)))
@@ -316,7 +329,7 @@ class PopupChat(BaseHUD):
 
         # engine chips: only shown when the chat is expanded
         self._engine_bar = tk.Frame(header, bg=BG)
-        for eng in ("dive", "opencode", "hermes"):
+        for eng in ENGINES:
             b = tk.Label(self._engine_bar, text=ENGINE_LABEL[eng], bg=PANEL, fg=DIM, font=("Segoe UI", 8, "bold"), padx=5, pady=3, cursor="hand2")
             b.pack(side="left", padx=(3, 0))
             b.bind("<Button-1>", lambda _e, e=eng: self._set_engine(e))
@@ -655,6 +668,8 @@ class PopupChat(BaseHUD):
         self.engine = eng
         self._refresh_engine_ui()
         self._add_assistant(f"— motor: {ENGINE_LABEL[eng]} —", tag="note")
+        if eng == "live":
+            self._start_live()
         try:
             self.entry.focus_set()
         except Exception:
@@ -706,6 +721,24 @@ class PopupChat(BaseHUD):
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._add_chip("responda a confirmação primeiro (Enter = sim, Esc = não)", "chip_warn")
+            return
+        if self.engine == "live":
+            if self._live is not None:
+                self._add_user(text)
+                if self._live_ready:
+                    self._live.send_text(text)
+                else:
+                    self._live_pending_text = text
+                return
+            if self.busy:
+                self._add_chip("ocupado — aguarde terminar ou clique em ■ parar", "chip_warn")
+                return
+            self._add_user(text)
+            self.busy = True
+            self._turn_text = ""
+            self._turn_error = False
+            self._stream_open = False
+            self._start_live(initial_text=text)
             return
         # Steering an active Dive task.
         if self.busy:
@@ -921,6 +954,202 @@ class PopupChat(BaseHUD):
             self._arm_followup()
             self._finish_busy()
 
+    # ------------------------------------------------------------------ live (realtime) engine
+    def _live_spec(self) -> str:
+        from .realtime.protocol import REALTIME_PROVIDERS
+
+        raw = str(self.planner or "").strip()
+        prov = raw.split(":", 1)[0].strip().lower() if ":" in raw else ""
+        if prov in REALTIME_PROVIDERS:
+            return raw
+        if self.fake:
+            return "fake:demo"
+        return str(
+            self.cfg.get("realtime.model", "gemini:gemini-live-2.5-flash-native-audio")
+            or "gemini:gemini-live-2.5-flash-native-audio"
+        )
+
+    def _ensure_live(self) -> None:
+        if self.engine == "live" and self._live is None and not self._closed:
+            self._start_live()
+
+    def _start_live(self, initial_text: str = "") -> None:
+        if self._live is not None:
+            if initial_text:
+                if self._live_ready:
+                    self._live.send_text(initial_text)
+                else:
+                    self._live_pending_text = initial_text
+            return
+        if self.rt is None:
+            return
+        from .realtime import RealtimeSession
+
+        spec = self._live_spec()
+        self._live_ready = False
+        self._live_pending_text = (initial_text or "").strip()
+        self._live_user_buf = ""
+        self._live_stream_open = False
+        self.busy = True
+        self._turn_text = ""
+        self._turn_error = False
+        self._stream_open = False
+        self._set_status("Live conectando…", "working")
+        self._sync_buttons()
+
+        def on_ev(ev: dict[str, Any]) -> None:
+            self.q.put(("live_event", ev))
+
+        try:
+            sess = RealtimeSession(
+                self.rt, spec, config=self.cfg, mode=self.mode,
+                private=bool(self.cfg.get("safety.private", False)),
+                background=self.background_override, on_event=on_ev,
+            )
+        except Exception as exc:
+            self._finish_live(error=f"{type(exc).__name__}: {exc}")
+            return
+        self._live = sess
+
+        def _boot() -> None:
+            try:
+                sess.start()
+            except Exception as exc:
+                self.q.put(("live_event", {"type": "error", "message": str(exc), "fatal": True}))
+
+        threading.Thread(target=_boot, name="bemtevi-live-boot", daemon=True).start()
+
+    def _finish_live(self, error: str | None = None) -> None:
+        sess = self._live
+        self._live = None
+        self._live_ready = False
+        self._live_pending_text = ""
+        self._live_user_buf = ""
+        if sess is not None:
+            try:
+                sess.stop()
+            except Exception:
+                pass
+        else:
+            if self.busy:
+                self._finish_busy()
+            return
+        if self._stream_open or self._live_stream_open:
+            try:
+                self._end_stream()
+            except Exception:
+                pass
+        self._stream_open = False
+        self._live_stream_open = False
+        self._hide_subtitle()
+        if error:
+            self._set_status(f"Live: {error[:70]}", "error")
+            self._add_chip(f"Live indisponível: {error[:140]}", "chip_err")
+        else:
+            self._set_status("Live encerrado", "info")
+        if self.busy:
+            self._finish_busy()
+        else:
+            self._sync_buttons()
+
+    def _on_live_event(self, ev: dict[str, Any]) -> None:
+        if not isinstance(ev, dict):
+            return
+        t = str(ev.get("type") or "")
+        if t == "ready":
+            self._live_ready = True
+            self._add_chip(
+                f"🎙 Live conectado · {ev.get('provider')}:{ev.get('model')} — fale à vontade ou digite (■ parar encerra)",
+                "chip_ok",
+            )
+            self._set_status("ao vivo — fale ou digite (■ parar encerra)", "working")
+            try:
+                self._show(expand=False)
+            except Exception:
+                pass
+            pending = self._live_pending_text
+            self._live_pending_text = ""
+            if pending and self._live is not None:
+                self._live.send_text(pending)
+        elif t == "warning":
+            self._add_chip("⚠ " + str(ev.get("message", ""))[:150], "chip_warn")
+        elif t == "user_transcript":
+            txt = str(ev.get("text") or "")
+            final = bool(ev.get("final"))
+            if txt:
+                b = self._live_user_buf
+                if b and not b.endswith(" ") and not txt.startswith(" "):
+                    self._live_user_buf = b + " " + txt
+                else:
+                    self._live_user_buf = b + txt
+            if final:
+                full = self._live_user_buf.strip()
+                self._live_user_buf = ""
+                self._hide_subtitle()
+                if full:
+                    self._add_user(full)
+            elif self._live_user_buf.strip():
+                self._show_subtitle("🎤 " + self._live_user_buf.strip()[-100:], ttl_s=0)
+        elif t == "assistant_transcript":
+            txt = str(ev.get("text") or "")
+            if txt:
+                self._live_stream_open = True
+                self._stream_open = True
+                self._add_stream(txt)
+        elif t == "turn_end":
+            if self._stream_open or self._live_stream_open:
+                self._end_stream()
+            self._stream_open = False
+            self._live_stream_open = False
+            self._live_user_buf = ""
+            self._hide_subtitle()
+            if self._live is not None:
+                self._set_status("ao vivo — fale ou digite (■ parar encerra)", "working")
+        elif t == "interrupted":
+            if self._stream_open or self._live_stream_open:
+                self._end_stream()
+            self._stream_open = False
+            self._live_stream_open = False
+            self._live_user_buf = ""
+            self._hide_subtitle()
+            self._set_status("interrompido — ouvindo… (barge-in)", "listening")
+        elif t == "action":
+            kind = str(ev.get("kind") or "")
+            st = str(ev.get("status") or "")
+            raw = str(ev.get("raw") or "")[:80]
+            detail = str(ev.get("detail") or "")
+            ms = ev.get("ms") or 0
+            if kind in ("say", "done", "fail", "callout", "point", "circle", "highlight", "clear", "wait"):
+                if st not in ("ok", "dry-run"):
+                    tag = "chip_err" if st == "failed" else "chip_warn"
+                    self._add_chip(f"› {raw} · {st}" + (f" · {detail[:50]}" if detail else ""), tag)
+            else:
+                icons = {"ok": "ok", "dry-run": "dry-run", "denied": "negado", "failed": "falhou", "invalid": "inválido"}
+                icon = icons.get(st, st)
+                tag = "chip_ok" if st == "ok" else ("chip_warn" if st in ("denied", "dry-run", "invalid") else "chip_err")
+                self._add_chip(
+                    f"› {raw} · {icon}" + (f" · {ms}ms" if ms else "") + (f" · {detail[:46]}" if detail and st != "ok" else ""),
+                    tag,
+                )
+        elif t == "say":
+            txt = str(ev.get("text") or "").strip()
+            if txt:
+                self._last_say = txt
+                self._show_subtitle(txt, ttl_s=6.0)
+        elif t == "done":
+            self._set_status(str(ev.get("summary") or "concluído")[:70], "ok")
+        elif t == "fail":
+            self._set_status("falhou: " + str(ev.get("summary") or "")[:60], "error")
+        elif t == "error":
+            msg = str(ev.get("message") or "erro")
+            self._add_assistant(msg, "error")
+            if ev.get("fatal"):
+                self._finish_live(error=msg)
+            else:
+                self._add_chip("⚠ " + msg[:150], "chip_warn")
+        elif t == "closed":
+            self._finish_live()
+
     # ------------------------------------------------------------------ busy / buttons / stop
     def _sync_buttons(self) -> None:
         try:
@@ -948,6 +1177,24 @@ class PopupChat(BaseHUD):
         self._early_started = False
         self._early_text = ""
         self._hide_subtitle()
+        if self._live is not None:
+            sess = self._live
+            self._live = None
+            self._live_ready = False
+            self._live_pending_text = ""
+            self._live_user_buf = ""
+            try:
+                sess.stop()
+            except Exception:
+                pass
+            if self._stream_open or self._live_stream_open:
+                self._end_stream()
+            self._stream_open = False
+            self._live_stream_open = False
+            self._set_status(reason, "info")
+            if self.busy:
+                self._finish_busy()
+            return
         if self._listening or self._transcribing:
             self.q.put(("cancel_record", None))
         if self._active_runner is not None:
@@ -1015,21 +1262,30 @@ class PopupChat(BaseHUD):
         try:
             win.update_idletasks()
             sw = self.root.winfo_screenwidth()
+            sh = self.root.winfo_screenheight()
             w = max(400, min(600, win.winfo_reqwidth()))
             h = max(44, win.winfo_reqheight())
-            try:
-                x = self.root.winfo_x() + self.root.winfo_width() // 2 - w // 2
-                y = self.root.winfo_y() + self.root.winfo_height() + 10
-            except Exception:
-                x, y = (sw - w) // 2, 80
-            x = max(8, min(x, sw - w - 8))
+            anchor = getattr(self, "_confirm_anchor", None)
+            if anchor is not None:
+                from .core.annotations import _monitor_bounds_for_point, anchored_pill_position
+
+                bounds = _monitor_bounds_for_point(int(anchor[0]), int(anchor[1]), (sw, sh))
+                x, y = anchored_pill_position((int(anchor[0]), int(anchor[1])), bounds, w, h, gap=18)
+            else:
+                try:
+                    x = self.root.winfo_x() + self.root.winfo_width() // 2 - w // 2
+                    y = self.root.winfo_y() + self.root.winfo_height() + 10
+                except Exception:
+                    x, y = (sw - w) // 2, 80
+                x = max(8, min(x, sw - w - 8))
             win.geometry(f"{w}x{h}+{x}+{y}")
         except Exception:
             pass
 
-    def _begin_confirm(self, text: str, fut: Future, timeout_s: float) -> None:
+    def _begin_confirm(self, text: str, fut: Future, timeout_s: float, anchor: tuple[int, int] | None = None) -> None:
         win = self._ensure_confirm_win()
         self._confirm_fut = fut
+        self._confirm_anchor = anchor
         self._confirm_text = text
         try:
             from winsound import MessageBeep
@@ -1038,7 +1294,7 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         try:
-            self._confirm_lbl2.configure(text=f"Confirmar? {text}")
+            self._confirm_lbl2.configure(text=f"Confirmar? {text}  ·  voz: sim/não")
             win.deiconify()
             win.attributes("-topmost", True)
             win.lift()
@@ -1046,7 +1302,7 @@ class PopupChat(BaseHUD):
             self._exclude_capture(win)
         except Exception:
             pass
-        self._set_status("aguardando confirmação… (Enter = sim, Esc = não)", "confirm")
+        self._set_status("aguardando confirmação… (Enter = sim, Esc = não, ou diga sim/não)", "confirm")
         if self._confirm_timer is not None:
             try:
                 self.root.after_cancel(self._confirm_timer)
@@ -1057,6 +1313,7 @@ class PopupChat(BaseHUD):
     def _resolve_confirm(self, answer: bool) -> None:
         fut = self._confirm_fut
         self._confirm_fut = None
+        self._confirm_anchor = None
         if self._confirm_timer is not None:
             try:
                 self.root.after_cancel(self._confirm_timer)
@@ -1236,8 +1493,9 @@ class PopupChat(BaseHUD):
             text, state = payload
             self._set_status(text, state)
         elif kind == "hud_confirm":
-            text, fut, timeout_s = payload
-            self._begin_confirm(text, fut, timeout_s)
+            text, fut, timeout_s = payload[:3]
+            anchor = payload[3] if len(payload) > 3 else None
+            self._begin_confirm(text, fut, timeout_s, anchor)
         elif kind == "hud_resolve":
             self._resolve_confirm(bool(payload))
         elif kind == "hud_annotate":
@@ -1248,6 +1506,8 @@ class PopupChat(BaseHUD):
         elif kind == "engine_event":
             eng, ev = payload
             self._on_engine_event(eng, ev)
+        elif kind == "live_event":
+            self._on_live_event(payload)
         elif kind == "ptt_down":
             self._ptt_down()
         elif kind == "ptt_up":
@@ -1463,6 +1723,9 @@ class PopupChat(BaseHUD):
             pass
 
     def _toggle_listen(self) -> None:
+        if self.engine == "live" and self._live is None:
+            self._start_live()
+            return
         if self.continuous is None:
             self._add_chip("escuta contínua indisponível (instale o extra [voice] e reinicie o popup)", "chip_warn")
             self._sync_listen_pause()
@@ -1560,11 +1823,11 @@ class PopupChat(BaseHUD):
             self._stop_current("Parado (voz)")
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
-            low = fold(text)
-            if low.startswith(("sim", "pode", "confirm", "enter", "ok")):
-                self._resolve_confirm(True)
-            elif low.startswith(("nao", "não", "cancela", "esc")):
-                self._resolve_confirm(False)
+            from .voice.intents import confirm_intent
+
+            intent = confirm_intent(text)
+            if intent is not None:
+                self._resolve_confirm(intent)
             return
         has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
         now = time.time()
@@ -1706,7 +1969,8 @@ class PopupChat(BaseHUD):
         self._setup_tk()
         # Runtime wires desktop + monitor; this popup is the HUD (confirmations show inline).
         self.rt = Runtime(
-            self.cfg, hud=self, fake=self.fake, headless=False, no_hooks=self.no_hooks, assume_yes=self.assume_yes
+            self.cfg, hud=self, fake=self.fake, headless=False, no_hooks=self.no_hooks, assume_yes=self.assume_yes,
+            background=self.background_override,
         )
         mon = self.rt.monitor
         self.monitor = mon
@@ -1722,6 +1986,8 @@ class PopupChat(BaseHUD):
         self._refresh_engine_ui()
         self._start_continuous()
         self._show(expand=False)
+        if self.engine == "live" and not self.initial_ask:
+            self.root.after(600, self._ensure_live)
         if self.initial_ask:
             self.root.after(500, lambda: self.q.put(("ctl_ask", self.initial_ask)))
         self.root.protocol("WM_DELETE_WINDOW", self._quit)

@@ -5,7 +5,7 @@
 | Modo | O que acontece |
 |---|---|
 | `dry-run` | Toda ação que postaria input é **não executada** e reportada como `dry-run: <comando>`; `say/done/fail/wait` e anotações funcionam. Ótimo para revisar o plano de um modelo novo |
-| `review` (padrão) | Ações seguras executam; ações de risco abrem o **pill de confirmação**; sem HUD/confirmador a resposta é não |
+| `review` (padrão) | Ações seguras executam; ações de risco abrem a **cápsula de confirmação ancorada no alvo** (contagem regressiva, Enter/Esc, botões ou voz); sem HUD/confirmador a resposta é não |
 | `auto` | Confirmações “macias” (rótulos de risco, atalhos perigosos) são puladas; bloqueios duros continuam |
 | `guide` | Nenhum input é postado; só `point/circle/highlight/clear/say/wait/done/fail` |
 
@@ -20,13 +20,17 @@
 
 ### Como a confirmação funciona
 
-- O pill aparece no topo da tela: `Confirmar: <ação>? (motivo)` com botões **Sim (Enter)** e **Não (Esc)**.
+- A cápsula aparece **ancorada ao alvo** (abaixo do elemento ou acima se não couber, presa ao monitor do alvo,
+  inclusive monitores com coordenada negativa): `Confirmar: <ação>? (motivo)` com botões **Sim (Enter)** e
+  **Não (Esc)**, **contagem regressiva** (`⏱ 45s`) e dica de voz (`sim`/`não`).
 - **Enter/Esc físicos** são capturados pelos hooks globais (`InputMonitor.key_decision_handler`) — funcionam
   mesmo que o Windows não dê foco ao pill (o pill é uma janela `overrideredirect` topmost).
 - Clique físico nos botões também funciona (o pill é topmost; o clique vai para ele).
+- **Voz**: com a escuta ativa (popup ou `OverlayVoice` no MCP), “sim”/“pode”/“confirmo” aprovam e
+  “não”/“cancela”/“parar” negam (`voice/intents.py`, compartilhado pelos dois caminhos).
 - Timeout (`safety.confirm_timeout_s`, padrão 45 s) = **não**. Fechar/negar = `DENIED` no histórico do modelo.
-- “Físico” significa: o pill só reage a eventos reais de teclado/mouse; o agente nunca injeta Enter/Esc
-  enquanto está bloqueado esperando a resposta.
+- “Físico” significa: o pill só reage a eventos reais de teclado/mouse (fora a resposta por voz); o agente nunca injeta Enter/Esc
+  enquanto está bloqueado esperando a resposta. No background mode a política é avaliada antes, exatamente igual.
 
 ## Bloqueios duros (nunca passam, nem em `auto`)
 
@@ -81,8 +85,20 @@
 - **Callouts** (`callout #N "texto"`): balões verdes numerados ancorados no alvo (até ~14 s), desenhados em janelas
   de overlay excluídas da captura (`WDA_EXCLUDEFROMCAPTURE`), como o popup e a cápsula de confirmação. Eles não
   recebem cliques (click-through) e não alteram o app.
-- **Cápsula de confirmação**: aparece no topo mesmo com a pílula recolhida; responde por botões (clique físico) ou
-  Enter/Esc físicos via hooks globais; expira em `safety.confirm_timeout_s` → não.
+- **Cápsula de confirmação**: aparece ancorada ao alvo mesmo com a pílula recolhida; responde por botões (clique físico),
+  Enter/Esc físicos via hooks globais ou voz; expira em `safety.confirm_timeout_s` → não.
+- **Voz no overlay/MCP**: quando o popup **não** está aberto, `bemtevi mcp` pode ser o dono do microfone
+  (`voice.overlay = true`, `voice.always_listen = true`, extra `[voice]`). Ele usa o mesmo STT **local** e a mesma
+  palavra de ativação do popup; trechos sem wake word/janela de continuação/tarefa ativa são descartados em silêncio
+  (não aparecem na tela). Se o popup estiver rodando, a voz fica só nele (um dono do microfone).
+- **Motor Live (realtime)**: além do consentimento por provedor, transmite **áudio contínuo do microfone** (PCM16)
+  e **frames da tela em foco (~1 fps, redimensionados até `realtime.screen_width`)** enquanto a sessão estiver
+  aberta; `realtime.send_screen = false` desliga os frames. O áudio/frames vão direto para o provedor realtime
+  escolhido (Gemini/OpenAI/Qwen), não passam pelo planner do Dive. Nada é gravado em disco pelo bemtevi.
+- **Background mode**: age por UIA/mensagens de janela sem mover o cursor; a política, a revalidação de elemento e a
+  confirmação de risco continuam idênticas. `desktop.background_fallback` é opt-in.
+- **Console**: `bemtevi console` é somente leitura (lê `events.jsonl`/`run.json`), não executa ações e não tem imagens
+  para vazar — a prévia desenha coordenadas/retângulos e textos dos callouts.
 
 ### Tabela “o que sai do computador”
 
@@ -92,3 +108,5 @@
 | Provedor do decider (se ≠ `local`) | pergunta de verificação + screenshot | ao verificar `done`/fala |
 | STT em nuvem (se configurado) | áudio da fala | ao soltar o atalho |
 | Modelo do agente (modo agente) | a imagem/resumo retornado por `bemtevi_observe` vai para o provedor do SEU agente (Hermes/OpenCode) | quando o agente chama a ferramenta |
+| Provedor realtime (motor `Live`) | áudio contínuo do microfone, frames da tela (~1 fps, redimensionados), transcrições e comandos | durante a sessão Live, após consentimento próprio |
+| STT local (`faster-whisper`) | nada sai | escuta contínua do popup/overlay (padrão) |

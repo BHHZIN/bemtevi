@@ -45,6 +45,8 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 8. Se a tela não mudou depois de uma ação, **não repita o mesmo clique**; tente outro alvo ou atalho.
 9. `dry-run` só planeja; `guide` só aponta (`point`/`circle`/`highlight`); `review` é o padrão; `auto`
    não pede confirmação (use só quando o usuário pedir explicitamente).
+10. Em **background mode** (`background=true`), prefira `click #N` e `type #N "texto"` (UIA/`WM_CHAR`); é
+    best-effort por app — se vier `failed`, não presuma que agiu: use o modo foreground ou outro caminho.
 
 ## Popup flutuante (Dive Bar), mãos livres e botões
 
@@ -75,14 +77,27 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 - **Screenshots sob demanda**: cada `bemtevi_observe` ou `bemtevi_act` devolve **um** JPEG do monitor ativo
   (até 1280px de largura); não há captura contínua nem imagens gravadas em disco. Não repita `observe` logo depois de
   `bemtevi_act`; use `include_image=false` quando não precisar de imagem.
+- **Overlay rico + confirmação ancorada**: além de `callout`, o overlay mostra halo antes de agir, ripple no clique,
+  trilha no arrasto, selo de scroll, keycap de atalho e HUD de digitação. A cápsula de confirmação de risco aparece
+  ao lado do alvo, com contagem regressiva (Enter/Esc, botões ou voz “sim”/“não” com a escuta ativa).
+- **Voz no overlay (MCP)**: com o extra `[voice]` e `voice.always_listen=true`, o próprio `bemtevi mcp` ouve
+  “oi bemtevi”: responde `sim`/`não`/`cancela` na confirmação pendente, redireciona uma tarefa Dive ativa, “parar”
+  interrompe e “oi bemtevi, …” inicia uma tarefa em background. Se o popup estiver aberto, a voz fica só nele.
+- **Motor Live (realtime)**: `bemtevi popup --engine live` (Gemini Live, OpenAI Realtime, Qwen-Omni/`fake:`): áudio
+  contínuo, frames da tela (~1 fps), barge-in por VAD e ferramentas `observe_screen`/`act` (mesma política/executor).
+- **Console e background mode**: `bemtevi console` abre o histórico pesquisável com replay e prévia esquemática (não
+  executa nada; `--list`/`--print`/`--json` sem janela). `background=true` age sem mover o cursor quando o app aceita
+  UIA/mensagens de janela.
+- **Outros agentes**: `bemtevi setup claude-code|codex|cursor --write` instala skill, `/bemtevi` + `/bemtevi-guia` e
+  MCP; `bemtevi voice --target claude-code|codex|cursor` roteia a fala para o CLI headless do agente.
 
 ## Ferramentas
 
 | Ferramenta | Para quê |
 |---|---|
 | `bemtevi_observe(private?, include_image?)` | Screenshot do monitor ativo + janela em foco + elementos `#N` com retângulos na imagem |
-| `bemtevi_act(commands, mode?, private?, include_image?)` | Executa linhas de comando pela trava de segurança e devolve resultados + observação nova |
-| `bemtevi_run_task(text, mode?, provider?, decider?, private?, max_turns?)` | Inicia uma tarefa no loop próprio do bemtevi (modelo planejador configurável, roda em background) |
+| `bemtevi_act(commands, mode?, private?, include_image?, background?)` | Executa linhas de comando pela trava de segurança e devolve resultados + observação nova; `background=true` age sem mover o cursor (UIA + mensagens de janela, best-effort) |
+| `bemtevi_run_task(text, mode?, provider?, decider?, private?, max_turns?, background_mode?)` | Inicia uma tarefa no loop próprio do bemtevi (modelo planejador configurável, roda em background) |
 | `bemtevi_task_status(task_id?)` | Status, resumo, últimas falas e ações da tarefa |
 | `bemtevi_stop(task_id?)` | Para a tarefa ativa (Esc×2 na tela também para) |
 | `bemtevi_set_mode(mode)` | Troca o modo padrão: `dry-run`, `review`, `auto`, `guide` |

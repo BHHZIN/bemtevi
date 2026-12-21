@@ -58,6 +58,7 @@ def _runtime_from_args(args: argparse.Namespace, *, for_voice: bool = False):
         headless=bool(getattr(args, "no_hud", False)),
         no_hooks=bool(getattr(args, "no_hooks", False)),
         assume_yes=bool(getattr(args, "yes", False)),
+        background=getattr(args, "background", None),
     )
 
 
@@ -176,6 +177,13 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         add("OK" if ok else "WARN", "microfone", detail)
     except Exception as exc:
         add("WARN", "microfone", str(exc))
+    for mod, what in (("sounddevice", "áudio do popup/Live"), ("websockets", "motor Live (WebSocket)")):
+        try:
+            importlib.import_module(mod)
+            add("OK", f"opcional {mod}", what)
+        except Exception as exc:
+            add("WARN", f"opcional {mod}", f"ausente ({str(exc)[:40]}) — instale o extra [voice] para {what}")
+    add("OK", "motor Live (modelo)", str(cfg.get("realtime.model", "")) + " · `bemtevi popup --engine live`")
 
     if sys.platform == "win32" and not args.offline:
         try:
@@ -223,6 +231,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     st = integration_status()
     add("OK" if st["hermes_skill"] and st["hermes_config"] else "WARN", "Hermes Agent", f"skill={'ok' if st['hermes_skill'] else 'ausente'}, mcp={'ok' if st['hermes_config'] else 'ausente'} — `bemtevi setup hermes --write`")
     add("OK" if st["opencode_skill"] and st["opencode_config"] else "WARN", "OpenCode", f"skill={'ok' if st['opencode_skill'] else 'ausente'}, mcp={'ok' if st['opencode_config'] else 'ausente'} — `bemtevi setup opencode --write`")
+    add("OK" if st["claude_skill"] and st["claude_config"] else "WARN", "Claude Code (opcional)", f"skill={'ok' if st['claude_skill'] else 'ausente'}, mcp={'ok' if st['claude_config'] else 'ausente'} — `bemtevi setup claude-code --write`")
+    add("OK" if st["codex_skill"] and st["codex_config"] else "WARN", "Codex (opcional)", f"skill={'ok' if st['codex_skill'] else 'ausente'}, mcp={'ok' if st['codex_config'] else 'ausente'} — `bemtevi setup codex --write`")
+    add("OK" if st["cursor_skill"] and st["cursor_config"] else "WARN", "Cursor (opcional)", f"skill={'ok' if st['cursor_skill'] else 'ausente'}, mcp={'ok' if st['cursor_config'] else 'ausente'} — `bemtevi setup cursor --write`")
 
     ping_result: dict[str, Any] | None = None
     if args.ping:
@@ -610,6 +621,10 @@ def cmd_popup(args: argparse.Namespace) -> int:
             extra += ["--mute"]
         if getattr(args, "expanded", False):
             extra += ["--expanded"]
+        if getattr(args, "background", None) is True:
+            extra += ["--background"]
+        elif getattr(args, "background", None) is False:
+            extra += ["--foreground"]
         ok, msg = ensure_popup(show=True, quiet=bool(args.quiet), extra_args=extra)
         if ok:
             _out(msg)
@@ -631,6 +646,7 @@ def cmd_popup(args: argparse.Namespace) -> int:
         expanded=bool(getattr(args, "expanded", False)),
         mute=bool(getattr(args, "mute", False)),
         no_listen=bool(getattr(args, "no_listen", False)),
+        background=getattr(args, "background", None),
     )
     return popup.run()
 
@@ -665,6 +681,40 @@ def cmd_replay(args: argparse.Namespace) -> int:
         _out(f"# {run_dir}")
         _out(format_replay(events))
     return 0
+
+
+def cmd_console(args: argparse.Namespace) -> int:
+    from .core.history import find_run_history, format_run_text, list_run_history
+
+    runs = list_run_history()
+    if getattr(args, "list", False):
+        if not runs:
+            _err("nenhuma execução salva em " + str(runs_dir()))
+            return 1
+        for r in runs:
+            _out(f"{r['id']}  [{r.get('status', '?')}]  {str(r.get('goal', ''))[:70]}  ({r.get('planner', '?')})")
+        return 0
+    if getattr(args, "print_mode", False) or getattr(args, "json", False):
+        run = find_run_history(runs, args.run)
+        if run is None:
+            _err("execução não encontrada: " + str(args.run or "(nenhuma salva)"))
+            return 1
+        if getattr(args, "json", False):
+            payload = {k: v for k, v in run.items() if k != "events"}
+            _out(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            _out(format_run_text(run))
+        return 0
+    try:
+        from .console import ConsoleApp
+
+        return ConsoleApp(initial_run=args.run, initial_search=getattr(args, "search", None) or "").run()
+    except Exception as exc:
+        _err(
+            f"não consegui abrir a Console ({type(exc).__name__}: {exc}). "
+            "Use `bemtevi console --print` ou `bemtevi console --list`."
+        )
+        return 1
 
 
 def cmd_bench(args: argparse.Namespace) -> int:
@@ -725,15 +775,29 @@ def cmd_demo(args: argparse.Namespace) -> int:
 
 
 def cmd_setup(args: argparse.Namespace) -> int:
-    from .integrations import setup_hermes, setup_opencode
+    from . import integrations as integ
 
-    if args.target == "hermes":
-        res = setup_hermes(write=bool(args.write))
+    target = str(args.target).strip().lower().replace("_", "-")
+    if target == "claude":
+        target = "claude-code"
+    if target == "hermes":
+        res = integ.setup_hermes(write=bool(args.write))
+    elif target == "opencode":
+        res = integ.setup_opencode(write=bool(args.write), project_dir=args.project if args.project else None)
+    elif target == "claude-code":
+        res = integ.setup_claude_code(write=bool(args.write))
+    elif target == "codex":
+        res = integ.setup_codex(write=bool(args.write))
+    elif target == "cursor":
+        res = integ.setup_cursor(write=bool(args.write))
     else:
-        res = setup_opencode(write=bool(args.write), project_dir=args.project if args.project else None)
+        _err(f"alvo desconhecido: {args.target}")
+        return 2
     _out(f"skill instalada em: {res['skill']}")
     if res.get("command"):
         _out(f"comando /bemtevi instalado em: {res['command']}")
+    for c in res.get("commands") or []:
+        _out(f"comando instalado em: {c}")
     if res.get("plugin"):
         _out(f"plugin /bemtevi-popup instalado em: {res['plugin']}")
         if res.get("plugin_note"):
@@ -814,6 +878,14 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--no-hud", action="store_true", help="sem HUD (confirmações são negadas)")
         sp.add_argument("--no-hooks", action="store_true", help="sem hooks globais (Esc×2/atalho de voz)")
         sp.add_argument("--fake", action="store_true", help="desktop simulado (demo/testes offline)")
+        sp.add_argument(
+            "--background", dest="background", action="store_true", default=None,
+            help="age sem mover o cursor físico (UIA + mensagens de janela; best-effort por app)",
+        )
+        sp.add_argument(
+            "--foreground", dest="background", action="store_false",
+            help="força o modo clássico (move o cursor junto; padrão se desktop.background=false)",
+        )
 
     d = sub.add_parser("doctor", help="checa ambiente, dependências, provedor, permissões e integrações")
     d.add_argument("--ping", action="store_true", help="faz uma chamada curta ao modelo planejador")
@@ -874,8 +946,12 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_run(r)
     r.set_defaults(func=cmd_run, no_instant=False)
 
-    v = sub.add_parser("voice", help="daemon de voz: push-to-talk → STT → Dive loop/OpenCode/Hermes/clipboard")
-    v.add_argument("--target", choices=["dive", "opencode", "hermes", "clipboard"], help="para onde mandar a fala (padrão: config voice.target = dive)")
+    v = sub.add_parser("voice", help="daemon de voz: push-to-talk → STT → Dive/OpenCode/Hermes/Claude Code/Codex/Cursor/clipboard")
+    v.add_argument(
+        "--target",
+        choices=["dive", "opencode", "hermes", "claude-code", "claude", "codex", "cursor", "clipboard"],
+        help="para onde mandar a fala (padrão: config voice.target = dive; claude-code/codex/cursor usam o CLI headless do agente)",
+    )
     v.add_argument("--dir", help="diretório de trabalho para opencode/hermes")
     add_common_run(v)
     v.set_defaults(func=cmd_voice)
@@ -893,6 +969,14 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--json", action="store_true")
     rp.set_defaults(func=cmd_replay)
 
+    co = sub.add_parser("console", help="Console visual: histórico pesquisável + replay com prévia dos passos (somente leitura)")
+    co.add_argument("run", nargs="?", help="id/pasta do run para abrir/selecionar")
+    co.add_argument("--print", dest="print_mode", action="store_true", help="imprime os passos do run em texto (sem abrir janela)")
+    co.add_argument("--json", action="store_true", help="imprime o run e seus passos em JSON (sem abrir janela)")
+    co.add_argument("--list", action="store_true", help="lista os runs salvos")
+    co.add_argument("--search", "-s", metavar="TEXTO", help="filtro inicial da busca")
+    co.set_defaults(func=cmd_console)
+
     b = sub.add_parser("bench", help="mede latência local de captura e UIA")
     b.add_argument("-n", type=int, default=5)
     b.add_argument("--fake", action="store_true")
@@ -903,8 +987,8 @@ def build_parser() -> argparse.ArgumentParser:
     dm.add_argument("--mode", default="review")
     dm.set_defaults(func=cmd_demo)
 
-    s = sub.add_parser("setup", help="instala a skill e mostra/grava o MCP no Hermes ou OpenCode")
-    s.add_argument("target", choices=["hermes", "opencode"])
+    s = sub.add_parser("setup", help="instala a skill e mostra/grava o MCP no Hermes, OpenCode, Claude Code, Codex ou Cursor")
+    s.add_argument("target", choices=["hermes", "opencode", "claude-code", "claude", "codex", "cursor"])
     s.add_argument("--write", action="store_true", help="grava o trecho MCP no config (com backup) quando possível")
     s.add_argument("--project", help="para opencode: instala no projeto neste diretório em vez de global")
     s.set_defaults(func=cmd_setup)
@@ -913,9 +997,9 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--input", action="store_true")
     st.set_defaults(func=cmd_selftest)
 
-    pp = sub.add_parser("popup", aliases=["chat"], help="chat flutuante (Dive Bar) com motores Dive, Hermes e OpenCode")
-    pp.add_argument("--engine", choices=["dive", "opencode", "hermes"], help="motor do chat (padrão: config popup.engine = dive)")
-    pp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVEDOR:MODELO", help="planejador do motor Dive")
+    pp = sub.add_parser("popup", aliases=["chat"], help="chat flutuante (Dive Bar) com motores Dive, Hermes, OpenCode e Live (realtime)")
+    pp.add_argument("--engine", choices=["dive", "opencode", "hermes", "live"], help="motor do chat (padrão: config popup.engine = dive)")
+    pp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVEDOR:MODELO", help="planejador do motor Dive (ou provedor:modelo realtime no motor Live)")
     pp.add_argument("--decider", metavar="SPEC", help="decisor rápido do motor Dive")
     pp.add_argument("--mode", choices=[m.value for m in Mode], help="modo de segurança do motor Dive")
     pp.add_argument("--cwd", "--dir", dest="cwd", help="diretório de trabalho dos motores Hermes/OpenCode")
@@ -923,6 +1007,8 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--no-hooks", action="store_true", help="sem atalhos globais (Ctrl+Alt+Espaço / Ctrl+Alt+B / Esc×2)")
     pp.add_argument("--no-listen", action="store_true", help="desliga a escuta mãos livres (wake word); PTT continua funcionando")
     pp.add_argument("--mute", action="store_true", help="não fala as respostas (TTS desligado)")
+    pp.add_argument("--background", dest="background", action="store_true", default=None, help="motor Dive age sem mover o cursor (background mode)")
+    pp.add_argument("--foreground", dest="background", action="store_false", help="motor Dive usa o cursor físico (padrão)")
     pp.add_argument("--expanded", action="store_true", help="abre já com o chat expandido (padrão: pílula compacta)")
     pp.add_argument("--fake", action="store_true")
     pp.add_argument("--ask", metavar="TEXTO", help="envia uma mensagem ao popup (abre um novo se não houver)")

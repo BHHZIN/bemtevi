@@ -20,6 +20,22 @@ qualquer endpoint OpenAI-compatível).
 - **Segurança em primeiro lugar**: pill de confirmação **física** (Enter = sim, Esc = não, funciona mesmo sem foco de janela via hooks globais), `Esc` duas vezes para tudo, sua entrada física pausa o agente, campos de senha e apps de cofre bloqueados, janelas elevadas (UIPI) bloqueadas, guarda de repetição, nada de imagem gravada em disco por padrão.
 - **PT-BR nativo** (comandos, HUD, erros, docs) e pronto para o mundo (README em inglês em [`README.en.md`](README.en.md)).
 
+## Novidades do P1 (v0.5.0): mais perto do Skydive em tempo real
+
+- **Motor `Live` (realtime) no popup**: `bemtevi popup --engine live` abre uma sessão WebSocket com **áudio contínuo (VAD + barge-in), frames da tela em ~1 fps e function calling** (`observe_screen`, `act`) — com **Gemini Live**, **OpenAI Realtime**, **Qwen-Omni-Realtime** ou `fake:` offline. Usa o mesmo executor, política, confirmação ancorada e `callout` na tela.
+  ```powershell
+  bemtevi popup --engine live --model fake:demo --fake   # testa o fluxo Live offline, sem chave/rede
+  bemtevi popup --engine live --model gemini:gemini-live-2.5-flash-native-audio   # GEMINI_API_KEY + consent
+  bemtevi popup --engine live --model openai:gpt-realtime                        # OPENAI_API_KEY
+  bemtevi popup --engine live --model qwen:qwen3.8-omni-flash-realtime            # DASHSCOPE_API_KEY
+  ```
+  Detalhes, consentimento, config (`realtime.model`, `voice`, `screen_fps`…) e limitações em [`docs/realtime.md`](docs/realtime.md).
+- **Overlay rico + pill de confirmação ancorado no alvo**: além de `callout`/`point`/`circle`/`highlight`/anel, cada ação desenha **halo** antes de clicar, **ripple** no clique, **trilha animada** no arrasto, **selo de scroll** (`rolagem ↓ 3`), **keycap** (`Ctrl + S`) e **HUD de digitação** (`digitando: "..."`). A confirmação de risco surge **ao lado do elemento** (abaixo ou acima, presa ao monitor do alvo) com **contagem regressiva** (`⏱ 45s`), Enter/Esc, botões e voz — inclusive em monitores com coordenada negativa.
+- **Voz no overlay/MCP (OpenCode, Hermes, qualquer cliente MCP)**: com `[voice]` e `voice.always_listen = true`, o próprio `bemtevi mcp` escuta a mesma palavra de ativação (**“oi bemtevi”**): responde `sim`/`não`/`cancela` na confirmação pendente, redireciona uma tarefa Dive em andamento, “parar” interrompe e “oi bemtevi, <pedido>” inicia uma tarefa em background. Se o popup estiver aberto, a voz fica só nele. Desligue com `voice.overlay = false` (ou `BEMTEVI_NO_VOICE=1`).
+- **Console visual + replay**: `bemtevi console` abre uma janela com **histórico pesquisável**, passos legíveis (comando, política, resultado, tempos, alvo), **prévia esquemática do passo** (desenha o monitor capturado, o retângulo/anel do alvo, trilha e balão `callout` — o journal continua sem gravar imagens) e botões de replay (não executa nada). Headless: `bemtevi console --list | --print [run] | --json [run]`.
+- **Background mode (sem mexer o cursor)**: `--background` em `run`/`act`/`popup`/`voice`, `desktop.background = true` ou `bemtevi_act(..., background=true)` / `bemtevi_run_task(..., background_mode=true)`. Usa **UI Automation** (Invoke/Toggle/SelectionItem/ExpandCollapse/Legacy/ValuePattern) e cai para **mensagens de janela** (WM_CHAR, WM_LBUTTON*, WM_MOUSEWHEEL, WM_KEY*, sempre best-effort). `desktop.background_fallback = true` permite repetir no modo clássico se o app ignorar o background. Veja [`docs/background.md`](docs/background.md).
+- **Claude Code, Codex e Cursor**: `bemtevi setup claude-code --write`, `bemtevi setup codex --write` e `bemtevi setup cursor --write` instalam skill, comandos `/bemtevi` + `/bemtevi-guia` e a entrada MCP (com backup). A voz também roteia para eles: `bemtevi voice --target claude-code|codex|cursor` chama o CLI headless do agente (`claude -p --continue`, `codex exec resume --last`, `cursor-agent -p --continue`), com retry em sessão nova.
+
 ## Instalação
 
 Requer **Windows 10 2004+ / Windows 11** e Python 3.12 (o [`uv`](https://docs.astral.sh/uv/) cuida disso).
@@ -184,12 +200,13 @@ prefira `#N`. O elemento é revalidado antes de agir (`elemento mudou antes de a
 - **Fala as respostas** (TTS SAPI offline, ligado por padrão; `--mute` ou botão 🔊 desliga) e pausa a escuta enquanto fala.
 - **“Começa a agir enquanto você ainda fala”**: veja acima (parciais + tarefa provisória + complemento).
 - **Confirmação sem sair da pílula**: ações de risco abrem uma **cápsula de confirmação** flutuante (Sim/Enter · Não/Esc) — funciona com a pílula recolhida; Enter/Esc físicos chegam pelos hooks globais.
-- **Três motores no mesmo chat**: `Dive` (loop próprio, planejador configurável), `OpenCode` (CLI `opencode run --format json`, retomando com `--session`) e `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, retomando com `--resume`). `＋ nova` recomeça a conversa. O popup e os balões ficam **excluídos da captura de tela** para não aparecerem nas observações do próprio agente.
+- **Quatro motores no mesmo chat**: `Dive` (loop próprio, planejador configurável), `OpenCode` (CLI `opencode run --format json`, retomando com `--session`), `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, retomando com `--resume`) e **`Live`** (realtime: Gemini Live / OpenAI Realtime / Qwen-Omni / `fake:`, áudio contínuo + frames ~1 fps + `observe_screen`/`act`; `--engine live`). `＋ nova` recomeça a conversa. O popup e os balões ficam **excluídos da captura de tela** para não aparecerem nas observações do próprio agente (em debug, `BEMTEVI_CAPTURE_DEBUG=1` inclui os overlays nas capturas).
 - **Atalhos globais**: `Ctrl+Alt+Espaço` (segure e fale — grava, transcreve e envia mesmo com o popup escondido), `Ctrl+Alt+B` (mostra/esconde a pílula), `Esc` cancela gravação/para/esconde, `Esc`×2 para tudo.
 - **Controle por linha de comando**: `bemtevi popup --show --quiet` (mostra a pílula; usado pelos botões dos agentes), `--hide`, `--toggle`, `--ask "texto"` (manda uma mensagem ao popup), `--transcript`, `--quit`.
 - **Botão no OpenCode**: `bemtevi setup opencode --write` instala dois comandos: `/bemtevi` (`~/.config/opencode/commands/bemtevi.md`) — injeta o “modo bemtevi” + seu pedido no chat atual (`/bemtevi abra o bloco de notas e escreva oi`), sem abrir outra janela: quem escreve na tela é o overlay do MCP (pílula + `callout`); e `/bemtevi-guia` (`bemtevi-guia.md`) — só **escreve balões na tela** (`bemtevi_act` com `mode="guide"`): explica/aponta a janela em foco sem clicar nem digitar (a política bloqueia ações). Também dá para mencionar `@bemtevi` em qualquer prompt para carregar a skill.
+- **Outros agentes**: `bemtevi setup claude-code|codex|cursor --write` instala skill + comandos + MCP (Claude Code em `~/.claude` + `~/.claude.json`; Codex em `~/.agents/skills` + `~/.codex/config.toml` + prompts; Cursor em `~/.cursor/skills`, `commands` e `mcp.json`). `bemtevi voice --target claude-code|codex|cursor` roteia a fala para o CLI headless correspondente.
 - **Botão no Hermes**: `bemtevi setup hermes --write` instala o plugin `/bemtevi-popup` (comando de barra que abre/esconde a pílula) além da skill; `/bemtevi <pedido>` já entra em modo bemtevi carregando a skill (e `/voice on` + `Ctrl+B` continua valendo para falar).
-- **Modelos de voz**: `voice.always_listen` (padrão `true`), `voice.followup_s` (8), `voice.partial_commands` (true), `voice.early_start` (true), `voice.barge_in` (true), `voice.speech_rms` (0.014), `voice.barge_in_rms` (0.035), `popup.speak` (true), `planner.reactive` (true), `planner.change_threshold` (0.03).
+- **Modelos de voz**: `voice.always_listen` (padrão `true`), `voice.overlay` (`true` — voz no overlay do MCP quando o popup não está aberto), `voice.followup_s` (8), `voice.partial_commands` (true), `voice.early_start` (true), `voice.barge_in` (true), `voice.speech_rms` (0.014), `voice.barge_in_rms` (0.035), `popup.speak` (true), `planner.reactive` (true), `planner.change_threshold` (0.03), `desktop.background` (false), `desktop.background_fallback` (false), `realtime.model`, `realtime.voice`, `realtime.send_screen` (true), `realtime.screen_fps` (1.0), `realtime.screen_width` (768).
 - **Latência / modelo rápido**: medi o primeiro token com screenshot no OpenCode Go: `deepseek-v4.1-flash` ~1,6–1,8 s quando não “pensa muito” (pode passar de 3 s em turnos com mais raciocínio), **`deepseek-v4.1-flash-fast` ~1,0–1,9 s** (cota mensal Go de US$ 20), **`glm-5.3-flash` ~1,5 s sem tokens de raciocínio** (cota US$ 60, plano correto no teste), `qwen3.8-flash` ~2,3 s, `mimo-v2.6-flash` ~2,3 s, `hy4-flash` ~4,0 s. Para o “modo turbo”: `bemtevi config set roles.planner "opencode-go:glm-5.3-flash"` ou `"opencode-go:deepseek-v4.1-flash-fast"`.
 
 ```powershell
@@ -210,9 +227,13 @@ bemtevi popup --quit                            # fecha
 bemtevi popup                                   # pílula + mãos livres ("oi bemtevi") + TTS + barge-in
 bemtevi popup --engine hermes                   # mesmo chat com o motor Hermes Agent
 bemtevi popup --engine opencode --cwd C:\proj   # mesmo chat com o motor OpenCode
+bemtevi popup --engine live --model fake:demo --fake  # motor Live (realtime) offline; sem --fake usa realtime.model
+bemtevi popup --background                      # motor Dive age sem mover o cursor (background mode)
 bemtevi popup --show --quiet                    # mostra a pílula existente (ou abre)
 bemtevi popup --ask "rolar para baixo"          # manda uma mensagem ao popup
 bemtevi popup --quit                            # fecha
+bemtevi console                                 # Console visual: histórico pesquisável + replay com prévia
+bemtevi console --list | --print [run] | --json [run]  # versão headless
 ```
 
 ## Voz (daemon separado, opcional)
@@ -220,6 +241,10 @@ bemtevi popup --quit                            # fecha
 ```powershell
 bemtevi voice                                  # destino padrão: config voice.target (dive)
 bemtevi voice --target opencode --dir C:\proj
+bemtevi voice --target hermes
+bemtevi voice --target claude-code             # CLI headless: claude -p --continue (fallback sessão nova)
+bemtevi voice --target codex                   # codex exec resume --last (fallback sessão nova)
+bemtevi voice --target cursor                  # cursor-agent -p --continue (fallback sessão nova)
 bemtevi voice --target clipboard
 ```
 
@@ -236,7 +261,7 @@ bemtevi voice --target clipboard
 | Modo | Comportamento |
 |---|---|
 | `dry-run` | Planeja e mostra o que faria; **nada** é postado (nem cliques, nem digitação) |
-| `review` (padrão) | Executa; ações potencialmente irreversíveis abrem um **pill de confirmação** (Enter = sim, Esc = não, clique nos botões, expira em 45 s → **não**) |
+| `review` (padrão) | Executa; ações potencialmente irreversíveis abrem uma **cápsula de confirmação ancorada no alvo** (Enter = sim, Esc = não, botões, voz “sim”/“não” quando a escuta está ativa; expira em 45 s → **não**) |
 | `auto` | Não pede confirmação para ações de risco; bloqueios duros continuam |
 | `guide` | Só aponta/explica (`point`, `circle`, `highlight`, `say`); nunca age |
 
@@ -254,7 +279,12 @@ bemtevi voice --target clipboard
 | Provedor do **planner** (ex.: OpenCode Go) | captura de tela (1 por turno), texto dos elementos UIA da janela em foco (sem valores de senha), objetivo, histórico de ações e suas falas | a cada turno do Dive loop |
 | Provedor do **decider** (se não for `local`) | pergunta de verificação + captura de tela | ao chegar em `done` / checar fala |
 | STT em nuvem (se escolhido) | áudio da fala | ao soltar o atalho de voz |
+| Provedor **realtime** (motor `Live`) | áudio contínuo do microfone, frames da tela em foco (~1 fps, redimensionados), transcrições e comandos | durante a sessão Live, após `bemtevi consent --yes --spec "gemini:..."` (ou openai/qwen) |
+| STT local (`faster-whisper`) | nada sai | escuta contínua do popup/overlay (`voice.always_listen`), pois o padrão é local |
 | **Nada** | no modo agente, quem recebe a tela é o modelo do seu agente (Hermes/OpenCode), não o bemtevi | — |
+
+- O **Console** (`bemtevi console`) só lê os journals locais; ele **não** executa ações e o journal continua sem imagens (a prévia é esquemática a partir de coordenadas/retângulos).
+- O **background mode** não muda o que é enviado: continua sendo uma captura por observação/turno (ou frames ~1 fps no Live).
 
 ## CLI
 
@@ -265,35 +295,40 @@ bemtevi choose [planner|decider|stt] [--set P:M]
 bemtevi consent [--yes] [--spec P:M] | --show | --revoke
 bemtevi config show | get CHAVE | set CHAVE VALOR
 bemtevi observe [--private] [--no-image] [--out foto.jpg]
-bemtevi act 'click #3' 'type "oi"' [--mode M] [--yes]
-bemtevi run "objetivo" [--model P:M] [--decider SPEC] [--mode M] [--private] [--yes] [--max-turns N] [--json]
-bemtevi voice [--target dive|opencode|hermes|clipboard] [--model P:M] [--dir DIR]
-bemtevi mcp [--yes] [--no-hud] [--no-hooks]         (stdio; usado por Hermes/OpenCode)
-bemtevi popup [--engine dive|opencode|hermes] [--model P:M] [--cwd DIR] [--show|--hide|--toggle|--quit] [--ask TEXTO] [--transcript]
+bemtevi act 'click #3' 'type "oi"' [--mode M] [--background|--foreground] [--yes]
+bemtevi run "objetivo" [--model P:M] [--decider SPEC] [--mode M] [--private] [--background] [--yes] [--max-turns N] [--json]
+bemtevi voice [--target dive|opencode|hermes|claude-code|codex|cursor|clipboard] [--model P:M] [--dir DIR] [--background]
+bemtevi mcp [--yes] [--no-hud] [--no-hooks]         (stdio; usado por Hermes/OpenCode/Claude Code/Codex/Cursor)
+bemtevi popup [--engine dive|opencode|hermes|live] [--model P:M] [--background] [--cwd DIR] [--show|--hide|--toggle|--quit] [--ask TEXTO] [--transcript]
+bemtevi console [RUN_DIR] [--search TEXTO] [--print] [--json] [--list]   histórico pesquisável + preview/replay (somente leitura)
 bemtevi replay [RUN_DIR] [--json]                   tabela de ações e métricas (6 relógios)
 bemtevi bench [-n 5]                                latência local de captura e UIA
 bemtevi demo [--type demo|enviar|annotate|password] demo offline no desktop falso
-bemtevi setup hermes|opencode [--write] [--project]
+bemtevi setup hermes|opencode|claude-code|codex|cursor [--write] [--project]
 bemtevi selftest --input                            testa clique + digitação reais numa janela própria
 ```
 
 ## Arquitetura (resumo)
 
 ```
-Voz (hotkey global) → faster-whisper local → roteador ─┬─▶ Dive loop (planner → linhas → trava → executor)
-                                                        ├─▶ OpenCode (`opencode run --continue`)
-                                                        └─▶ Hermes (voz nativa) / clipboard
+Voz (hotkey global / pista contínua) → faster-whisper local → roteador ─┬─▶ Dive loop (planner → linhas → trava → executor)
+                                                                        ├─▶ OpenCode (`opencode run --continue`)
+                                                                        ├─▶ Hermes (`hermes chat -q`)
+                                                                        ├─▶ Claude Code / Codex / Cursor (CLI headless)
+                                                                        └─▶ clipboard
 
-Hermes Agent ──MCP stdio──▶ bemtevi mcp (bemtevi_observe / act / run_task / …) ◀──MCP stdio── OpenCode
-                               │
-                               ├─ Desktop: captura (mss) + UIA (uiautomation) + SendInput (ctypes) + clipboard
-                               ├─ Policy: modos, deny-list, campos de senha, UIPI, palavras/atalhos de risco
-                               ├─ HUD: pill de status/confirmação + anotações (tkinter, excluído da captura)
-                               ├─ Hooks: PTT, Esc×2, Enter/Esc da confirmação, detecção de input físico
-                               └─ Journal: JSONL com relógios por etapa + replay/bench
+Hermes Agent ─┐
+OpenCode     ─┼─ MCP stdio ─▶ bemtevi mcp (observe / act / run_task / …)    popup (Dive | OpenCode | Hermes | Live)
+Claude/Codex…┘                    │                                             │
+                                  ├─ Desktop: captura (mss) + UIA (uiautomation) + SendInput + background (UIA/WM_*)
+                                  ├─ Policy: modos, deny-list, senhas, UIPI, risco → confirmação ancorada no alvo
+                                  ├─ HUD/Overlay: pill + halo/ripple/trilha/scroll/tecla/digitação/callout (Tk, multi-monitor)
+                                  ├─ Voz do overlay: wake word "oi bemtevi", sim/não, steer, parar (mesmo STT local)
+                                  ├─ Live (realtime): WS Gemini/OpenAI/Qwen/fake ↔ áudio + frames ~1 fps + tools
+                                  └─ Journal: JSONL + alvos/captura → replay, console (UI) e bench
 ```
 
-Mais em [`docs/architecture.md`](docs/architecture.md) e [`docs/safety.md`](docs/safety.md).
+Mais em [`docs/architecture.md`](docs/architecture.md), [`docs/realtime.md`](docs/realtime.md), [`docs/background.md`](docs/background.md) e [`docs/safety.md`](docs/safety.md).
 
 ## Desenvolvimento
 
@@ -310,11 +345,12 @@ Ideias, bugs e PRs são bem-vindos. Se for adicionar provider, siga o padrão de
 
 Checklist de release e plano de lançamento para 1k★: [`docs/release-readiness.md`](docs/release-readiness.md).
 
-- MVP **Windows-first** (inclui multi-monitor: captura o monitor da janela em foco). macOS/Linux: só `--fake` por enquanto.
-- Não é full-duplex como o Skydive (vídeo contínuo + áudio tokens no modelo); o Dive loop é turno a turno com streaming de linhas e barge-in por fala. Modelos realtime (OpenAI Realtime, Gemini Live, Qwen-Omni-Realtime) estão no roadmap.
-- Sem modo "background" que age sem mover o cursor (o ponteiro se move suavemente para você acompanhar).
-- Sem overlay de desenho livre (setas/círculos são janelas de destaque).
-- Roadmap: backend `computer_use` nativo no Hermes, plugin TS no OpenCode, decisores nativos do Go (Decision API), pointer lane, Android/iOS remoto, instalador assinado.
+- MVP **Windows-first** (inclui multi-monitor: captura o monitor da janela em foco; overlays e confirmação ancorados no monitor do alvo, inclusive coordenadas negativas). macOS/Linux: só `--fake` por enquanto.
+- **Motor `Live` (realtime)**: os adapters de Gemini Live, OpenAI Realtime e Qwen-Omni-Realtime foram implementados conforme os protocolos WebSocket atuais e validados offline (unitários + servidor WebSocket local + backend `fake:`); **não foram testados contra chaves reais** neste ambiente. O streaming de tela é ~1 fps (não vídeo contínuo nativo 30–60 fps como o Skydive); OpenAI Realtime não recebe frames (usa `observe_screen` em texto); Qwen só aceita imagens depois de áudio. Veja [`docs/realtime.md`](docs/realtime.md).
+- **Background mode** é best-effort: `click #N` (padrões UIA) e `type #N` (`WM_CHAR`/`ValuePattern`) funcionam bem em apps UIA/Edit; `click` por coordenada, `drag` e atalhos podem ser ignorados por apps que não aceitam mensagens sintéticas — use `desktop.background_fallback = true` se quiser cair no modo clássico. `focus`/`open` continuam trazendo a janela para frente. Veja [`docs/background.md`](docs/background.md).
+- Sem overlay de desenho livre (temos halo, ripple, trilha, selo de scroll, keycap, HUD de digitação, callout, círculo/retângulo). A prévia do Console é esquemática (o journal não grava imagens).
+- Sem vídeo contínuo nativo/visão de 30+ fps nem AEC próprio: o barge-in do Live depende do VAD do provedor (alto-falantes altos podem ativar eco); o Dive continua turno a turno com streaming de linhas, parciais, early-start e loop reativo.
+- Roadmap: backend `computer_use` nativo no Hermes, plugin TS no OpenCode, decisores nativos do Go (Decision API), pointer lane, Android/iOS remoto, instalador assinado/auto-update, macOS/Linux.
 
 ## Créditos e licença
 

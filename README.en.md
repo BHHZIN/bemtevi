@@ -54,14 +54,21 @@ bemtevi setup opencode --write     # skill + MCP entry for OpenCode
 - **On-demand observation (no screenshot spam)**: no continuous capture or video recording. MCP takes one screenshot when the agent calls `bemtevi_observe` and one at the end of each `bemtevi_act` (`include_image=false` disables; intermediate re-observations inside a batch don't capture). The Dive loop captures one screenshot per planner turn and, after screen-changing actions only, one cheap 480p diff frame. The journal stores metadata only, never images.
 - **Speed tip**: measured first token on OpenCode Go with a screenshot — `deepseek-v4.1-flash` ~1.6–1.8 s (3 s+ when it reasons more), `deepseek-v4.1-flash-fast` ~1.0–1.9 s (Go monthly allowance US$20), `glm-5.3-flash` ~1.5 s with zero reasoning tokens (allowance US$60, same correct plan), `qwen3.8-flash` ~2.3 s, `hy4-flash` ~4.0 s. For turbo mode: `bemtevi config set roles.planner "opencode-go:glm-5.3-flash"` or `"opencode-go:deepseek-v4.1-flash-fast"`.
 - **Confirmation capsule**: risky actions show a floating confirm capsule (Sim/Enter · Não/Esc) even while the pill is collapsed.
-- **Engines**: `Dive` (own planner), `OpenCode` (`opencode run --format json`, continued via `--session`) and `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, then `--resume`). The popup and callouts are excluded from screen capture.
+- **Engines**: `Dive` (own planner), `OpenCode` (`opencode run --format json`, continued via `--session`), `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, then `--resume`) and **`Live`** (realtime: Gemini Live / OpenAI Realtime / Qwen-Omni-Realtime / `fake:`, continuous mic audio + ~1 fps screen frames + `observe_screen`/`act` function calling; `bemtevi popup --engine live`). The popup and callouts are excluded from screen capture.
+- **Rich overlay + anchored confirm**: halo before a click, ripple after it, animated drag trail, scroll badge, keycap HUD, typing HUD; the risk confirmation pill appears next to the target (below or above, clamped to the target's monitor, works on negative-coordinate monitors) with a countdown, Enter/Esc, buttons and voice “sim/não”.
+- **Voice in the overlay/MCP**: with the `[voice]` extra and `voice.always_listen=true`, `bemtevi mcp` (used by OpenCode/Hermes) listens for the same wake word “oi bemtevi”: answers a pending confirmation, steers a running Dive task, stops on “parar”, and starts a background task from “oi bemtevi, <request>”. If the popup is open, voice stays with the popup.
+- **Background mode**: `--background` (or `desktop.background=true`, `bemtevi_act(..., background=true)`, `bemtevi_run_task(..., background_mode=true)`) acts through UI Automation patterns (Invoke/Toggle/SelectionItem/ExpandCollapse/Legacy/ValuePattern) and window messages (WM_CHAR, WM_LBUTTON*, WM_MOUSEWHEEL, WM_KEY*) without moving the physical cursor. Best-effort per app; `desktop.background_fallback=true` retries in foreground mode. See [`docs/background.md`](docs/background.md).
+- **Console + replay**: `bemtevi console` opens a searchable history with readable steps, a schematic per-step preview (monitor card + target rect/ring/line + callout bubble; no images stored) and read-only playback controls. Headless: `--list`, `--print [run]`, `--json [run]`.
+- **Live engine**: `bemtevi popup --engine live --model fake:demo --fake` works offline; real providers need a key (`GEMINI_API_KEY` / `OPENAI_API_KEY` / `DASHSCOPE_API_KEY`) and `bemtevi consent --yes --spec "<provider:model>"`. Protocol adapters are unit-tested and validated against a local WebSocket server, not yet against live provider keys. See [`docs/realtime.md`](docs/realtime.md).
 - OpenCode: `setup opencode` installs `/bemtevi` (switches the current chat into bemtevi mode; no extra window, writing on screen comes from the MCP overlay) and `/bemtevi-guia` (guide mode: callouts only, never clicks or types).
+- Claude Code / Codex / Cursor: `bemtevi setup claude-code|codex|cursor --write` installs the skill, `/bemtevi` + `/bemtevi-guia` and the MCP entry (with backups). Voice also routes to them: `bemtevi voice --target claude-code|codex|cursor` calls the agent's headless CLI (`claude -p --continue`, `codex exec resume --last`, `cursor-agent -p --continue`, each retrying as a fresh session).
 - Hermes: `setup hermes` installs the `/bemtevi-popup` slash command (plugin) and the `bemtevi` skill (`/bemtevi <request>`).
-- Control: `bemtevi popup --show --quiet`, `--hide`, `--toggle`, `--ask "text"`, `--transcript`, `--quit`, `--expanded`, `--no-listen`, `--mute`.
+- Control: `bemtevi popup --show --quiet`, `--hide`, `--toggle`, `--ask "text"`, `--transcript`, `--quit`, `--expanded`, `--no-listen`, `--mute`, `--engine live`, `--background`.
 
 ## MCP tools
 
-`bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, `bemtevi_task_status`, `bemtevi_stop`,
+`bemtevi_observe`, `bemtevi_act` (optional `background=true` acts without moving the cursor),
+`bemtevi_run_task` (optional `background_mode=true`), `bemtevi_task_status`, `bemtevi_stop`,
 `bemtevi_set_mode`, `bemtevi_models`, `bemtevi_confirm`.
 
 Command lines (one per line):
@@ -78,8 +85,9 @@ say "short phrase" | done "summary" | fail "reason"
 
 ## Safety modes
 
-`dry-run` (plan only, posts nothing) · `review` (default: risky actions show a confirmation pill; Enter = yes, Esc = no,
-timeout = no) · `auto` (no soft confirmations; hard blocks remain) · `guide` (only points/explains).
+`dry-run` (plan only, posts nothing) · `review` (default: risky actions show a confirmation pill anchored to the target,
+with countdown; Enter = yes, Esc = no, buttons, or voice “sim”/“não” when listening; timeout = no) · `auto` (no soft
+confirmations; hard blocks remain) · `guide` (only points/explains).
 
 Hard blocks: password fields (typing), password-manager apps, elevated windows when bemtevi is not elevated, `ctrl+alt+delete`.
 `Esc` twice within 1 s stops everything. Physical mouse/keyboard input during an action interrupts it.
@@ -89,6 +97,8 @@ Hard blocks: password fields (typing), password-manager apps, elevated windows w
 - [`docs/architecture.md`](docs/architecture.md) — components and the Dive loop
 - [`docs/models.md`](docs/models.md) — OpenCode Go catalog, local Qwen 4 via Ollama, roles, troubleshooting
 - [`docs/safety.md`](docs/safety.md) — policy, confirmation flow, privacy, what leaves your computer
+- [`docs/realtime.md`](docs/realtime.md) — Live engine (Gemini Live / OpenAI Realtime / Qwen-Omni / fake)
+- [`docs/background.md`](docs/background.md) — background mode (UIA + window messages, no cursor movement)
 - [`docs/hermes-setup.md`](docs/hermes-setup.md) · [`docs/opencode-setup.md`](docs/opencode-setup.md)
 - [`docs/competitors.md`](docs/competitors.md) — how it compares to Freefall, Opensky, DeskDive, iCode Dive and OpenAI Skydive
 

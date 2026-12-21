@@ -89,6 +89,23 @@ bemtevi voice --target opencode --dir C:\projetos\meu-app --model opencode-go:de
   `--target clipboard` só copia; `--target hermes` usa `hermes chat -q`.
 - Ajustes: `bemtevi config set voice.target opencode`, `voice.language`, `voice.hotkey`, `roles.stt`.
 
+## Extras do P1 disponíveis no chat do OpenCode
+
+- **Voz no overlay (sem abrir popup)**: com o extra `[voice]` e `voice.always_listen = true`, o servidor MCP do
+  bemtevi abre o microfone enquanto o OpenCode está aberto: diga **“oi bemtevi”** para iniciar uma tarefa, responder
+  `sim`/`não`/`cancela` na cápsula de confirmação ancorada, redirecionar uma tarefa Dive em andamento ou “parar”.
+  Para testar: `bemtevi config set voice.always_listen true` (o `popup` aberto tem prioridade sobre o microfone;
+  `BEMTEVI_NO_VOICE=1` desliga).
+- **Ações sem mover o cursor**: `bemtevi_act(commands, background=true)` (ou `bemtevi_run_task(text,
+  background_mode=true)`). `click #N`/`type #N "texto"` usam UIA/`WM_CHAR`; é best-effort por app. Detalhes em
+  [`docs/background.md`](background.md).
+- **Overlay rico**: `bemtevi_act` com `click/type/press/drag/scroll` mostra halo, ripple, HUD de digitação/keycap,
+  trilha e selo de scroll; a confirmação de risco aparece ancorada ao elemento com contagem regressiva.
+- **Console/replay**: `bemtevi console` (ou `bemtevi console --print`) para auditar o que o agente fez, sem imagens
+  gravadas.
+- **Motor Live**: `bemtevi popup --engine live` (Gemini Live/OpenAI Realtime/Qwen-Omni/fake) para voz contínua +
+  frames ~1 fps + function calling; veja [`docs/realtime.md`](realtime.md) e `bemtevi consent --yes --spec "..."`.
+
 ## Dicas
 
 - Se você usa o OpenCode Go, o mesmo `OPENCODE_API_KEY` do ambiente serve para o OpenCode e para o planejador

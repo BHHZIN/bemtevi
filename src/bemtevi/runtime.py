@@ -77,6 +77,7 @@ class Runtime:
         no_hooks: bool = False,
         fake: bool = False,
         assume_yes: bool = False,
+        background: bool | None = None,
     ):
         self.config = config or Config.load()
         self.fake = fake
@@ -115,7 +116,7 @@ class Runtime:
         self.monitor = monitor
 
         self.policy = PolicyEngine(self.config)
-        self.executor = Executor(self.desktop, self.policy, self.config, self.hud, self.monitor)
+        self.executor = Executor(self.desktop, self.policy, self.config, self.hud, self.monitor, background=background)
         self.grammar = InstantGrammar()
         self.session_id = new_session_id()
         self.tasks: dict[str, Task] = {}
@@ -210,6 +211,7 @@ class Runtime:
         max_turns: int | None = None,
         on_event: Any = None,
         context: list[str] | None = None,
+        background_mode: bool | None = None,
     ) -> dict[str, Any]:
         goal = (goal or "").strip()
         if not goal:
@@ -274,6 +276,7 @@ class Runtime:
             instant_commands=instant_cmds,
             on_event=on_event,
             context=context,
+            background_mode=background_mode,
         )
         task = Task(
             id="task_" + uuid.uuid4().hex[:8],

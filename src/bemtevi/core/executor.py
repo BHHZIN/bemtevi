@@ -99,12 +99,14 @@ class Executor:
         config: Config,
         hud: BaseHUD | None = None,
         monitor: Any | None = None,
+        background: bool | None = None,
     ):
         self.desktop = desktop
         self.policy = policy
         self.config = config
         self.hud = hud or NullHUD()
         self.monitor = monitor or NullMonitor()
+        self.background_override: bool | None = background
 
     # -- helpers -------------------------------------------------------------
     def context(self, obs: Observation | None, mode: Mode) -> PolicyContext:
@@ -133,6 +135,65 @@ class Executor:
         # Pause if the human touched mouse/keyboard after the action started.
         return lambda: self.monitor.physical_activity_since(started)
 
+    def use_background(self, background: bool | None = None) -> bool:
+        """Resolve the input lane for this action: explicit arg → executor override → config desktop.background."""
+        if background is not None:
+            return bool(background)
+        if self.background_override is not None:
+            return bool(self.background_override)
+        try:
+            return bool(self.config.get("desktop.background", False))
+        except Exception:
+            return False
+
+    def _bg_fallback(self) -> bool:
+        try:
+            return bool(self.config.get("desktop.background_fallback", False))
+        except Exception:
+            return False
+
+    def _feedback(self, items: list[dict[str, Any]], ttl_s: float) -> None:
+        try:
+            self.hud.annotate(items, ttl_s=ttl_s)
+        except Exception:
+            pass
+
+    def _point_target(self, x: int, y: int, el: Any = None, *, text: str | None = None) -> dict[str, Any]:
+        t: dict[str, Any] = {"kind": "point", "x": int(x), "y": int(y)}
+        if el is not None:
+            t["rect"] = [int(v) for v in el.rect]
+            t["label"] = (el.name or el.role or "")[:80]
+            t["role"] = el.role
+        if text is not None:
+            t["text"] = text[:120]
+        return t
+
+    def _target_point(self, cmd: Command, obs: Observation | None) -> tuple[int, int] | None:
+        """Screen point where a confirmation pill should be anchored (None → top-center fallback)."""
+        if obs is None:
+            return None
+        kind, a = cmd.kind, cmd.args
+        try:
+            if kind in ("click", "double", "right", "move"):
+                if "ref" in a:
+                    el = obs.element(int(a["ref"]))
+                    return el.center if el is not None else None
+                return obs.map_to_screen(float(a.get("x", 0)), float(a.get("y", 0)))
+            if kind == "type":
+                if "ref" in a:
+                    el = obs.element(int(a["ref"]))
+                    return el.center if el is not None else None
+                return self.desktop.cursor_pos()
+            if kind == "drag":
+                return self._resolve(obs, a, "x1", "y1")
+            if kind == "scroll":
+                return obs.map_to_screen(float(a.get("x", 0)), float(a.get("y", 0)))
+            if kind == "press":
+                return self.desktop.cursor_pos()
+        except Exception:
+            return None
+        return None
+
     # -- main ----------------------------------------------------------------
     def execute(
         self,
@@ -141,6 +202,7 @@ class Executor:
         mode: Mode,
         *,
         allow_confirm: bool = True,
+        background: bool | None = None,
     ) -> tuple[PolicyDecision, ActionResult]:
         t0 = time.perf_counter()
         ctx = self.context(obs, mode)
@@ -158,12 +220,16 @@ class Executor:
             if not allow_confirm:
                 return decision, ActionResult(ok=False, kind=kind, detail="confirmação necessária", denied=True, ms=0)
             prompt = f"{human_command(cmd, obs)}? ({decision.reason})"
-            self.hud.status("Aguardando sua confirmação… (Enter = sim, Esc = não)", "confirm")
+            self.hud.status("Aguardando sua confirmação… (Enter = sim, Esc = não ou diga sim/não)", "confirm")
             hooked = hasattr(self.monitor, "key_decision_handler")
             if hooked:
                 self.monitor.key_decision_handler = lambda answer: self.hud.resolve_confirm(bool(answer))
+            anchor = self._target_point(cmd, obs)
             try:
-                ok = self.hud.ask_confirm(prompt, timeout_s=ctx.confirm_timeout_s)
+                try:
+                    ok = self.hud.ask_confirm(prompt, timeout_s=ctx.confirm_timeout_s, anchor=anchor)
+                except TypeError:
+                    ok = self.hud.ask_confirm(prompt, timeout_s=ctx.confirm_timeout_s)
             finally:
                 if hooked:
                     self.monitor.key_decision_handler = None
@@ -187,7 +253,8 @@ class Executor:
             if item is None:
                 return decision, ActionResult(ok=False, kind=kind, detail="referência inválida para anotação", ms=0)
             self.hud.annotate([item], ttl_s=14.0 if kind == "callout" else 2.6)
-            return decision, ActionResult(ok=True, kind=kind, detail="anotado", ms=0)
+            tgt = {k: item[k] for k in ("kind", "tx", "ty", "x", "y", "l", "t", "r", "b", "text", "label") if k in item}
+            return decision, ActionResult(ok=True, kind=kind, detail="anotado", ms=0, target=tgt)
 
         if kind == "clear":
             self.hud.annotate([], ttl_s=0)
@@ -200,59 +267,156 @@ class Executor:
         started = time.perf_counter()
         abort = self._abort_check(started)
         ring_at: tuple[int, int] | None = None
+        target: dict[str, Any] | None = None
+        bg = self.use_background(background)
+        fg_hwnd = int(obs.foreground.hwnd) if obs.foreground else 0
         try:
             ok, detail = True, ""
             if kind == "move":
                 sx, sy = self._resolve(obs, a)
-                ok = self.desktop.move(sx, sy, self._smooth_ms(), abort)
+                target = self._point_target(sx, sy)
+                self._feedback([{"kind": "halo", "x": sx, "y": sy}], 1.0)
+                if bg:
+                    detail = "background: cursor não movido"
+                else:
+                    ok = self.desktop.move(sx, sy, self._smooth_ms(), abort)
             elif kind in ("click", "double", "right"):
+                el = None
                 if "ref" in a:
                     el = obs.element(int(a["ref"]))
-                    hwnd = obs.foreground.hwnd if obs.foreground else 0
-                    if el is None or not self.desktop.validate_element(hwnd, el):
+                    if el is None or not self.desktop.validate_element(fg_hwnd, el):
                         return decision, ActionResult(ok=False, kind=kind, detail=f"elemento #{a['ref']} mudou antes de agir", ms=0)
                 sx, sy = self._resolve(obs, a)
                 button = a.get("button", "right" if kind == "right" else "left")
                 count = int(a.get("count", 2 if kind == "double" else 1))
-                ok = self.desktop.click(sx, sy, button, count, self._smooth_ms(), abort)
+                target = self._point_target(sx, sy, el)
+                self._feedback([{"kind": "halo", "x": sx, "y": sy}], 1.2)
+                if bg:
+                    ok, bdetail = self.desktop.click_background(
+                        fg_hwnd, sx, sy, button, count, element=el, abort_check=abort
+                    )
+                    if ok:
+                        detail = bdetail
+                    elif self._bg_fallback():
+                        ok = self.desktop.click(sx, sy, button, count, self._smooth_ms(), abort)
+                        detail = ("foreground (fallback): " + bdetail) if ok else bdetail
+                    else:
+                        detail = bdetail
+                else:
+                    ok = self.desktop.click(sx, sy, button, count, self._smooth_ms(), abort)
                 ring_at = (sx, sy)
             elif kind == "drag":
                 x1, y1 = self._resolve(obs, a, "x1", "y1")
                 x2, y2 = self._resolve(obs, a, "x2", "y2")
-                ok = self.desktop.drag(x1, y1, x2, y2, max(320, self._smooth_ms() * 2), abort)
+                target = {
+                    "kind": "path", "x": x1, "y": y1, "x2": x2, "y2": y2,
+                    "rect": [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)],
+                }
+                self._feedback([{"kind": "halo", "x": x1, "y": y1}], 1.0)
+                if bg:
+                    ok, bdetail = self.desktop.drag_background(fg_hwnd, x1, y1, x2, y2, abort_check=abort)
+                    if ok:
+                        detail = bdetail
+                    elif self._bg_fallback():
+                        ok = self.desktop.drag(x1, y1, x2, y2, max(320, self._smooth_ms() * 2), abort)
+                        detail = ("foreground (fallback): " + bdetail) if ok else bdetail
+                    else:
+                        detail = bdetail
+                else:
+                    ok = self.desktop.drag(x1, y1, x2, y2, max(320, self._smooth_ms() * 2), abort)
             elif kind == "scroll":
                 sx, sy = obs.map_to_screen(float(a.get("x", 0)), float(a.get("y", 0)))
-                self.desktop.scroll(sx, sy, int(a.get("dx", 0)), int(a.get("dy", 0)))
-                detail = f"scroll dx={a.get('dx', 0)} dy={a.get('dy', 0)}"
+                dx, dy = int(a.get("dx", 0)), int(a.get("dy", 0))
+                target = {"kind": "point", "x": sx, "y": sy, "dx": dx, "dy": dy}
+                if bg:
+                    ok, bdetail = self.desktop.scroll_background(fg_hwnd, sx, sy, dx, dy)
+                    if not ok and self._bg_fallback():
+                        self.desktop.scroll(sx, sy, dx, dy)
+                        ok = True
+                        bdetail = "foreground (fallback): " + bdetail
+                    detail = f"scroll dx={dx} dy={dy}" + (f" — {bdetail}" if bdetail else "")
+                else:
+                    self.desktop.scroll(sx, sy, dx, dy)
+                    detail = f"scroll dx={dx} dy={dy}"
             elif kind == "type":
+                text = str(a.get("text", ""))
+                anchor_xy: tuple[int, int] | None = None
                 if "ref" in a:
                     el = obs.element(int(a["ref"]))
-                    hwnd = obs.foreground.hwnd if obs.foreground else 0
-                    if el is None or not self.desktop.validate_element(hwnd, el):
+                    if el is None or not self.desktop.validate_element(fg_hwnd, el):
                         return decision, ActionResult(ok=False, kind=kind, detail=f"elemento #{a['ref']} mudou antes de agir", ms=0)
-                    self.desktop.click(el.center[0], el.center[1], "left", 1, self._smooth_ms(), abort)
-                    ring_at = el.center
-                text = str(a.get("text", ""))
-                self.desktop.type_text(text)
-                detail = f"{len(text)} caracteres"
+                    anchor_xy = el.center
+                    target = self._point_target(el.center[0], el.center[1], el, text=text)
+                    self._feedback([{"kind": "halo", "x": el.center[0], "y": el.center[1]}], 1.1)
+                    if bg:
+                        ok, bdetail = self.desktop.type_background(fg_hwnd, text, element=el, abort_check=abort)
+                        if ok:
+                            detail = f"{len(text)} caracteres — {bdetail}" if bdetail else f"{len(text)} caracteres"
+                        elif self._bg_fallback():
+                            self.desktop.click(el.center[0], el.center[1], "left", 1, self._smooth_ms(), abort)
+                            ring_at = el.center
+                            self.desktop.type_text(text)
+                            ok = True
+                            detail = f"{len(text)} caracteres — foreground (fallback)"
+                        else:
+                            detail = bdetail
+                    else:
+                        self.desktop.click(el.center[0], el.center[1], "left", 1, self._smooth_ms(), abort)
+                        ring_at = el.center
+                        self.desktop.type_text(text)
+                        detail = f"{len(text)} caracteres"
+                else:
+                    anchor_xy = self.desktop.cursor_pos()
+                    target = self._point_target(anchor_xy[0], anchor_xy[1], text=text)
+                    if bg:
+                        ok, bdetail = self.desktop.type_background(fg_hwnd, text, element=None, abort_check=abort)
+                        if ok:
+                            detail = f"{len(text)} caracteres — {bdetail}" if bdetail else f"{len(text)} caracteres"
+                        elif self._bg_fallback():
+                            self.desktop.type_text(text)
+                            ok = True
+                            detail = f"{len(text)} caracteres — foreground (fallback)"
+                        else:
+                            detail = bdetail
+                    else:
+                        self.desktop.type_text(text)
+                        detail = f"{len(text)} caracteres"
             elif kind == "press":
-                self.desktop.press(str(a.get("keys", "")))
-                detail = str(a.get("keys", ""))
+                keys = str(a.get("keys", ""))
+                cx, cy = self.desktop.cursor_pos()
+                target = self._point_target(cx, cy, text=keys)
+                if bg:
+                    ok, bdetail = self.desktop.press_background(fg_hwnd, keys, abort_check=abort)
+                    if ok:
+                        detail = bdetail or keys
+                    elif self._bg_fallback():
+                        self.desktop.press(keys)
+                        ok = True
+                        detail = "foreground (fallback): " + (bdetail or keys)
+                    else:
+                        detail = bdetail
+                else:
+                    self.desktop.press(keys)
+                    detail = keys
             elif kind == "focus":
                 if "ref" in a:
-                    hwnd = obs.foreground.hwnd if obs.foreground else 0
-                    ok = self.desktop.focus_hwnd(hwnd) if hwnd else False
+                    ok = self.desktop.focus_hwnd(fg_hwnd) if fg_hwnd else False
+                    if obs.foreground is not None:
+                        l, t, r, b = obs.foreground.rect
+                        target = {"kind": "rect", "rect": [l, t, r, b], "label": obs.foreground.title[:60]}
                 else:
                     needle = _fold(str(a.get("title", "")))
-                    target = None
+                    target_w = None
                     for w in self.desktop.list_windows(60):
                         if needle and needle in _fold(w.title):
-                            target = w
+                            target_w = w
                             break
-                    if target is None:
+                    if target_w is None:
                         ok, detail = False, f'janela não encontrada: "{a.get("title")}"'
                     else:
-                        ok = self.desktop.focus_hwnd(target.hwnd)
+                        ok = self.desktop.focus_hwnd(target_w.hwnd)
+                        l, t, r, b = target_w.rect
+                        target = {"kind": "rect", "rect": [l, t, r, b], "label": target_w.title[:60]}
                 detail = detail or "foco"
             elif kind == "open":
                 ok, detail = self.desktop.open(str(a.get("target", "")))
@@ -263,12 +427,34 @@ class Executor:
         except Exception as exc:
             ok, detail = False, f"erro ao executar {kind}: {exc}"
         ms = int((time.perf_counter() - t0) * 1000)
-        if ok and ring_at is not None:
-            try:
-                self.hud.annotate([{"kind": "ring", "x": ring_at[0], "y": ring_at[1]}], ttl_s=1.4)
-            except Exception:
-                pass
-        return decision, ActionResult(ok=bool(ok), kind=kind, detail=detail, ms=ms)
+        if ok:
+            if ring_at is not None:
+                self._feedback([{"kind": "ring", "x": ring_at[0], "y": ring_at[1]}], 1.4)
+                self._feedback([{"kind": "ripple", "x": ring_at[0], "y": ring_at[1]}], 1.0)
+            if kind == "drag" and target is not None:
+                self._feedback(
+                    [{
+                        "kind": "trail", "x1": target["x"], "y1": target["y"],
+                        "x2": target["x2"], "y2": target["y2"],
+                    }],
+                    2.4,
+                )
+            elif kind == "type" and target is not None and "x" in target:
+                self._feedback(
+                    [{"kind": "type", "x": target["x"], "y": target["y"], "text": str(a.get("text", ""))[:60]}],
+                    2.2,
+                )
+            elif kind == "press" and target is not None:
+                self._feedback(
+                    [{"kind": "key", "x": target["x"], "y": target["y"], "text": str(a.get("keys", ""))}],
+                    1.8,
+                )
+            elif kind == "scroll" and target is not None:
+                self._feedback(
+                    [{"kind": "scroll", "x": target["x"], "y": target["y"], "dx": target["dx"], "dy": target["dy"]}],
+                    1.8,
+                )
+        return decision, ActionResult(ok=bool(ok), kind=kind, detail=detail, ms=ms, target=target)
 
     def _annotation_item(self, cmd: Command, obs: Observation | None) -> dict[str, Any] | None:
         a = cmd.args

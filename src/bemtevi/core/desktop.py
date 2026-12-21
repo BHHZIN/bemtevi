@@ -63,6 +63,24 @@ class BaseDesktop:
     def focus_hwnd(self, hwnd: int) -> bool:  # pragma: no cover
         raise NotImplementedError
 
+    # -- background mode (act without moving the physical cursor; best-effort) ----------------
+    def click_background(
+        self, hwnd: int, x: int, y: int, button: str = "left", count: int = 1, element=None, abort_check=None
+    ) -> tuple[bool, str]:  # pragma: no cover
+        return False, "background não suportado neste desktop"
+
+    def drag_background(self, hwnd: int, x1: int, y1: int, x2: int, y2: int, abort_check=None) -> tuple[bool, str]:  # pragma: no cover
+        return False, "background não suportado neste desktop"
+
+    def scroll_background(self, hwnd: int, x: int, y: int, dx: int, dy: int) -> tuple[bool, str]:  # pragma: no cover
+        return False, "background não suportado neste desktop"
+
+    def type_background(self, hwnd: int, text: str, element=None, abort_check=None) -> tuple[bool, str]:  # pragma: no cover
+        return False, "background não suportado neste desktop"
+
+    def press_background(self, hwnd: int, keys: str, abort_check=None) -> tuple[bool, str]:  # pragma: no cover
+        return False, "background não suportado neste desktop"
+
     def open(self, target: str) -> tuple[bool, str]:  # pragma: no cover
         raise NotImplementedError
 
@@ -207,6 +225,32 @@ class WindowsDesktop(BaseDesktop):
 
     def focus_hwnd(self, hwnd: int) -> bool:
         return windows.bring_to_front(int(hwnd))
+
+    # -- background mode: UIA patterns + window messages, cursor stays where the human left it -----
+    def click_background(self, hwnd: int, x: int, y: int, button: str = "left", count: int = 1, element=None, abort_check=None) -> tuple[bool, str]:
+        from . import background
+
+        return background.click_background(hwnd, x, y, button, count, element, abort_check)
+
+    def drag_background(self, hwnd: int, x1: int, y1: int, x2: int, y2: int, abort_check=None) -> tuple[bool, str]:
+        from . import background
+
+        return background.drag_background(hwnd, x1, y1, x2, y2, abort_check)
+
+    def scroll_background(self, hwnd: int, x: int, y: int, dx: int, dy: int) -> tuple[bool, str]:
+        from . import background
+
+        return background.scroll_background(hwnd, x, y, dx, dy)
+
+    def type_background(self, hwnd: int, text: str, element=None, abort_check=None) -> tuple[bool, str]:
+        from . import background
+
+        return background.type_background(hwnd, text, element, abort_check)
+
+    def press_background(self, hwnd: int, keys: str, abort_check=None) -> tuple[bool, str]:
+        from . import background
+
+        return background.press_background(hwnd, keys, abort_check)
 
     def open(self, target: str) -> tuple[bool, str]:
         return windows.open_target(target)

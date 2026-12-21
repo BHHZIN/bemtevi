@@ -31,12 +31,15 @@
 |---|---|
 | `src/bemtevi/core/grammar.py` | Tokenizer + `parse_line` (linguagem de comandos) + `InstantGrammar` (comandos PT/EN sem modelo) |
 | `src/bemtevi/core/policy.py` | `PolicyEngine`: modos, deny-list de apps, elevação, senha, palavras/atalhos de risco, `auto` vs `review` |
-| `src/bemtevi/core/executor.py` | Único caminho comando → política → confirmação (pill) → `Desktop`; resolve `#N`/coordenadas de imagem para pixels da tela; anotações |
+| `src/bemtevi/core/executor.py` | Único caminho comando → política → confirmação (pill ancorado no alvo) → `Desktop`; resolve `#N`/coordenadas; background mode opcional (`background=`); overlay rico (halo, ripple, trilha, scroll, keycap, digitação) e `ActionResult.target` para o journal |
 | `src/bemtevi/core/desktop.py` | `WindowsDesktop`: `observe()` (captura do monitor da janela em foco + UIA da janela em foco, orçamento de tempo), `validate_element`, ações de baixo nível |
 | `src/bemtevi/core/{screen,uia,act,windows,winapi}.py` | Captura/JPEG com marcador de cursor, árvore UIA compacta, SendInput (mouse/teclado/unicode), janelas/foco/`open`, DPI/elevação |
+| `src/bemtevi/core/background.py` | Background mode: padrões UIA (Invoke/Toggle/SelectionItem/ExpandCollapse/Legacy/ValuePattern) + mensagens de janela (`WM_CHAR`, `WM_LBUTTON*`, `WM_MOUSEWHEEL`, `WM_KEY*`) sem mover o cursor |
 | `src/bemtevi/core/hooks.py` | Hooks globais de teclado/mouse: PTT, `Esc`×2, Enter/Esc da confirmação, timestamp de atividade física (ignora eventos injetados) |
-| `src/bemtevi/core/overlay.py` | `TkHUD`: pill de status no monitor da janela ativa, confirmação (botões + Enter/Esc), anotações via `AnnotationLayer` (`core/annotations.py`: balões `callout`, anéis, retângulos; coordenadas absolutas funcionam em monitores com x/y negativos), excluído da captura (`SetWindowDisplayAffinity`) |
-| `src/bemtevi/core/journal.py` | `events.jsonl` por run, métricas (`summarize_events`), `format_replay` |
+| `src/bemtevi/core/overlay.py` | `TkHUD`: pill de status no monitor da janela ativa, confirmação ancorada no alvo com contagem regressiva (botões + Enter/Esc + voz), anotações via `AnnotationLayer` (`core/annotations.py`: balões `callout`, halo, ripple, trilha, selo de scroll, keycap, HUD de digitação, anéis, retângulos; coordenadas absolutas em monitores com x/y negativos), excluído da captura (`BEMTEVI_CAPTURE_DEBUG=1` inclui nas capturas de debug) |
+| `src/bemtevi/core/journal.py` | `events.jsonl` por run, métricas (`summarize_events`), `format_replay`; observações gravam `capture`/`monitor`, comandos gravam `action.target` (sem imagens) |
+| `src/bemtevi/core/history.py` | Camada de leitura do Console: resumo de runs, busca (`search_runs`), passos legíveis (`human_step`/`build_steps`), mapeamento para a prévia (`map_to_canvas`) |
+| `src/bemtevi/console.py` | `ConsoleApp` (Tk): histórico pesquisável, lista de passos, prévia esquemática e replay somente-leitura |
 | `src/bemtevi/core/consent.py` | Consentimento por provedor/host (`consent.json`) |
 | `src/bemtevi/brain/loop.py` | `DiveRunner`: turnos, streaming de linhas, verificação de `done`, barge-in, guardas, limites |
 | `src/bemtevi/brain/decider.py` | `LocalDecider` (heurísticas) / `ChatDecider` (`chat:provedor:modelo`) |
@@ -44,11 +47,13 @@
 | `src/bemtevi/brain/providers/*` | `OpenAICompatProvider` (SSE, retries, catálogo), `OllamaProvider`, `FakeProvider`, `registry` (specs, cache, auto-effort) |
 | `src/bemtevi/runtime.py` | Junta tudo, gerencia tarefas em background (`Task`/`snapshot`), consentimento, `run_goal` |
 | `src/bemtevi/mcp_server.py` | Servidor MCP (stdio) com as ferramentas `bemtevi_*` |
-| `src/bemtevi/popup.py` | `PopupChat`: Dive Bar flutuante (Tk) — chat inline com bolhas, chips de ação, confirmação inline, voz PTT, 3 motores, servidor de controle local (single instance, `--show/--ask/--transcript`) |
+| `src/bemtevi/popup.py` | `PopupChat`: Dive Bar flutuante (Tk) — chat inline com bolhas, chips de ação, confirmação ancorada, voz PTT, motores Dive/OpenCode/Hermes/Live, servidor de controle local (single instance, `--show/--ask/--transcript`) |
 | `src/bemtevi/engines.py` | `HermesStreamParser` (`hermes chat -Q --format stream-json`, `--resume`), `OpenCodeStreamParser` (`opencode run --format json`, `--session/--continue`), builders de comando, `EngineRun` (subprocesso + eventos) |
-| `src/bemtevi/voice/*` | `Recorder`, `stt` (local/nuvem), `tts` (SAPI), `VoiceDaemon` (PTT → STT → roteador, barge-in) |
-| `src/bemtevi/integrations.py` | `setup hermes|opencode`, snippets MCP, status |
-| `skills/bemtevi/SKILL.md` | Skill (Hermes/OpenCode): regras, ferramentas, linguagem de comandos, segurança |
+| `src/bemtevi/realtime/{protocol,backends,audio,session}.py` | Motor Live: protocolos WebSocket (Gemini Live, OpenAI Realtime, Qwen-Omni), backend fake, áudio PCM (sounddevice), frames ~1 fps e ferramentas `observe_screen`/`act` via Executor/política |
+| `src/bemtevi/voice/*` | `Recorder`, `stt` (local/nuvem), `tts` (SAPI), `VoiceDaemon` (PTT → STT → roteador multi-agente), `OverlayVoice` (voz no MCP/TkHUD: wake word, sim/não, steer, parar), `intents` (respostas de confirmação compartilhadas) |
+| `src/bemtevi/agents.py` | Builders dos CLIs headless (Claude Code `claude -p --continue`, Codex `codex exec resume --last`, Cursor `cursor-agent -p --continue`) para o roteamento de voz |
+| `src/bemtevi/integrations.py` | `setup hermes|opencode|claude-code|codex|cursor`, snippets MCP, status/doctor |
+| `skills/bemtevi/SKILL.md` | Skill (Hermes/OpenCode/Claude Code/Codex/Cursor): regras, ferramentas, linguagem de comandos, segurança |
 
 ## O Dive loop em detalhe
 
@@ -72,15 +77,15 @@
 - `command`: `decision.verdict`, `action.ms` (inclui espera de confirmação), `ok/denied/dry_run/detail`.
 - Resumo: p50/p95 por etapa, contagens de ok/negados/dry-run/confirmações.
 
-## Popup (Dive Bar) e motores
+## Popup (Dive Bar), motores, voz do overlay e Console
 
 ```
-bemtevi popup [--engine dive|opencode|hermes] [--expanded] [--no-listen] [--mute]
+bemtevi popup [--engine dive|opencode|hermes|live] [--background] [--expanded] [--no-listen] [--mute]
    │
    ├─ Tk root (overrideredirect, topmost, WDA_EXCLUDEFROMCAPTURE):
    │    pílula (padrão): ⠿ 🐦 bemtevi ● <estado curto> [🎤][▾][✕]  (380 px, 1 linha)
-   │    expansível: + chips [Dive][OpenCode][Hermes] + transcript + status + ＋nova/■parar/🔊 + entry
-   │    Overlays separados: cápsula de legenda (última fala), cápsula de confirmação (Sim/Enter · Não/Esc)
+   │    expansível: + chips [Dive][OpenCode][Hermes][Live] + transcript + status + ＋nova/■parar/🔊 + entry
+   │    Overlays separados: cápsula de legenda (última fala), cápsula de confirmação ancorada no alvo (Sim/Enter · Não/Esc · voz)
    │
    ├─ InputMonitor (hooks): Ctrl+Alt+Espaço = PTT, Ctrl+Alt+B = mostrar/esconder,
    │    Enter/Esc = confirmação, Esc×2 = parar tudo
@@ -89,15 +94,34 @@ bemtevi popup [--engine dive|opencode|hermes] [--expanded] [--no-listen] [--mute
    │    janela de continuação (8 s) / steer quando ocupado / "parar" → stop imediato
    │    parciais: comandos instantâneos completos e "parar" executam ANTES de terminar a fala
    ├─ AnnotationLayer (core/annotations.py): callout (balão verde numerado + seta + anel no alvo),
-   │    rect/point; aditivo até `clear`; numeração automática; excluído da captura
-   ├─ Runtime(hud=popup): motor Dive → run_goal(background, on_event=cb)
+   │    halo, ripple, trilha de drag, selo de scroll, keycap, HUD de digitação, rect/point;
+   │    aditivo até `clear`; numeração automática; excluído da captura
+   ├─ Runtime(hud=popup): motor Dive → run_goal(background, on_event=cb, background_mode=self.background_override)
    │    say → legenda + fala (TTS) + transcript; action → chip; note/error → chip/bolha; done → fim do turno
    ├─ EngineRun(Hermes): hermes chat -Q --format stream-json -s bemtevi [--resume sid] --query=...
    │    parser → text_delta (bolha em streaming), tool, result (sessão/tokens), exit → legenda + TTS
    ├─ EngineRun(OpenCode): opencode run --format json [--session sid|--continue] [--dir cwd] "texto"
    │    parser tolerante → text_delta, tool, error, exit (captura sessionID p/ continuar)
+   ├─ RealtimeSession (motor Live, realtime/): WS (Gemini/OpenAI/Qwen/fake) ⇄ áudio PCM (sounddevice)
+   │    + frames da tela ~1 fps (quando suportado) + tool calls observe_screen/act → Executor/política
+   │    eventos → popup (transcrições, chips, interrupção/barge-in, status) e closed
    └─ servidor TCP 127.0.0.1 (popup.json com pid/porta/token): show/hide/toggle/quit/ask/transcript/status
 ```
+
+- **Voz no overlay/MCP** (`voice/overlay_voice.py`): `run_mcp` inicia `OverlayVoice` quando `voice.always_listen`
+  e `voice.overlay` estão ligados, há HUD com confirmação e **nenhum popup em execução** (um dono do microfone).
+  Usa o mesmo `ContinuousListener`/`split_wake`/`intents` do popup: responde confirmação pendente
+  (`hud.confirm_pending()`/`resolve_confirm`), redireciona tarefa Dive ativa (`inject_user_update`), para com “parar”
+  e lança `run_goal(background=True)` em “oi bemtevi, …”. Diagnóstico só em stderr (stdio do MCP limpo).
+- **Confirmação ancorada**: `Executor` calcula `anchor` do alvo e chama `hud.ask_confirm(..., anchor=)`; `TkHUD` e
+  `PopupChat` usam `anchored_pill_position` (abaixo do alvo ou acima, preso ao monitor do alvo). `TkHUD` mostra
+  contagem regressiva e dica de voz; `PopupChat` mantém a cápsula e aceita “sim”/“não” pela escuta contínua.
+- **Background mode**: `Executor.use_background()` resolve `background=` → `executor.background_override` →
+  `desktop.background`; ações chamam `*_background` do desktop (UIA + mensagens de janela) e, se
+  `desktop.background_fallback=true`, repetem no modo clássico. `focus`/`open` continuam em primeiro plano.
+- **Console** (`core/history.py` + `console.py`): lê `runs/*/events.jsonl` + `run.json`; `build_steps` gera passos
+  legíveis com `capture`/`monitor`/`target`; a UI Tk tem busca, lista de runs/passos, canvas de prévia e playback
+  somente-leitura (`--print`/`--json`/`--list` funcionam sem janela).
 
 - Single instance: `popup_control` fala com a instância em execução; `ensure_popup` espera a nova instância responder
   antes de retornar (evita spawn duplo). O popup também recusa iniciar se já existir outro respondendo.

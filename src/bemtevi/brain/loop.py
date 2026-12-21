@@ -70,12 +70,14 @@ class DiveRunner:
         on_event: Callable[[dict[str, Any]], None] | None = None,
         context: list[str] | None = None,
         reactive: bool | None = None,
+        background_mode: bool | None = None,
     ):
         self.goal = (goal or "").strip()
         self.instant_commands = instant_commands
         self.on_event = on_event
         self.context = list(context or [])
         self.reactive = bool(config.get("planner.reactive", True)) if reactive is None else bool(reactive)
+        self.background_mode = background_mode
         self._change_threshold = float(config.get("planner.change_threshold", 0.03) or 0.03)
         self.desktop = desktop
         self.executor = executor
@@ -148,7 +150,11 @@ class DiveRunner:
             image_bytes=len(obs.image or b""),
             elements=len(obs.elements),
             foreground=(obs.foreground.process if obs.foreground else ""),
+            foreground_title=(obs.foreground.title[:120] if obs.foreground else ""),
             private=obs.private,
+            monitor=list(obs.monitor),
+            capture=list(obs.capture),
+            image_size=list(obs.image_size),
         )
 
     def _speak(self, text: str) -> None:
@@ -182,7 +188,7 @@ class DiveRunner:
             if n > limit:
                 dec = PolicyDecision(Verdict.DENY, f"repetição bloqueada ({limit}x o mesmo clique); tente outro caminho", "medium")
                 return dec, ActionResult(ok=False, kind=cmd.kind, detail=dec.reason, denied=True, ms=0)
-        return self.executor.execute(cmd, obs, self.mode, allow_confirm=True)
+        return self.executor.execute(cmd, obs, self.mode, allow_confirm=True, background=self.background_mode)
 
     def _quick_observe(self):
         """Cheap low-res capture for screen-change detection (no UIA, no full-size JPEG)."""

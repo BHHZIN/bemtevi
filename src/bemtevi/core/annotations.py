@@ -90,6 +90,75 @@ def _callout_layout(
     return bl, bt, above
 
 
+def _clamp_to_bounds(
+    x: int, y: int, w: int, h: int, bounds: tuple[int, int, int, int], margin: int = 6
+) -> tuple[int, int]:
+    """Clamp a window's top-left so it stays inside the monitor work area, even on negative-coordinate monitors."""
+    ml, mt, mw, mh = bounds
+    lo_x, hi_x = ml + margin, ml + mw - int(w) - margin
+    lo_y, hi_y = mt + margin, mt + mh - int(h) - margin
+    if hi_x < lo_x:
+        x = lo_x
+    else:
+        x = max(lo_x, min(int(x), hi_x))
+    if hi_y < lo_y:
+        y = lo_y
+    else:
+        y = max(lo_y, min(int(y), hi_y))
+    return int(x), int(y)
+
+
+def anchored_pill_position(
+    anchor: tuple[int, int] | None,
+    bounds: tuple[int, int, int, int],
+    w: int, h: int,
+    *,
+    gap: int = 16,
+    margin: int = 6,
+) -> tuple[int, int]:
+    """Position a confirm pill next to `anchor` (below if it fits, else above), clamped to the monitor."""
+    ml, mt, mw, mh = bounds
+    w, h = int(w), int(h)
+    if anchor is None:
+        return _clamp_to_bounds(ml + (mw - w) // 2, mt + 18, w, h, bounds, margin=margin)
+    ax, ay = int(anchor[0]), int(anchor[1])
+    x = ax - w // 2
+    below = ay + gap
+    above = ay - gap - h
+    if below + h <= mt + mh - margin:
+        y = below
+    elif above >= mt + margin:
+        y = above
+    else:
+        # Neither side fully fits (tiny work area): pick whichever has more room after clamping.
+        y = below if (mt + mh - margin - below) >= (mt + margin - above) else above
+    return _clamp_to_bounds(x, y, w, h, bounds, margin=margin)
+
+
+def _pretty_keys(combo: str) -> str:
+    nice = {
+        "ctrl": "Ctrl", "control": "Ctrl", "alt": "Alt", "shift": "Shift", "win": "Win", "windows": "Win",
+        "cmd": "Cmd", "super": "Super", "enter": "Enter", "return": "Enter", "esc": "Esc", "escape": "Esc",
+        "tab": "Tab", "space": "Space", "backspace": "Backspace", "delete": "Delete", "del": "Delete",
+        "insert": "Insert", "ins": "Insert", "home": "Home", "end": "End", "pageup": "PgUp", "pgup": "PgUp",
+        "pagedown": "PgDn", "pgdn": "PgDn", "up": "↑", "down": "↓", "left": "←", "right": "→",
+        "printscreen": "PrtSc", "prtsc": "PrtSc", "pause": "Pause", "plus": "+", "minus": "-",
+    }
+    out: list[str] = []
+    for tok in str(combo or "").replace(" ", "+").split("+"):
+        t = tok.strip()
+        if not t:
+            continue
+        low = t.lower()
+        if low in nice:
+            out.append(nice[low])
+        elif len(t) == 1:
+            out.append(t.upper())
+        else:
+            out.append(t[:1].upper() + t[1:])
+    return " + ".join(out) or str(combo)
+
+
 class AnnotationLayer:
     def __init__(self, root, tk):
         self.root = root
@@ -129,6 +198,18 @@ class AnnotationLayer:
                     w = self._make_ring(it)
                 elif kind == "point":
                     w = self._make_point(it)
+                elif kind == "halo":
+                    w = self._make_halo(it)
+                elif kind == "ripple":
+                    w = self._make_ripple(it)
+                elif kind == "trail":
+                    w = self._make_trail(it)
+                elif kind == "scroll":
+                    w = self._make_scroll(it)
+                elif kind == "key":
+                    w = self._make_key(it)
+                elif kind == "type":
+                    w = self._make_type_hud(it)
                 else:
                     w = self._make_rect(it)
             except Exception:
@@ -301,5 +382,231 @@ class AnnotationLayer:
         ]
         cv.create_polygon(pts, smooth=True, splinesteps=24, fill=CALL_OUT_BG, outline=CALL_OUT_BG)
         cv.create_text(x0 + pad_x, y0 + pad_y, text=text, font=f, width=wrap_px, anchor="nw", fill=CALL_OUT_FG)
+        _exclude(win)
+        return win
+
+    # ------------------------------------------------------------------ rich action feedback
+    def _bounds_for(self, x: int, y: int) -> tuple[int, int, int, int]:
+        try:
+            sw = int(self.root.winfo_screenwidth())
+            sh = int(self.root.winfo_screenheight())
+        except Exception:
+            sw, sh = 1920, 1080
+        return _monitor_bounds_for_point(int(x), int(y), (sw, sh))
+
+    def _make_halo(self, it: dict[str, Any]):
+        """AI-cursor halo: pulsing amber reticle around the point the agent is about to act on."""
+        tk = self.tk
+        x, y = int(it.get("x", 0)), int(it.get("y", 0))
+        color = str(it.get("color", "#ffd166"))
+        size = 92
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-transparentcolor", TRANSPARENT_KEY)
+        except Exception:
+            pass
+        win.configure(bg=TRANSPARENT_KEY)
+        win.geometry(f"{size}x{size}+{x - size // 2}+{y - size // 2}")
+        cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
+        cv.pack(fill="both", expand=True)
+        c = size // 2
+        state = {"i": 0}
+
+        def _draw(r: int, width: int) -> None:
+            cv.delete("all")
+            cv.create_oval(c - r, c - r, c + r, c + r, outline=color, width=width)
+            cv.create_oval(c - 4, c - 4, c + 4, c + 4, fill=color, outline=color)
+            cv.create_line(c - r - 9, c, c - r + 3, c, fill=color, width=2)
+            cv.create_line(c + r - 3, c, c + r + 9, c, fill=color, width=2)
+            cv.create_line(c, c - r - 9, c, c - r + 3, fill=color, width=2)
+            cv.create_line(c, c + r - 3, c, c + r + 9, fill=color, width=2)
+
+        def _tick() -> None:
+            try:
+                if not win.winfo_exists():
+                    return
+                state["i"] += 1
+                _draw(25 if state["i"] % 2 == 0 else 20, 3)
+                win.after(170, _tick)
+            except Exception:
+                pass
+
+        _draw(22, 3)
+        _exclude(win)
+        try:
+            win.after(170, _tick)
+        except Exception:
+            pass
+        return win
+
+    def _make_ripple(self, it: dict[str, Any]):
+        """Expanding ring that plays right after a real click/double/right click."""
+        tk = self.tk
+        x, y = int(it.get("x", 0)), int(it.get("y", 0))
+        color = str(it.get("color", "#ffd166"))
+        size = 124
+        c = size // 2
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-transparentcolor", TRANSPARENT_KEY)
+        except Exception:
+            pass
+        win.configure(bg=TRANSPARENT_KEY)
+        win.geometry(f"{size}x{size}+{x - c}+{y - c}")
+        cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
+        cv.pack(fill="both", expand=True)
+        steps = 13
+        state = {"i": 0}
+
+        def _tick() -> None:
+            try:
+                if not win.winfo_exists():
+                    return
+                i = state["i"]
+                state["i"] += 1
+                cv.delete("all")
+                if i <= steps:
+                    t = i / steps
+                    r = int(6 + 44 * t)
+                    width = max(1, int(round(4 - 3 * t)))
+                    cv.create_oval(c - r, c - r, c + r, c + r, outline=color, width=width)
+                    cv.create_oval(c - 4, c - 4, c + 4, c + 4, fill=color, outline=color)
+                    win.after(34, _tick)
+                else:
+                    win.destroy()
+            except Exception:
+                pass
+
+        _tick()
+        return win
+
+    def _make_trail(self, it: dict[str, Any]):
+        """Animated drag path from (x1,y1) to (x2,y2), with dashed guide and moving dot."""
+        tk = self.tk
+        x1, y1 = int(it.get("x1", 0)), int(it.get("y1", 0))
+        x2, y2 = int(it.get("x2", 0)), int(it.get("y2", 0))
+        color = str(it.get("color", "#ffd166"))
+        pad = 36
+        left, top = min(x1, x2) - pad, min(y1, y2) - pad
+        w = max(1, abs(x2 - x1)) + pad * 2
+        h = max(1, abs(y2 - y1)) + pad * 2
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-transparentcolor", TRANSPARENT_KEY)
+        except Exception:
+            pass
+        win.configure(bg=TRANSPARENT_KEY)
+        win.geometry(f"{w}x{h}+{left}+{top}")
+        cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
+        cv.pack(fill="both", expand=True)
+
+        def P(x: float, y: float) -> tuple[float, float]:
+            return x - left, y - top
+
+        def _draw(progress: float) -> None:
+            cv.delete("all")
+            cv.create_line(*P(x1, y1), *P(x2, y2), fill="#aab2c5", width=2, dash=(7, 5))
+            sx, sy = P(x1, y1)
+            ex, ey = P(x2, y2)
+            cv.create_oval(sx - 6, sy - 6, sx + 6, sy + 6, outline=color, width=3)
+            cv.create_oval(ex - 8, ey - 8, ex + 8, ey + 8, outline=color, width=3)
+            px, py = P(x1 + (x2 - x1) * progress, y1 + (y2 - y1) * progress)
+            cv.create_line(sx, sy, px, py, fill=color, width=4)
+            cv.create_oval(px - 7, py - 7, px + 7, py + 7, fill=color, outline=color)
+
+        steps = 12
+        state = {"i": 0}
+
+        def _tick() -> None:
+            try:
+                if not win.winfo_exists():
+                    return
+                i = state["i"]
+                state["i"] += 1
+                _draw(min(1.0, i / steps))
+                if i < steps:
+                    win.after(28, _tick)
+            except Exception:
+                pass
+
+        _draw(0.0)
+        _exclude(win)
+        try:
+            win.after(28, _tick)
+        except Exception:
+            pass
+        return win
+
+    def _make_scroll(self, it: dict[str, Any]):
+        tk = self.tk
+        x, y = int(it.get("x", 0)), int(it.get("y", 0))
+        dx, dy = int(it.get("dx", 0)), int(it.get("dy", 0))
+        parts: list[str] = []
+        if dy:
+            parts.append(("↓ " if dy > 0 else "↑ ") + str(abs(dy)))
+        if dx:
+            parts.append(("→ " if dx > 0 else "← ") + str(abs(dx)))
+        text = "  ".join(parts) or "rolagem"
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.configure(bg=BOX_COLOR)
+        lbl = tk.Label(
+            win, text="rolagem  " + text, bg="#111318", fg="#ffe08a", font=("Segoe UI", 10, "bold"), padx=9, pady=4,
+        )
+        lbl.pack(padx=2, pady=2)
+        win.update_idletasks()
+        w, h = int(win.winfo_reqwidth()), int(win.winfo_reqheight())
+        bounds = self._bounds_for(x, y)
+        px, py = _clamp_to_bounds(x + 18, y + 16, w, h, bounds)
+        win.geometry(f"{w}x{h}+{px}+{py}")
+        _exclude(win)
+        return win
+
+    def _make_key(self, it: dict[str, Any]):
+        tk = self.tk
+        x, y = int(it.get("x", 0)), int(it.get("y", 0))
+        text = _pretty_keys(str(it.get("text", "")))
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.configure(bg=BOX_COLOR)
+        key = tk.Label(
+            win, text=text, bg="#f2f4f8", fg="#101318", font=("Segoe UI", 10, "bold"), padx=10, pady=4,
+        )
+        key.pack(padx=2, pady=2)
+        win.update_idletasks()
+        w, h = int(win.winfo_reqwidth()), int(win.winfo_reqheight())
+        bounds = self._bounds_for(x, y)
+        px, py = _clamp_to_bounds(x + 20, y + 20, w, h, bounds)
+        win.geometry(f"{w}x{h}+{px}+{py}")
+        _exclude(win)
+        return win
+
+    def _make_type_hud(self, it: dict[str, Any]):
+        tk = self.tk
+        x, y = int(it.get("x", 0)), int(it.get("y", 0))
+        raw = str(it.get("text", ""))
+        short = raw if len(raw) <= 32 else raw[:30] + "…"
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.configure(bg="#38d66b")
+        lbl = tk.Label(
+            win, text='digitando: "' + short + '"', bg="#111318", fg="#d9ffe6",
+            font=("Segoe UI", 10, "bold"), padx=9, pady=4,
+        )
+        lbl.pack(padx=2, pady=2)
+        win.update_idletasks()
+        w, h = int(win.winfo_reqwidth()), int(win.winfo_reqheight())
+        bounds = self._bounds_for(x, y)
+        px, py = _clamp_to_bounds(x + 18, y + 22, w, h, bounds)
+        win.geometry(f"{w}x{h}+{px}+{py}")
         _exclude(win)
         return win

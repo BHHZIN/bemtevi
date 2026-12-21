@@ -1,6 +1,6 @@
 [project]
 name = "bemtevi"
-version = "0.4.2"
+version = "0.5.0"
 description = "Voice-first, open-source computer-use companion for Hermes Agent and OpenCode (Windows-first)."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -33,6 +33,7 @@ voice = [
     "sounddevice>=0.4.6",
     "numpy>=1.26",
     "faster-whisper>=1.0",
+    "websockets>=13",
 ]
 dev = [
     "pytest>=8.0",

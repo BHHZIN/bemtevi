@@ -6,8 +6,11 @@ Tk runs in its own daemon thread; every method here is thread-safe and non-block
 
 from __future__ import annotations
 
+import math
+import os
 import queue
 import threading
+import time
 from concurrent.futures import Future
 from typing import Any
 
@@ -24,15 +27,19 @@ class BaseHUD:
     def status(self, text: str, state: str = "info") -> None:  # pragma: no cover
         pass
 
-    def ask_confirm(self, text: str, timeout_s: float = 45.0) -> bool:  # pragma: no cover
+    def ask_confirm(self, text: str, timeout_s: float = 45.0, anchor: tuple[int, int] | None = None) -> bool:  # pragma: no cover
         return False
 
     def annotate(self, items: list[dict[str, Any]], ttl_s: float = 2.5) -> None:  # pragma: no cover
         pass
 
     def resolve_confirm(self, answer: bool) -> None:
-        """Answer a pending ask_confirm from an external input source (e.g. global hooks)."""
+        """Answer a pending ask_confirm from an external input source (e.g. global hooks or voice)."""
         pass
+
+    def confirm_pending(self) -> bool:
+        """True while an ask_confirm is waiting for the human."""
+        return False
 
     def speak(self, text: str) -> None:  # pragma: no cover
         pass
@@ -49,7 +56,7 @@ class NullHUD(BaseHUD):
     def status(self, text: str, state: str = "info") -> None:
         pass
 
-    def ask_confirm(self, text: str, timeout_s: float = 45.0) -> bool:
+    def ask_confirm(self, text: str, timeout_s: float = 45.0, anchor: tuple[int, int] | None = None) -> bool:
         self.confirmations.append(text)
         if self.on_confirm is not None:
             return bool(self.on_confirm(text))
@@ -126,8 +133,16 @@ class TkHUD(BaseHUD):
                 self._btn_row, text="Não (Esc)", command=lambda: self._resolve_confirm(False), takefocus=0,
                 bg="#2a2d35", fg="#e8eaf0", relief="flat", font=("Segoe UI", 9), padx=8,
             )
+            self._count_lbl = tk.Label(
+                self._btn_row, text="", bg="#3a2a00", fg="#ffe08a", font=("Segoe UI", 8, "bold"), padx=6,
+            )
+            self._voice_lbl = tk.Label(
+                self._btn_row, text='voz: "sim" / "não"', bg="#3a2a00", fg="#c9b47a", font=("Segoe UI", 8), padx=6,
+            )
             self._yes_btn.pack(side="left", padx=(12, 4))
             self._no_btn.pack(side="left")
+            self._count_lbl.pack(side="left", padx=(10, 0))
+            self._voice_lbl.pack(side="left")
 
             root.bind("<Return>", lambda _e: self._resolve_confirm(True))
             root.bind("<Escape>", lambda _e: self._resolve_confirm(False))
@@ -138,10 +153,11 @@ class TkHUD(BaseHUD):
             root.update_idletasks()
             try:
                 root.update()
-                import ctypes
+                if not os.environ.get("BEMTEVI_CAPTURE_DEBUG"):
+                    import ctypes
 
-                hwnd = ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
-                ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)  # WDA_EXCLUDEFROMCAPTURE
+                    hwnd = ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
+                    ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)  # WDA_EXCLUDEFROMCAPTURE
             except Exception:
                 pass
             self.ok = True
@@ -171,8 +187,8 @@ class TkHUD(BaseHUD):
                 if kind == "status":
                     self._apply_status(item[1], item[2])
                 elif kind == "confirm":
-                    _, text, fut, timeout_s = item
-                    self._begin_confirm(text, fut, timeout_s)
+                    _, text, fut, timeout_s, anchor = item
+                    self._begin_confirm(text, fut, timeout_s, anchor)
                 elif kind == "annotate":
                     self._apply_annotate(item[1], item[2])
                 elif kind == "resolve":
@@ -256,12 +272,19 @@ class TkHUD(BaseHUD):
     # -- confirmations -------------------------------------------------------
     _confirm_fut: Future | None = None
     _confirm_timer: str | None = None
+    _confirm_tick_job: str | None = None
+    _confirm_anchor: tuple[int, int] | None = None
+    _confirm_deadline: float = 0.0
 
-    def ask_confirm(self, text: str, timeout_s: float = 45.0) -> bool:
+    def confirm_pending(self) -> bool:
+        fut = self._confirm_fut
+        return fut is not None and not fut.done()
+
+    def ask_confirm(self, text: str, timeout_s: float = 45.0, anchor: tuple[int, int] | None = None) -> bool:
         if not self._started.wait(timeout=1.0):
             return False
         fut: Future = Future()
-        self._put("confirm", str(text)[:150], fut, float(timeout_s))
+        self._put("confirm", str(text)[:170], fut, float(timeout_s), anchor)
         try:
             return bool(fut.result(timeout=timeout_s + 3.0))
         except Exception:
@@ -272,19 +295,41 @@ class TkHUD(BaseHUD):
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._confirm_fut.set_result(bool(answer))
 
-    def _finish_confirm(self, answer: bool) -> None:
-        self._resolve_confirm(answer)
-        if self._confirm_timer:
-            try:
-                self._root.after_cancel(self._confirm_timer)
-            except Exception:
-                pass
-            self._confirm_timer = None
-        self._confirm_fut = None
-        self._btn_row.pack_forget()
-        self._apply_status("bemtevi", "info")
+    def _place_confirm(self) -> None:
+        root = self._root
+        root.update_idletasks()
+        w, h = int(root.winfo_reqwidth()), int(root.winfo_reqheight())
+        sw, sh = int(root.winfo_screenwidth()), int(root.winfo_screenheight())
+        try:
+            from .annotations import _monitor_bounds_for_point, anchored_pill_position
+        except Exception:
+            return
+        anchor = self._confirm_anchor
+        if anchor is not None:
+            ax, ay = int(anchor[0]), int(anchor[1])
+            bounds = _monitor_bounds_for_point(ax, ay, (sw, sh))
+            x, y = anchored_pill_position((ax, ay), bounds, w, h, gap=18)
+        else:
+            mon = self._status_monitor()
+            bounds = (int(mon["left"]), int(mon["top"]), int(mon["width"]), int(mon["height"])) if mon else (0, 0, sw, sh)
+            x, y = anchored_pill_position(None, bounds, w, h)
+        root.geometry(f"+{x}+{y}")
 
-    def _begin_confirm(self, text: str, fut: Future, timeout_s: float) -> None:
+    def _confirm_tick(self) -> None:
+        self._confirm_tick_job = None
+        if not self.confirm_pending():
+            return
+        rem = max(0, int(math.ceil(self._confirm_deadline - time.time())))
+        try:
+            self._count_lbl.configure(text=f"⏱ {rem}s")
+        except Exception:
+            pass
+        try:
+            self._confirm_tick_job = self._root.after(250, self._confirm_tick)
+        except Exception:
+            self._confirm_tick_job = None
+
+    def _begin_confirm(self, text: str, fut: Future, timeout_s: float, anchor: tuple[int, int] | None = None) -> None:
         try:
             from winsound import MessageBeep
 
@@ -292,17 +337,24 @@ class TkHUD(BaseHUD):
         except Exception:
             pass
         self._confirm_fut = fut
+        self._confirm_anchor = anchor
+        self._confirm_deadline = time.time() + float(timeout_s)
         bg, fg, accent = self.COLORS["confirm"]
         self._frame.configure(bg=bg)
         self._dot.configure(bg=bg, fg=accent)
         self._label.configure(bg=bg, fg=fg, text=f"Confirmar: {text}")
         self._btn_row.configure(bg=bg)
+        for wdg in (self._count_lbl, self._voice_lbl):
+            try:
+                wdg.configure(bg=bg)
+            except Exception:
+                pass
+        self._count_lbl.configure(text=f"⏱ {int(math.ceil(float(timeout_s)))}s")
         self._btn_row.pack(side="left")
         self._root.deiconify()
         self._root.attributes("-topmost", True)
-        self._place_pill()
+        self._place_confirm()
         try:
-            fut.add_done_callback(lambda f: None)
             self._root.lift()
             self._root.focus_force()
         except Exception:
@@ -313,7 +365,33 @@ class TkHUD(BaseHUD):
             except Exception:
                 pass
             self._hide_job = None
-        self._confirm_timer = self._root.after(int(timeout_s * 1000), lambda: self._finish_confirm(False))
+        for attr in ("_confirm_timer", "_confirm_tick_job"):
+            job = getattr(self, attr)
+            if job:
+                try:
+                    self._root.after_cancel(job)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+        self._confirm_timer = self._root.after(int(float(timeout_s) * 1000), lambda: self._finish_confirm(False))
+        self._confirm_tick()
+
+    def _finish_confirm(self, answer: bool) -> None:
+        if self._confirm_fut is None:
+            return
+        self._resolve_confirm(answer)
+        for attr in ("_confirm_timer", "_confirm_tick_job"):
+            job = getattr(self, attr)
+            if job:
+                try:
+                    self._root.after_cancel(job)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+        self._confirm_fut = None
+        self._confirm_anchor = None
+        self._btn_row.pack_forget()
+        self._apply_status("bemtevi", "info")
 
     # -- annotations ---------------------------------------------------------
     def annotate(self, items: list[dict[str, Any]], ttl_s: float = 2.5) -> None:
