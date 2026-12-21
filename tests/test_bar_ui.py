@@ -217,9 +217,12 @@ def test_gui_python_prefers_pythonw():
     from bemtevi.popup import _gui_python
 
     exe = Path(_gui_python())
-    assert exe.name.lower() in ("pythonw.exe", "python.exe")
-    if sys.platform == "win32" and Path(sys.executable).with_name("pythonw.exe").exists():
-        assert exe.name.lower() == "pythonw.exe"
+    if sys.platform == "win32":
+        assert exe.name.lower() in ("pythonw.exe", "python.exe")
+        if Path(sys.executable).with_name("pythonw.exe").exists():
+            assert exe.name.lower() == "pythonw.exe"
+    else:
+        assert exe.name.lower().startswith("python")
 
 
 def test_cli_shortcut_and_app_command():
