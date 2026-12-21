@@ -447,6 +447,7 @@ def test_realtime_screen_loop_streams_frames():
 # ---------------------------------------------------------------------------
 
 def _start_local_openai_server(received: list[dict], errors: list[str]):
+    pytest.importorskip("websockets")
     from websockets.sync.server import serve
 
     def handler(conn):
