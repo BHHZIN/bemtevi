@@ -103,6 +103,7 @@ class DiveRunner:
         self._lock = threading.Lock()
         self._updates: list[str] = []
         self._repeat: dict[str, int] = {}
+        self._frame_count = 0
         self._started_at = 0.0
 
     # -- control -------------------------------------------------------------
@@ -139,7 +140,37 @@ class DiveRunner:
             max_elements=int(cap.get("capture.max_elements", 120)),
         )
 
+    def _save_frame(self, obs: Observation) -> str:
+        """Optionally store a small JPEG per observation (console.store_frames = true) for real-frame replay."""
+        if not obs.image or not bool(self.config.get("console.store_frames", False)) or not self.journal:
+            return ""
+        try:
+            limit = int(self.config.get("console.max_frames", 120) or 120)
+            if self._frame_count >= limit:
+                return ""
+            data = obs.image
+            width = int(self.config.get("console.frame_width", 640) or 640)
+            if width and obs.image_size[0] > width:
+                import io
+
+                from PIL import Image
+
+                im = Image.open(io.BytesIO(obs.image)).convert("RGB")
+                nh = max(1, round(im.height * width / max(1, im.width)))
+                buf = io.BytesIO()
+                im.resize((width, nh), Image.Resampling.LANCZOS).save(buf, format="JPEG", quality=68)
+                data = buf.getvalue()
+            frames_dir = self.journal.run_dir / "frames"
+            frames_dir.mkdir(parents=True, exist_ok=True)
+            name = f"frame_{self._frame_count + 1:04d}.jpg"
+            (frames_dir / name).write_bytes(data)
+            self._frame_count += 1
+            return f"frames/{name}"
+        except Exception:
+            return ""
+
     def _log_obs(self, obs: Observation, turn: int) -> None:
+        frame = self._save_frame(obs)
         if not self.journal:
             return
         self.journal.add(
@@ -155,6 +186,7 @@ class DiveRunner:
             monitor=list(obs.monitor),
             capture=list(obs.capture),
             image_size=list(obs.image_size),
+            frame=frame,
         )
 
     def _speak(self, text: str) -> None:

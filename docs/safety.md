@@ -97,8 +97,18 @@
   escolhido (Gemini/OpenAI/Qwen), não passam pelo planner do Dive. Nada é gravado em disco pelo bemtevi.
 - **Background mode**: age por UIA/mensagens de janela sem mover o cursor; a política, a revalidação de elemento e a
   confirmação de risco continuam idênticas. `desktop.background_fallback` é opt-in.
-- **Console**: `bemtevi console` é somente leitura (lê `events.jsonl`/`run.json`), não executa ações e não tem imagens
-  para vazar — a prévia desenha coordenadas/retângulos e textos dos callouts.
+- **Frames do Console (opt-in)**: `console.store_frames = true` grava miniaturas JPEG locais em `runs/<id>/frames/`
+  (até `console.max_frames`, redimensionadas para `console.frame_width`); nunca são enviadas a provedores. O padrão é
+  desligado (prévia esquemática, sem imagens em disco).
+- **Chaves de API / segredos**: o wizard (`bemtevi onboard`/`settings`) pode salvar chaves com DPAPI do Windows em
+  `%APPDATA%\bemtevi\secrets.dat`; `apply_secrets_to_env()` só preenche variáveis ausentes no ambiente. Nenhum segredo
+  vai para logs/journal. O wizard nunca instala integrações nem aceita consentimento sem a caixa marcada.
+- **RemoteHud (app flutuante)**: servidores MCP podem abrir o app (`ensure_popup`) e enviar status/anotações/pedidos de
+  confirmação pelo canal de controle local autenticado por token; a confirmação continua sendo respondida pelo humano
+  (Enter/Esc/botões/voz) no app. Se o app não responder, as ferramentas caem para o overlay TkHUD local e confirmações
+  negam em timeout.
+- **Atalho global de escuta** (`voice.listen_hotkey`, padrão `Ctrl+Shift+Space`) e ícone de bandeja (`popup.tray`) podem
+  ser desligados por config; não enviam dados a lugar nenhum.
 
 ### Tabela “o que sai do computador”
 

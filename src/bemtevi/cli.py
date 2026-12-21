@@ -621,6 +621,8 @@ def cmd_popup(args: argparse.Namespace) -> int:
             extra += ["--mute"]
         if getattr(args, "expanded", False):
             extra += ["--expanded"]
+        if getattr(args, "orb", False):
+            extra += ["--orb"]
         if getattr(args, "background", None) is True:
             extra += ["--background"]
         elif getattr(args, "background", None) is False:
@@ -647,6 +649,7 @@ def cmd_popup(args: argparse.Namespace) -> int:
         mute=bool(getattr(args, "mute", False)),
         no_listen=bool(getattr(args, "no_listen", False)),
         background=getattr(args, "background", None),
+        orb=bool(getattr(args, "orb", False)),
     )
     return popup.run()
 
@@ -713,6 +716,32 @@ def cmd_console(args: argparse.Namespace) -> int:
         _err(
             f"não consegui abrir a Console ({type(exc).__name__}: {exc}). "
             "Use `bemtevi console --print` ou `bemtevi console --list`."
+        )
+        return 1
+
+
+def cmd_onboard(args: argparse.Namespace) -> int:
+    try:
+        from .onboard import run_setup_app
+
+        return run_setup_app(mode="onboard", initial_step=int(getattr(args, "step", 0) or 0))
+    except Exception as exc:
+        _err(
+            f"não consegui abrir o assistente ({type(exc).__name__}: {exc}). "
+            "Use `bemtevi setup opencode --write`, `bemtevi run --model ... --yes` ou `bemtevi config set ...`."
+        )
+        return 1
+
+
+def cmd_settings(args: argparse.Namespace) -> int:
+    try:
+        from .onboard import run_setup_app
+
+        return run_setup_app(mode="settings")
+    except Exception as exc:
+        _err(
+            f"não consegui abrir as configurações ({type(exc).__name__}: {exc}). "
+            "Use `bemtevi config show|set` ou `bemtevi onboard`."
         )
         return 1
 
@@ -969,6 +998,13 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--json", action="store_true")
     rp.set_defaults(func=cmd_replay)
 
+    ob = sub.add_parser("onboard", help="assistente de primeiro uso (modelo/chave, segurança, tema, integrações)")
+    ob.add_argument("--step", type=int, default=0, help="passo inicial (0=boas-vindas)")
+    ob.set_defaults(func=cmd_onboard)
+
+    stg = sub.add_parser("settings", help="janela de configurações (modelo, tema, idioma, segurança, integrações)")
+    stg.set_defaults(func=cmd_settings)
+
     co = sub.add_parser("console", help="Console visual: histórico pesquisável + replay com prévia dos passos (somente leitura)")
     co.add_argument("run", nargs="?", help="id/pasta do run para abrir/selecionar")
     co.add_argument("--print", dest="print_mode", action="store_true", help="imprime os passos do run em texto (sem abrir janela)")
@@ -1010,6 +1046,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--background", dest="background", action="store_true", default=None, help="motor Dive age sem mover o cursor (background mode)")
     pp.add_argument("--foreground", dest="background", action="store_false", help="motor Dive usa o cursor físico (padrão)")
     pp.add_argument("--expanded", action="store_true", help="abre já com o chat expandido (padrão: pílula compacta)")
+    pp.add_argument("--orb", action="store_true", help="usa o estilo orbe no canto (equivale a popup.compact_style = orb)")
     pp.add_argument("--fake", action="store_true")
     pp.add_argument("--ask", metavar="TEXTO", help="envia uma mensagem ao popup (abre um novo se não houver)")
     pp.add_argument("--ask-here", dest="ask_here", metavar="TEXTO", help=argparse.SUPPRESS)
@@ -1025,6 +1062,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        from .core.secrets import apply_secrets_to_env
+
+        apply_secrets_to_env()
+    except Exception:
+        pass
     parser = build_parser()
     if argv is None:
         argv = sys.argv[1:]

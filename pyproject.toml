@@ -1,6 +1,6 @@
 [project]
 name = "bemtevi"
-version = "0.5.1"
+version = "0.6.0"
 description = "Voice-first, open-source computer-use companion for Hermes Agent and OpenCode (Windows-first)."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -26,6 +26,7 @@ dependencies = [
     "Pillow>=10.0",
     "pywin32>=306; sys_platform == 'win32'",
     "uiautomation>=2.0.18; sys_platform == 'win32'",
+    "pystray>=0.19",
 ]
 
 [project.optional-dependencies]

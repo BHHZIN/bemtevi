@@ -39,6 +39,9 @@
 | `src/bemtevi/core/overlay.py` | `TkHUD`: pill de status no monitor da janela ativa, confirmação ancorada no alvo com contagem regressiva (botões + Enter/Esc + voz), anotações via `AnnotationLayer` (`core/annotations.py`: balões `callout`, halo, ripple, trilha, selo de scroll, keycap, HUD de digitação, anéis, retângulos; coordenadas absolutas em monitores com x/y negativos), excluído da captura (`BEMTEVI_CAPTURE_DEBUG=1` inclui nas capturas de debug) |
 | `src/bemtevi/core/journal.py` | `events.jsonl` por run, métricas (`summarize_events`), `format_replay`; observações gravam `capture`/`monitor`, comandos gravam `action.target` (sem imagens) |
 | `src/bemtevi/core/history.py` | Camada de leitura do Console: resumo de runs, busca (`search_runs`), passos legíveis (`human_step`/`build_steps`), mapeamento para a prévia (`map_to_canvas`) |
+| `src/bemtevi/core/remote_hud.py` | `RemoteHud`: ponte dos servidores MCP para o app flutuante (status/anotações/logs/confirmação pelo canal TCP autenticado; abre o app no primeiro uso; fallback TkHUD) |
+| `src/bemtevi/onboard.py` · `src/bemtevi/ui.py` | `SetupApp`: wizard de primeiro uso (`bemtevi onboard`) e Configurações (`bemtevi settings`); temas (`midnight/aurora/daylight`), i18n (pt/en/es), cantos arredondados |
+| `src/bemtevi/core/secrets.py` | Chaves de API protegidas por DPAPI do Windows (`secrets.dat`), carregadas no ambiente na inicialização |
 | `src/bemtevi/console.py` | `ConsoleApp` (Tk): histórico pesquisável, lista de passos, prévia esquemática e replay somente-leitura |
 | `src/bemtevi/core/consent.py` | Consentimento por provedor/host (`consent.json`) |
 | `src/bemtevi/brain/loop.py` | `DiveRunner`: turnos, streaming de linhas, verificação de `done`, barge-in, guardas, limites |

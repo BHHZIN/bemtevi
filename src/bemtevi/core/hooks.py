@@ -124,11 +124,14 @@ def _parse_combo(combo: str) -> tuple[frozenset[str], str]:
 class InputMonitor:
     """Background input monitor. Callbacks run on the hook thread — keep them tiny."""
 
-    def __init__(self, combo: str = "ctrl+alt+space", toggle_combo: str | None = None):
+    def __init__(self, combo: str = "ctrl+alt+space", toggle_combo: str | None = None, listen_combo: str | None = None):
         self._combo_mods, self._combo_main = _parse_combo(combo)
         self._toggle_mods, self._toggle_main = _parse_combo(toggle_combo) if toggle_combo else (frozenset(), "")
+        self._listen_mods, self._listen_main = _parse_combo(listen_combo) if listen_combo else (frozenset(), "")
         self._toggle_active = False
+        self._listen_active = False
         self.on_toggle = None
+        self.on_listen_toggle = None
 
         self.on_ptt_down = None
         self.on_ptt_up = None
@@ -286,6 +289,18 @@ class InputMonitor:
                                         pass
                             if up and self._toggle_active and (key_ok or norm is not None):
                                 self._toggle_active = False
+                        # Third global shortcut: start/stop hands-free listening (e.g. Ctrl+Shift+Space).
+                        if self._listen_main and (down or up):
+                            key_ok = _key_name(vk) == self._listen_main
+                            if down and key_ok and self._listen_mods.issubset(self._mods_down) and not self._listen_active:
+                                self._listen_active = True
+                                if self.on_listen_toggle is not None:
+                                    try:
+                                        self.on_listen_toggle()
+                                    except Exception:
+                                        pass
+                            if up and self._listen_active and (key_ok or norm is not None):
+                                self._listen_active = False
         except Exception:
             pass
         return user32.CallNextHookEx(None, n_code, w_param, l_param)

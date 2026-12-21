@@ -33,6 +33,10 @@ class BaseHUD:
     def annotate(self, items: list[dict[str, Any]], ttl_s: float = 2.5) -> None:  # pragma: no cover
         pass
 
+    def log(self, text: str, kind: str = "chip") -> None:
+        """Append a short activity line to the visible HUD (popup transcript chip / remote feed)."""
+        pass
+
     def resolve_confirm(self, answer: bool) -> None:
         """Answer a pending ask_confirm from an external input source (e.g. global hooks or voice)."""
         pass
@@ -139,10 +143,16 @@ class TkHUD(BaseHUD):
             self._voice_lbl = tk.Label(
                 self._btn_row, text='voz: "sim" / "não"', bg="#3a2a00", fg="#c9b47a", font=("Segoe UI", 8), padx=6,
             )
+            self._ring_cv = tk.Canvas(
+                self._btn_row, width=30, height=30, bg="#3a2a00", highlightthickness=0, bd=0,
+            )
+            self._ring_cv.pack(side="left", padx=(8, 0))
             self._yes_btn.pack(side="left", padx=(12, 4))
             self._no_btn.pack(side="left")
-            self._count_lbl.pack(side="left", padx=(10, 0))
+            self._count_lbl.pack(side="left", padx=(8, 0))
             self._voice_lbl.pack(side="left")
+            self._ring_cv.pack_forget()
+            self._ring_cv.pack(side="left", padx=(8, 0))
 
             root.bind("<Return>", lambda _e: self._resolve_confirm(True))
             root.bind("<Escape>", lambda _e: self._resolve_confirm(False))
@@ -301,6 +311,7 @@ class TkHUD(BaseHUD):
     _confirm_deadline: float = 0.0
     _confirm_paused: bool = False
     _confirm_remaining_s: float = 0.0
+    _confirm_total_s: float = 1.0
 
     def confirm_pending(self) -> bool:
         fut = self._confirm_fut
@@ -345,12 +356,22 @@ class TkHUD(BaseHUD):
             return
         try:
             if self._confirm_paused:
-                rem = int(math.ceil(max(0.0, self._confirm_remaining_s)))
-                txt = f"⏸ {rem}s pausado"
+                rem_f = max(0.0, self._confirm_remaining_s)
+                txt = f"⏸ {int(math.ceil(rem_f))}s pausado"
             else:
-                rem = int(math.ceil(max(0.0, self._confirm_deadline - time.time())))
-                txt = f"⏱ {rem}s"
+                rem_f = max(0.0, self._confirm_deadline - time.time())
+                txt = f"⏱ {int(math.ceil(rem_f))}s"
             self._count_lbl.configure(text=txt)
+            cv = getattr(self, "_ring_cv", None)
+            if cv is not None:
+                cv.delete("all")
+                cv.create_oval(4, 4, 26, 26, outline="#5a4a20", width=3)
+                frac = max(0.0, min(1.0, rem_f / max(0.01, self._confirm_total_s)))
+                if frac > 0:
+                    cv.create_arc(
+                        4, 4, 26, 26, start=90, extent=-359.9 * frac, style="arc",
+                        outline=("#ffd166" if self._confirm_paused else "#ffe08a"), width=4,
+                    )
         except Exception:
             pass
 
@@ -391,13 +412,16 @@ class TkHUD(BaseHUD):
         self._confirm_anchor = anchor
         self._confirm_paused = False
         self._confirm_remaining_s = float(timeout_s)
+        self._confirm_total_s = max(0.5, float(timeout_s))
         self._confirm_deadline = time.time() + float(timeout_s)
         bg, fg, accent = self.COLORS["confirm"]
         self._frame.configure(bg=bg)
         self._dot.configure(bg=bg, fg=accent)
         self._label.configure(bg=bg, fg=fg, text=f"Confirmar: {text}  ·  mouse em cima pausa")
         self._btn_row.configure(bg=bg)
-        for wdg in (self._count_lbl, self._voice_lbl):
+        for wdg in (self._count_lbl, self._voice_lbl, getattr(self, "_ring_cv", None)):
+            if wdg is None:
+                continue
             try:
                 wdg.configure(bg=bg)
             except Exception:

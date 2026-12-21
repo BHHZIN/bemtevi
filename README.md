@@ -36,6 +36,22 @@ qualquer endpoint OpenAI-compatível).
 - **Background mode (sem mexer o cursor)**: `--background` em `run`/`act`/`popup`/`voice`, `desktop.background = true` ou `bemtevi_act(..., background=true)` / `bemtevi_run_task(..., background_mode=true)`. Usa **UI Automation** (Invoke/Toggle/SelectionItem/ExpandCollapse/Legacy/ValuePattern) e cai para **mensagens de janela** (WM_CHAR, WM_LBUTTON*, WM_MOUSEWHEEL, WM_KEY*, sempre best-effort). `desktop.background_fallback = true` permite repetir no modo clássico se o app ignorar o background. Veja [`docs/background.md`](docs/background.md).
 - **Claude Code, Codex e Cursor**: `bemtevi setup claude-code --write`, `bemtevi setup codex --write` e `bemtevi setup cursor --write` instalam skill, comandos `/bemtevi` + `/bemtevi-guia` e a entrada MCP (com backup). A voz também roteia para eles: `bemtevi voice --target claude-code|codex|cursor` chama o CLI headless do agente (`claude -p --continue`, `codex exec resume --last`, `cursor-agent -p --continue`), com retry em sessão nova.
 
+## Novidades do P2 (v0.6.0): o app bemtevi
+
+- **O app flutuante é a cara do bemtevi — e funciona com qualquer harness**: `bemtevi popup` pode ficar como **pílula no topo** ou **orbe no canto** (`bemtevi popup --orb` ou `bemtevi config set popup.compact_style orb`), com **ícone na bandeja**. Quando OpenCode, Hermes, Claude Code, Codex ou Cursor usam as ferramentas MCP, status, balões, confirmações e chips de ação são **espelhados nesse app** (`core/remote_hud.py` → canal de controle do popup). Se o app ainda não estiver aberto, ele **abre sozinho no primeiro uso** (`hud.remote_popup=true`; desligue com `BEMTEVI_REMOTE_HUD=0` / `BEMTEVI_NO_POPUP=1`). O cérebro e o modelo continuam sendo os do harness; `bemtevi popup --engine dive|live` também roda o loop próprio dentro do app, como o Skydive.
+- **Primeiro uso e Configurações em janela**: `bemtevi onboard` abre o assistente (Boas-vindas → Modelo → Segurança & visual → Integrações → Pronto) e `bemtevi settings` a mesma janela para ajustes. Você escolhe o provedor/modelo (OpenCode Go, Ollama local, OpenAI/compatível, demo offline), cola a chave de API (**protegida por DPAPI do Windows** em `%APPDATA%\bemtevi\secrets.dat`, carregada automaticamente no ambiente), dá o consentimento, escolhe modo de segurança, tema, idioma, pílula/orbe, background mode, mãos livres e quais agentes configurar (OpenCode, Hermes, Claude Code, Codex, Cursor). Inclui botão de demo offline e resumo do que foi salvo.
+- **Temas, idiomas e polimento**: `ui.theme = midnight | aurora | daylight`, `ui.language = pt | en | es` (wizard, bandeja, orbe, Console), cantos arredondados/barra escura no Windows 11; os chips de motor saíram do cabeçalho para o corpo (expansão limpa).
+- **Atalhos globais + bandeja**: `Ctrl+Shift+Space` liga/desliga a escuta (ou inicia/para o motor Live quando selecionado; `voice.listen_hotkey`), `Ctrl+Alt+B` mostra/esconde, `Ctrl+Alt+Espaço` push-to-talk. Bandeja (`popup.tray=true`): Mostrar/ocultar, Escuta, Console, Configurações, Primeiro uso, Parar tudo, Sair.
+- **Confirmação v2**: **anel de contagem regressiva** (não só texto), **pausa ao passar o mouse** (`⏸ pausado`) no TkHUD e no popup, resumo legível da ação e voz `sim`/`não`.
+- **Console com replay em frames reais (opt-in)**: `bemtevi config set console.store_frames true` grava miniaturas JPEG locais em `runs/<id>/frames/` (`console.max_frames` 120, `console.frame_width` 640) e o Console desenha o frame real com alvos/balões por cima; padrão continua desligado (prévia esquemática). Novos botões **Copiar log**, **Copiar JSONL** e **Abrir pasta**.
+
+```powershell
+bemtevi onboard                                # assistente de primeiro uso
+bemtevi settings                               # configurações (modelo, tema, segurança, integrações)
+bemtevi popup --orb                            # estilo orbe no canto (ou popup.compact_style = orb)
+bemtevi popup --engine live --model fake:demo --fake   # Live offline com o app flutuante
+```
+
 ## Instalação
 
 Requer **Windows 10 2004+ / Windows 11** e Python 3.12 (o [`uv`](https://docs.astral.sh/uv/) cuida disso).
@@ -283,7 +299,9 @@ bemtevi voice --target clipboard
 | STT local (`faster-whisper`) | nada sai | escuta contínua do popup/overlay (`voice.always_listen`), pois o padrão é local |
 | **Nada** | no modo agente, quem recebe a tela é o modelo do seu agente (Hermes/OpenCode), não o bemtevi | — |
 
-- O **Console** (`bemtevi console`) só lê os journals locais; ele **não** executa ações e o journal continua sem imagens (a prévia é esquemática a partir de coordenadas/retângulos).
+- O **Console** (`bemtevi console`) só lê os journals locais; ele **não** executa ações e o journal continua sem imagens (a prévia é esquemática a partir de coordenadas/retângulos), a menos que você ligue `console.store_frames = true` — aí miniaturas JPEG locais vão para `runs/<id>/frames/` (nunca enviadas a provedores; `console.max_frames` limita).
+- **Chaves de API**: quando salvas pelo wizard (`bemtevi onboard`/`settings`), ficam criptografadas com DPAPI do Windows em `%APPDATA%\bemtevi\secrets.dat` e são carregadas no ambiente do processo na inicialização (sem sobrescrever variáveis já definidas).
+- **HUD remoto**: o app flutuante recebe status/anotações/confirmações dos servidores MCP via `127.0.0.1` autenticado pelo token local do popup (`popup.json`); se o app não estiver rodando, ele é aberto no primeiro uso (desligue com `hud.remote_popup=false` ou `BEMTEVI_NO_POPUP=1`).
 - O **background mode** não muda o que é enviado: continua sendo uma captura por observação/turno (ou frames ~1 fps no Live).
 
 ## CLI
@@ -299,7 +317,9 @@ bemtevi act 'click #3' 'type "oi"' [--mode M] [--background|--foreground] [--yes
 bemtevi run "objetivo" [--model P:M] [--decider SPEC] [--mode M] [--private] [--background] [--yes] [--max-turns N] [--json]
 bemtevi voice [--target dive|opencode|hermes|claude-code|codex|cursor|clipboard] [--model P:M] [--dir DIR] [--background]
 bemtevi mcp [--yes] [--no-hud] [--no-hooks]         (stdio; usado por Hermes/OpenCode/Claude Code/Codex/Cursor)
-bemtevi popup [--engine dive|opencode|hermes|live] [--model P:M] [--background] [--cwd DIR] [--show|--hide|--toggle|--quit] [--ask TEXTO] [--transcript]
+bemtevi popup [--engine dive|opencode|hermes|live] [--orb] [--model P:M] [--background] [--cwd DIR] [--show|--hide|--toggle|--quit] [--ask TEXTO] [--transcript]
+bemtevi onboard [--step N]                         assistente de primeiro uso (modelo/chave DPAPI, segurança, tema, integrações)
+bemtevi settings                                   janela de configurações
 bemtevi console [RUN_DIR] [--search TEXTO] [--print] [--json] [--list]   histórico pesquisável + preview/replay (somente leitura)
 bemtevi replay [RUN_DIR] [--json]                   tabela de ações e métricas (6 relógios)
 bemtevi bench [-n 5]                                latência local de captura e UIA
@@ -346,6 +366,9 @@ Ideias, bugs e PRs são bem-vindos. Se for adicionar provider, siga o padrão de
 Checklist de release e plano de lançamento para 1k★: [`docs/release-readiness.md`](docs/release-readiness.md).
 
 - MVP **Windows-first** (inclui multi-monitor: captura o monitor da janela em foco; overlays e confirmação ancorados no monitor do alvo, inclusive coordenadas negativas). macOS/Linux: só `--fake` por enquanto.
+- **Visual ainda é Tk estilizado** (temas/paleta/orbe/bandeja), não um shell web/nativo; não há i18n completo de todas as strings do popup (wizard/bandeja/orbe/Console-chrome e mensagens principais estão em pt/en/es).
+- **Frames do Console** são opt-in e locais (`console.store_frames`); nada é gravado por padrão.
+- **Bandeja** usa `pystray` (dependência instalada); em ambientes sem bandeja (SSH/CI) ela é ignorada silenciosamente.
 - **Motor `Live` (realtime)**: os adapters de Gemini Live, OpenAI Realtime e Qwen-Omni-Realtime foram implementados conforme os protocolos WebSocket atuais e validados offline (unitários + servidor WebSocket local + backend `fake:`); **não foram testados contra chaves reais** neste ambiente. O streaming de tela é ~1 fps (não vídeo contínuo nativo 30–60 fps como o Skydive); OpenAI Realtime não recebe frames (usa `observe_screen` em texto); Qwen só aceita imagens depois de áudio. Veja [`docs/realtime.md`](docs/realtime.md).
 - **Background mode** é best-effort: `click #N` (padrões UIA) e `type #N` (`WM_CHAR`/`ValuePattern`) funcionam bem em apps UIA/Edit; `click` por coordenada, `drag` e atalhos podem ser ignorados por apps que não aceitam mensagens sintéticas — use `desktop.background_fallback = true` se quiser cair no modo clássico. `focus`/`open` continuam trazendo a janela para frente. Veja [`docs/background.md`](docs/background.md).
 - Sem overlay de desenho livre (temos halo, ripple, trilha, selo de scroll, keycap, HUD de digitação, callout, círculo/retângulo). A prévia do Console é esquemática (o journal não grava imagens).

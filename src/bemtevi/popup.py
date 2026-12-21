@@ -10,6 +10,7 @@ Run `bemtevi popup` to open it. `bemtevi popup --show` signals a running instanc
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import queue
@@ -37,6 +38,7 @@ from .engines import (
     find_exe,
 )
 from .runtime import Runtime
+from .ui import tr
 from .voice.continuous import ContinuousListener, SegmenterConfig, fold, is_stop, split_wake
 
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -158,9 +160,18 @@ class PopupChat(BaseHUD):
         mute: bool = False,
         no_listen: bool = False,
         background: bool | None = None,
+        orb: bool = False,
     ):
         self.cfg = config or Config.load()
         self.background_override = background
+        from .ui import apply_theme, set_language
+
+        set_language(str(self.cfg.get('ui.language', 'pt') or 'pt'))
+        self.theme_name = str(self.cfg.get('ui.theme', 'midnight') or 'midnight')
+        apply_theme(sys.modules[__name__], self.theme_name)
+        self.compact_style = 'orb' if orb else str(self.cfg.get('popup.compact_style', 'pill') or 'pill')
+        if self.compact_style not in ('pill', 'orb'):
+            self.compact_style = 'pill'
         self.q: queue.Queue = queue.Queue()
         self.engine = (engine or str(self.cfg.get("popup.engine", "dive")) or "dive").lower()
         if self.engine not in ENGINES:
@@ -233,6 +244,26 @@ class PopupChat(BaseHUD):
         self._live_pending_text = ""
         self._live_user_buf = ""
         self._live_stream_open = False
+        # Remote HUD bridge (MCP servers of OpenCode/Hermes/Claude Code/Codex -> this app)
+        self._remote_status_seq = 0
+        self._remote_reset_job = None
+        # Orb compact style / tray state
+        self._orb_frame = None
+        self._orb_canvas = None
+        self._orb_pos: tuple[int, int] | None = None
+        self._orb_job = None
+        self._orb_phase = 0
+        self._orb_drag = {'x': 0, 'y': 0, 'moved': False}
+        self._orb_menu_obj = None
+        self._status_state = 'info'
+        self._status_text = ''
+        self._tray_icon = None
+        self._confirm_ring = None
+        self._confirm_total = 1.0
+        self._confirm_deadline = 0.0
+        self._confirm_paused = False
+        self._confirm_remaining = 0.0
+        self._confirm_tick_job = None
 
         # Tk refs
         self.root = None
@@ -277,6 +308,9 @@ class PopupChat(BaseHUD):
 
     def annotate(self, items: list[dict[str, Any]], ttl_s: float = 2.5) -> None:
         self.q.put(("hud_annotate", (items, ttl_s)))
+
+    def log(self, text: str, kind: str = "chip") -> None:
+        self.q.put(("remote_log", (str(text), str(kind))))
 
     # ------------------------------------------------------------------ setup
     def _setup_tk(self) -> None:
@@ -327,14 +361,6 @@ class PopupChat(BaseHUD):
         self.btn_mic.pack(side="right", padx=(4, 0))
         self.btn_mic.bind("<Button-1>", lambda _e: self._toggle_listen())
 
-        # engine chips: only shown when the chat is expanded
-        self._engine_bar = tk.Frame(header, bg=BG)
-        for eng in ENGINES:
-            b = tk.Label(self._engine_bar, text=ENGINE_LABEL[eng], bg=PANEL, fg=DIM, font=("Segoe UI", 8, "bold"), padx=5, pady=3, cursor="hand2")
-            b.pack(side="left", padx=(3, 0))
-            b.bind("<Button-1>", lambda _e, e=eng: self._set_engine(e))
-            self.engine_btns[eng] = b
-
         for w in (grip, title, self.pill_lbl, header):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
@@ -344,8 +370,17 @@ class PopupChat(BaseHUD):
         body = tk.Frame(main, bg=BG)
         self._body = body
 
+        # engine chips row (only when expanded): lives in the body so the header stays uncluttered
+        self._engine_bar = tk.Frame(body, bg=BG)
+        for eng in ENGINES:
+            b = tk.Label(self._engine_bar, text=ENGINE_LABEL[eng], bg=PANEL, fg=DIM, font=('Segoe UI', 8, 'bold'), padx=7, pady=3, cursor='hand2')
+            b.pack(side='left', padx=(4, 0))
+            b.bind('<Button-1>', lambda _e, e=eng: self._set_engine(e))
+            self.engine_btns[eng] = b
+
         # second row inside body: status + new/stop buttons
         bar = tk.Frame(body, bg=BG)
+        self._bar = bar
         bar.pack(fill="x", padx=10, pady=(0, 4))
         self.status_lbl = tk.Label(bar, text="", bg=BG, fg=DIM, font=("Segoe UI", 8), anchor="w", justify="left")
         self.status_lbl.pack(side="left", fill="x", expand=True)
@@ -408,6 +443,37 @@ class PopupChat(BaseHUD):
         hint = tk.Label(body, text='Enter envia · mãos livres: diga "oi bemtevi" · Ctrl+Alt+Espaço (segurar) · Ctrl+Alt+B abre/fecha', bg=BG, fg="#5f677a", font=("Segoe UI", 7))
         hint.pack(fill="x", padx=12, pady=(0, 6))
 
+        # ---- orb compact style (shown only when collapsed + compact_style == 'orb')
+        self._orb_frame = tk.Frame(main, bg=BG)
+        self._orb_canvas = tk.Canvas(self._orb_frame, width=76, height=76, bg=BG, highlightthickness=0, bd=0, cursor='hand2')
+        self._orb_canvas.pack()
+        self._orb_outer = self._orb_canvas.create_oval(6, 6, 70, 70, fill=PANEL, outline=BORDER, width=3)
+        self._orb_inner = self._orb_canvas.create_oval(14, 14, 62, 62, fill=PANEL2, outline='')
+        self._orb_glyph = self._orb_canvas.create_text(38, 36, text='🐦', fill=FG, font=('Segoe UI Emoji', 24))
+        self._orb_dot = self._orb_canvas.create_oval(52, 54, 66, 68, fill=ACCENT, outline=BG, width=2)
+        self._orb_canvas.bind('<ButtonPress-1>', self._orb_drag_start)
+        self._orb_canvas.bind('<B1-Motion>', self._orb_drag_move)
+        self._orb_canvas.bind('<ButtonRelease-1>', self._orb_drag_end)
+        self._orb_canvas.bind('<Button-3>', self._orb_menu)
+        self._orb_menu_obj = tk.Menu(
+            self.root, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground='#1a1200', font=('Segoe UI', 9)
+        )
+        self._orb_menu_obj.add_command(label=tr('tray.console', self._lang()), command=lambda: self._spawn_cli('console'))
+        self._orb_menu_obj.add_command(label=tr('tray.settings', self._lang()), command=lambda: self._spawn_cli('settings'))
+        self._orb_menu_obj.add_command(label=tr('tray.onboard', self._lang()), command=lambda: self._spawn_cli('onboard'))
+        self._orb_menu_obj.add_separator()
+        self._orb_menu_obj.add_command(label=tr('tray.listen', self._lang()), command=self._on_listen_hotkey)
+        self._orb_menu_obj.add_command(label=tr('tray.stop', self._lang()), command=lambda: self._stop_current('Parado (orbe)'))
+        self._orb_menu_obj.add_separator()
+        self._orb_menu_obj.add_command(label=tr('tray.quit', self._lang()), command=self._quit)
+
+        try:
+            from .ui import rounded_window
+
+            rounded_window(self.root)
+        except Exception:
+            pass
+
         root.bind("<Escape>", self._on_escape)
         from .core.annotations import AnnotationLayer
 
@@ -430,17 +496,37 @@ class PopupChat(BaseHUD):
     def _drag_end(self, _event) -> None:
         self._save_position()
 
+    def _lang(self) -> str:
+        return str(self.cfg.get("ui.language", "pt") or "pt")
+
+    def _use_orb(self) -> bool:
+        return self.compact_style == "orb" and not self.expanded and self._orb_frame is not None
+
     def _save_position(self) -> None:
         try:
-            _ui_file().write_text(json.dumps({"x": self.root.winfo_x(), "y": self.root.winfo_y()}), encoding="utf-8")
+            data: dict[str, Any] = {}
+            try:
+                loaded = json.loads(_ui_file().read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except Exception:
+                data = {}
+            if self._use_orb():
+                data["orb_x"], data["orb_y"] = int(self.root.winfo_x()), int(self.root.winfo_y())
+            else:
+                data["x"], data["y"] = int(self.root.winfo_x()), int(self.root.winfo_y())
+            _ui_file().write_text(json.dumps(data), encoding="utf-8")
         except Exception:
             pass
 
     def _restore_position(self) -> None:
         x = y = None
+        orb_pos: tuple[int, int] | None = None
         try:
             d = json.loads(_ui_file().read_text(encoding="utf-8"))
             x, y = int(d.get("x")), int(d.get("y"))
+            if d.get("orb_x") is not None and d.get("orb_y") is not None:
+                orb_pos = (int(d["orb_x"]), int(d["orb_y"]))
         except Exception:
             pass
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
@@ -449,8 +535,16 @@ class PopupChat(BaseHUD):
         x = min(max(0, x), max(0, sw - self._w))
         y = min(max(0, y), max(0, sh - 120))
         self._pos = (x, y)
+        self._orb_pos = orb_pos or (max(8, sw - 104), max(8, sh - 156))
 
     def _place(self) -> None:
+        if self._use_orb():
+            sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            ox, oy = getattr(self, "_orb_pos", None) or (max(8, sw - 104), max(8, sh - 156))
+            ox = max(0, min(int(ox), max(0, sw - 76)))
+            oy = max(0, min(int(oy), max(0, sh - 76)))
+            self.root.geometry(f"76x76+{ox}+{oy}")
+            return
         h = self._h if self.expanded else self._header_h()
         w = self._w if self.expanded else self._pill_w
         x, y = getattr(self, "_pos", (40, 22))
@@ -468,17 +562,31 @@ class PopupChat(BaseHUD):
     # ------------------------------------------------------------------ visibility / expand
     def _set_expanded(self, flag: bool, first: bool = False) -> None:
         self.expanded = bool(flag)
+        orb = self._use_orb()
         try:
-            if self.expanded:
-                if not self._engine_bar.winfo_ismapped():
-                    self._engine_bar.pack(side="right", padx=(0, 4))
-                if not self._body.winfo_ismapped():
-                    self._body.pack(fill="both", expand=True)
-            else:
-                if self._body.winfo_ismapped():
+            if orb:
+                if self._orb_frame is not None and self._orb_frame.winfo_manager() != "pack":
+                    self._orb_frame.pack(fill="both", expand=True)
+                if self._header.winfo_manager() == "pack":
+                    self._header.pack_forget()
+                if self._body.winfo_manager() == "pack":
                     self._body.pack_forget()
-                if self._engine_bar.winfo_ismapped():
-                    self._engine_bar.pack_forget()
+                self._update_orb()
+            else:
+                if self._orb_frame is not None and self._orb_frame.winfo_manager() == "pack":
+                    self._orb_frame.pack_forget()
+                if self._header.winfo_manager() != "pack":
+                    self._header.pack(fill="x")
+                if self.expanded:
+                    if self._engine_bar.winfo_manager() != "pack":
+                        self._engine_bar.pack(fill="x", padx=10, pady=(6, 2), before=self._bar)
+                    if self._body.winfo_manager() != "pack":
+                        self._body.pack(fill="both", expand=True)
+                else:
+                    if self._body.winfo_manager() == "pack":
+                        self._body.pack_forget()
+                    if self._engine_bar.winfo_manager() == "pack":
+                        self._engine_bar.pack_forget()
         except Exception:
             pass
         self._place()
@@ -489,6 +597,144 @@ class PopupChat(BaseHUD):
         self._position_subtitle()
         if self.expanded and not first:
             self._show(expand=False)
+
+    # ------------------------------------------------------------------ orb style / tray / shortcuts
+    def _orb_menu(self, event) -> None:
+        try:
+            self._orb_menu_obj.tk_popup(event.x_root, event.y_root)
+        except Exception:
+            pass
+
+    def _orb_drag_start(self, event) -> None:
+        self._orb_drag = {"x": event.x_root - self.root.winfo_x(), "y": event.y_root - self.root.winfo_y(), "moved": False}
+
+    def _orb_drag_move(self, event) -> None:
+        d = getattr(self, "_orb_drag", None)
+        if not d:
+            return
+        nx = event.x_root - d["x"]
+        ny = event.y_root - d["y"]
+        if abs(nx - self.root.winfo_x()) > 2 or abs(ny - self.root.winfo_y()) > 2:
+            d["moved"] = True
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        nx = max(0, min(nx, max(0, sw - 76)))
+        ny = max(0, min(ny, max(0, sh - 76)))
+        self.root.geometry(f"+{int(nx)}+{int(ny)}")
+
+    def _orb_drag_end(self, _event) -> None:
+        if self._orb_drag.get("moved"):
+            self._orb_pos = (self.root.winfo_x(), self.root.winfo_y())
+            self._save_position()
+        else:
+            self._set_expanded(True)
+
+    def _update_orb(self) -> None:
+        canvas = getattr(self, "_orb_canvas", None)
+        if canvas is None:
+            return
+        try:
+            from .ui import palette
+
+            pal = palette(self.theme_name)
+            state = getattr(self, "_status_state", "info")
+            color = {
+                "info": pal["DIM"], "working": pal["ACCENT"], "confirm": pal["ACCENT"],
+                "listening": pal["ERR"], "ok": pal["OK"], "error": pal["ERR"],
+            }.get(state, pal["ACCENT"])
+            pulse = state in ("working", "confirm", "listening")
+            if pulse:
+                self._orb_phase = (self._orb_phase + 1) % 2
+                width = 5 if self._orb_phase == 0 else 3
+            else:
+                width = 3
+            canvas.itemconfigure(self._orb_outer, outline=color, width=width, fill=pal["PANEL"])
+            canvas.itemconfigure(self._orb_inner, fill=pal["PANEL2"])
+            canvas.itemconfigure(self._orb_dot, fill=color, outline=pal["BG"])
+            canvas.itemconfigure(self._orb_glyph, fill=pal["FG"])
+            if pulse and self._orb_job is None:
+                self._orb_job = self.root.after(260, self._orb_tick)
+            elif not pulse and self._orb_job is not None:
+                try:
+                    self.root.after_cancel(self._orb_job)
+                except Exception:
+                    pass
+                self._orb_job = None
+        except Exception:
+            pass
+
+    def _orb_tick(self) -> None:
+        self._orb_job = None
+        if self._use_orb():
+            self._update_orb()
+
+    def _on_listen_hotkey(self) -> None:
+        if self.engine == "live":
+            if self._live is not None:
+                self._stop_current("Live parado (atalho)")
+            else:
+                self._start_live()
+            return
+        self._toggle_listen()
+
+    def _spawn_cli(self, *args: str) -> None:
+        try:
+            subprocess.Popen(
+                [sys.executable, "-m", "bemtevi", *args],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                close_fds=True, creationflags=(_DETACHED | _NEW_GROUP | _CREATE_NO_WINDOW) if IS_WINDOWS else 0,
+            )
+        except Exception as exc:
+            self._add_chip(f"não consegui abrir `bemtevi {' '.join(args)}`: {exc}", "chip_err")
+
+    def _tray_lang(self) -> str:
+        from .ui import tr
+
+        return tr
+
+    def _start_tray(self) -> None:
+        if not bool(self.cfg.get("popup.tray", True)) or os.environ.get("BEMTEVI_NO_TRAY"):
+            return
+        try:
+            import pystray
+            from PIL import Image, ImageDraw, ImageFont
+        except Exception:
+            return
+        trf = self._tray_lang()
+        lang = self._lang()
+
+        def _img():
+            img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            d.ellipse((2, 2, 62, 62), fill=(14, 16, 20, 255), outline=(255, 176, 0, 255), width=3)
+            drawn = False
+            try:
+                font = ImageFont.truetype("seguiemj.ttf", 36)
+                d.text((32, 33), "🐦", font=font, anchor="mm", embedded_color=True)
+                drawn = True
+            except Exception:
+                drawn = False
+            if not drawn:
+                d.ellipse((20, 20, 44, 44), fill=(255, 176, 0, 255))
+                d.polygon([(44, 28), (56, 32), (44, 36)], fill=(255, 176, 0, 255))
+            return img
+
+        def _item(label_key: str, action: str, default: bool = False):
+            return pystray.MenuItem(trf(label_key, lang), lambda _icon, _item: self.q.put((action, None)), default=default)
+
+        menu = pystray.Menu(
+            _item("tray.show", "toggle", True),
+            _item("tray.listen", "listen_toggle"),
+            pystray.Menu.SEPARATOR,
+            _item("tray.console", "tray_console"),
+            _item("tray.settings", "tray_settings"),
+            _item("tray.onboard", "tray_onboard"),
+            pystray.Menu.SEPARATOR,
+            _item("tray.stop", "tray_stop"),
+            _item("tray.quit", "quit"),
+        )
+        icon = pystray.Icon("bemtevi", _img(), "bemtevi", menu)
+        self._tray_icon = icon
+        threading.Thread(target=icon.run, name="bemtevi-tray", daemon=True).start()
 
     def _exclude_capture(self, win) -> None:
         if not IS_WINDOWS or os.environ.get("BEMTEVI_CAPTURE_DEBUG"):
@@ -639,12 +885,15 @@ class PopupChat(BaseHUD):
         short = short.replace("pensando…", "pensando…").strip("… ")
         if len(short) > 34:
             short = short[:33] + "…"
+        self._status_state = state
+        self._status_text = t
         try:
             self.status_lbl.configure(text=t[:130], fg=color)
             self.pill_lbl.configure(text=short, fg=color if state != "info" else DIM)
             self._dot.configure(fg=color)
         except Exception:
             pass
+        self._update_orb()
 
     def _refresh_engine_ui(self) -> None:
         for eng, b in self.engine_btns.items():
@@ -954,6 +1203,37 @@ class PopupChat(BaseHUD):
             self._arm_followup()
             self._finish_busy()
 
+    def _on_remote_status(self, text: str, state: str = "info") -> None:
+        """Status sent by an MCP server (OpenCode/Hermes/Claude Code/Codex) bridged through RemoteHud."""
+        if self.busy:
+            return
+        if self._confirm_fut is not None and not self._confirm_fut.done():
+            return
+        self._remote_status_seq += 1
+        seq = self._remote_status_seq
+        if state == "confirm":
+            state = "working"
+        self._set_status(text or "bemtevi", state)
+        if self._remote_reset_job is not None:
+            try:
+                self.root.after_cancel(self._remote_reset_job)
+            except Exception:
+                pass
+            self._remote_reset_job = None
+        if state in ("ok", "info", "error"):
+            def _reset() -> None:
+                self._remote_reset_job = None
+                if seq != self._remote_status_seq or self.busy:
+                    return
+                if self._confirm_fut is not None and not self._confirm_fut.done():
+                    return
+                self._set_status(self._idle_hint(), "info")
+
+            try:
+                self._remote_reset_job = self.root.after(3800, _reset)
+            except Exception:
+                self._remote_reset_job = None
+
     # ------------------------------------------------------------------ live (realtime) engine
     def _live_spec(self) -> str:
         from .realtime.protocol import REALTIME_PROVIDERS
@@ -1241,8 +1521,10 @@ class PopupChat(BaseHUD):
         outer.pack(fill="both", expand=True)
         box = tk.Frame(outer, bg="#2b2000", padx=12, pady=9)
         box.pack(fill="both", expand=True)
+        self._confirm_ring = tk.Canvas(box, width=32, height=32, bg="#2b2000", highlightthickness=0, bd=0)
+        self._confirm_ring.pack(side="left", padx=(0, 8))
         self._confirm_lbl2 = tk.Label(
-            box, text="", bg="#2b2000", fg="#fff4d6", font=("Segoe UI", 10, "bold"), justify="left", anchor="w", wraplength=380,
+            box, text="", bg="#2b2000", fg="#fff4d6", font=("Segoe UI", 10, "bold"), justify="left", anchor="w", wraplength=360,
         )
         self._confirm_lbl2.pack(side="left", fill="x", expand=True)
         no_b = tk.Label(box, text="Não (Esc)", bg="#2a2d35", fg=FG, font=("Segoe UI", 8), padx=8, pady=4, cursor="hand2")
@@ -1251,6 +1533,12 @@ class PopupChat(BaseHUD):
         yes_b = tk.Label(box, text="Sim (Enter)", bg=ACCENT, fg="#201600", font=("Segoe UI", 8, "bold"), padx=8, pady=4, cursor="hand2")
         yes_b.pack(side="right", padx=(8, 0))
         yes_b.bind("<Button-1>", lambda _e: self._resolve_confirm(True))
+        for widget in (win, outer, box, self._confirm_lbl2, self._confirm_ring, no_b, yes_b):
+            try:
+                widget.bind("<Enter>", lambda _e: self._set_confirm_hover(True), add="+")
+                widget.bind("<Leave>", lambda _e: self._set_confirm_hover(False), add="+")
+            except Exception:
+                pass
         self._confirm_win = win
         win.withdraw()
         return win
@@ -1282,11 +1570,64 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
 
+    def _render_confirm_countdown(self) -> None:
+        if self._confirm_fut is None and self._confirm_ring is None:
+            return
+        try:
+            if self._confirm_paused:
+                rem_f = max(0.0, self._confirm_remaining)
+                clock = f"⏸ {int(-(-rem_f // 1))}s pausado"
+            else:
+                rem_f = max(0.0, self._confirm_deadline - time.time())
+                clock = f"⏱ {int(-(-rem_f // 1))}s"
+            if self._confirm_lbl2 is not None:
+                self._confirm_lbl2.configure(text=f"Confirmar? {self._confirm_text}  ·  voz: sim/não  ·  {clock}")
+            cv = self._confirm_ring
+            if cv is not None:
+                cv.delete("all")
+                cv.create_oval(5, 5, 27, 27, outline="#5a4a20", width=3)
+                frac = max(0.0, min(1.0, rem_f / max(0.01, self._confirm_total)))
+                if frac > 0:
+                    cv.create_arc(
+                        5, 5, 27, 27, start=90, extent=-359.9 * frac, style="arc",
+                        outline=(WARN if self._confirm_paused else ACCENT), width=4,
+                    )
+        except Exception:
+            pass
+
+    def _set_confirm_hover(self, inside: bool) -> None:
+        if self._confirm_fut is None or self._confirm_fut.done():
+            return
+        if inside and not self._confirm_paused:
+            self._confirm_paused = True
+            self._confirm_remaining = max(0.0, self._confirm_deadline - time.time())
+        elif not inside and self._confirm_paused:
+            self._confirm_paused = False
+            self._confirm_deadline = time.time() + self._confirm_remaining
+        self._render_confirm_countdown()
+
+    def _confirm_tick(self) -> None:
+        self._confirm_tick_job = None
+        if self._confirm_fut is None or self._confirm_fut.done():
+            return
+        if not self._confirm_paused and time.time() >= self._confirm_deadline:
+            self._resolve_confirm(False)
+            return
+        self._render_confirm_countdown()
+        try:
+            self._confirm_tick_job = self.root.after(150, self._confirm_tick)
+        except Exception:
+            self._confirm_tick_job = None
+
     def _begin_confirm(self, text: str, fut: Future, timeout_s: float, anchor: tuple[int, int] | None = None) -> None:
         win = self._ensure_confirm_win()
         self._confirm_fut = fut
         self._confirm_anchor = anchor
         self._confirm_text = text
+        self._confirm_paused = False
+        self._confirm_total = max(0.5, float(timeout_s))
+        self._confirm_remaining = float(timeout_s)
+        self._confirm_deadline = time.time() + float(timeout_s)
         try:
             from winsound import MessageBeep
 
@@ -1294,26 +1635,34 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         try:
-            self._confirm_lbl2.configure(text=f"Confirmar? {text}  ·  voz: sim/não")
             win.deiconify()
             win.attributes("-topmost", True)
             win.lift()
+            self._render_confirm_countdown()
             self._position_confirm_win()
             self._exclude_capture(win)
         except Exception:
             pass
         self._set_status("aguardando confirmação… (Enter = sim, Esc = não, ou diga sim/não)", "confirm")
-        if self._confirm_timer is not None:
+        if self._confirm_tick_job is not None:
             try:
-                self.root.after_cancel(self._confirm_timer)
+                self.root.after_cancel(self._confirm_tick_job)
             except Exception:
                 pass
-        self._confirm_timer = self.root.after(int(timeout_s * 1000), lambda: self._resolve_confirm(False))
+            self._confirm_tick_job = None
+        self._confirm_tick()
 
     def _resolve_confirm(self, answer: bool) -> None:
         fut = self._confirm_fut
         self._confirm_fut = None
         self._confirm_anchor = None
+        self._confirm_paused = False
+        if self._confirm_tick_job is not None:
+            try:
+                self.root.after_cancel(self._confirm_tick_job)
+            except Exception:
+                pass
+            self._confirm_tick_job = None
         if self._confirm_timer is not None:
             try:
                 self.root.after_cancel(self._confirm_timer)
@@ -1421,6 +1770,94 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
 
+        def _decode(token: str) -> Any:
+            pad = "=" * (-len(token) % 4)
+            return json.loads(base64.urlsafe_b64decode((token + pad).encode("ascii")).decode("utf-8"))
+
+        def _handle(conn: socket.socket) -> None:
+            try:
+                conn.settimeout(2.0)
+                buf = b""
+                while not buf.endswith(b"\n") and len(buf) < 65536:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    buf += chunk
+                line = buf.decode("utf-8", "replace").strip()
+                tok, _, raw_cmd = line.partition(" ")
+                raw_cmd = raw_cmd.strip()
+                verb, _, arg = raw_cmd.partition(" ")
+                verb = verb.lower().strip()
+                if tok != self._token:
+                    conn.sendall(b"err token\n")
+                    return
+                if verb in ("show", "toggle", "hide", "quit"):
+                    self.q.put(("ctl", verb))
+                    conn.sendall(b"ok\n")
+                elif verb == "ask":
+                    self.q.put(("ctl_ask", arg))
+                    conn.sendall(b"ok\n")
+                elif verb == "status":
+                    conn.sendall(f"ok pid={os.getpid()} engine={self.engine} busy={self.busy}\n".encode())
+                elif verb == "transcript":
+                    fut: Future = Future()
+                    self.q.put(("ctl_transcript", fut))
+                    try:
+                        txt = fut.result(timeout=1.5)
+                    except Exception:
+                        txt = ""
+                    conn.sendall(("ok " + json.dumps(txt[:6000], ensure_ascii=False) + "\n").encode())
+                elif verb == "hud_status" and arg:
+                    try:
+                        payload = _decode(arg)
+                    except Exception:
+                        conn.sendall(b"err payload\n")
+                        return
+                    self.q.put(("remote_status", (str(payload.get("text", ""))[:160], str(payload.get("state", "info")))))
+                    conn.sendall(b"ok\n")
+                elif verb == "hud_annotate" and arg:
+                    try:
+                        payload = _decode(arg)
+                    except Exception:
+                        conn.sendall(b"err payload\n")
+                        return
+                    items = payload.get("items") if isinstance(payload.get("items"), list) else []
+                    self.q.put(("remote_annotate", (items, float(payload.get("ttl_s", 2.5) or 2.5))))
+                    conn.sendall(b"ok\n")
+                elif verb == "hud_log" and arg:
+                    try:
+                        payload = _decode(arg)
+                    except Exception:
+                        conn.sendall(b"err payload\n")
+                        return
+                    self.q.put(("remote_log", (str(payload.get("text", ""))[:300], str(payload.get("kind", "chip")))))
+                    conn.sendall(b"ok\n")
+                elif verb == "hud_confirm" and arg:
+                    try:
+                        payload = _decode(arg)
+                    except Exception:
+                        conn.sendall(b"err payload\n")
+                        return
+                    timeout_s = float(payload.get("timeout_s", 45) or 45)
+                    anchor = payload.get("anchor")
+                    anchor_t = (
+                        (int(anchor[0]), int(anchor[1]))
+                        if isinstance(anchor, (list, tuple)) and len(anchor) == 2
+                        else None
+                    )
+                    conn.settimeout(timeout_s + 12.0)
+                    answer = self.ask_confirm(str(payload.get("text", ""))[:160], timeout_s=timeout_s, anchor=anchor_t)
+                    conn.sendall(b"ok 1\n" if answer else b"ok 0\n")
+                else:
+                    conn.sendall(b"err unknown\n")
+            except Exception:
+                pass
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
         def _loop():
             while not self._closed:
                 try:
@@ -1429,41 +1866,7 @@ class PopupChat(BaseHUD):
                     continue
                 except Exception:
                     break
-                try:
-                    conn.settimeout(1.0)
-                    line = conn.recv(2048).decode("utf-8", "replace").strip()
-                    parts = line.split(" ", 1)
-                    tok = parts[0] if parts else ""
-                    raw_cmd = parts[1].strip() if len(parts) > 1 else ""
-                    cmd = raw_cmd.lower()
-                    if tok != self._token:
-                        conn.sendall(b"err token\n")
-                        continue
-                    if cmd in ("show", "toggle", "hide", "quit"):
-                        self.q.put(("ctl", cmd))
-                        conn.sendall(b"ok\n")
-                    elif cmd.startswith("ask "):
-                        self.q.put(("ctl_ask", raw_cmd[4:]))
-                        conn.sendall(b"ok\n")
-                    elif cmd == "status":
-                        conn.sendall(f"ok pid={os.getpid()} engine={self.engine} busy={self.busy}\n".encode())
-                    elif cmd == "transcript":
-                        fut: Future = Future()
-                        self.q.put(("ctl_transcript", fut))
-                        try:
-                            txt = fut.result(timeout=1.5)
-                        except Exception:
-                            txt = ""
-                        conn.sendall(("ok " + json.dumps(txt[:6000], ensure_ascii=False) + "\n").encode())
-                    else:
-                        conn.sendall(b"err unknown\n")
-                except Exception:
-                    pass
-                finally:
-                    try:
-                        conn.close()
-                    except Exception:
-                        pass
+                threading.Thread(target=_handle, args=(conn,), name="bemtevi-popup-ctl-conn", daemon=True).start()
 
         threading.Thread(target=_loop, name="bemtevi-popup-ctl", daemon=True).start()
 
@@ -1508,6 +1911,26 @@ class PopupChat(BaseHUD):
             self._on_engine_event(eng, ev)
         elif kind == "live_event":
             self._on_live_event(payload)
+        elif kind == "listen_toggle":
+            self._on_listen_hotkey()
+        elif kind == "tray_console":
+            self._spawn_cli('console')
+        elif kind == "tray_settings":
+            self._spawn_cli('settings')
+        elif kind == "tray_onboard":
+            self._spawn_cli('onboard')
+        elif kind == "tray_stop":
+            self._cancel_record()
+            self._stop_current('Parado (tray)')
+        elif kind == "remote_status":
+            self._on_remote_status(payload[0], payload[1])
+        elif kind == "remote_annotate":
+            self._apply_annotate(payload[0], payload[1])
+        elif kind == "remote_log":
+            text, tag = payload
+            if tag not in ("chip", "chip_ok", "chip_warn", "chip_err"):
+                tag = "chip"
+            self._add_chip(str(text), tag)
         elif kind == "ptt_down":
             self._ptt_down()
         elif kind == "ptt_up":
@@ -1936,6 +2359,21 @@ class PopupChat(BaseHUD):
         if self.busy:
             self._stop_current("encerrando…")
         self._closed = True
+        icon = getattr(self, '_tray_icon', None)
+        self._tray_icon = None
+        if icon is not None:
+            try:
+                icon.stop()
+            except Exception:
+                pass
+        for job_attr in ('_orb_job', '_remote_reset_job'):
+            job = getattr(self, job_attr, None)
+            if job:
+                try:
+                    self.root.after_cancel(job)
+                except Exception:
+                    pass
+                setattr(self, job_attr, None)
         if self.continuous is not None:
             try:
                 self.continuous.stop()
@@ -1978,11 +2416,13 @@ class PopupChat(BaseHUD):
             mon.on_ptt_down = lambda: self.q.put(("ptt_down", None))
             mon.on_ptt_up = lambda: self.q.put(("ptt_up", None))
             mon.on_toggle = lambda: self.q.put(("toggle", None))
+            mon.on_listen_toggle = lambda: self.q.put(("listen_toggle", None))
             mon.on_kill = self._hook_kill
         except Exception:
             pass
         self.rt.start()
         self._start_control_server()
+        self._start_tray()
         self._refresh_engine_ui()
         self._start_continuous()
         self._show(expand=False)

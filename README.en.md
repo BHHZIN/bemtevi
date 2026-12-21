@@ -65,6 +65,15 @@ bemtevi setup opencode --write     # skill + MCP entry for OpenCode
 - Hermes: `setup hermes` installs the `/bemtevi-popup` slash command (plugin) and the `bemtevi` skill (`/bemtevi <request>`).
 - Control: `bemtevi popup --show --quiet`, `--hide`, `--toggle`, `--ask "text"`, `--transcript`, `--quit`, `--expanded`, `--no-listen`, `--mute`, `--engine live`, `--background`.
 
+## P2 (v0.6.0): the bemtevi app and polish
+
+- **One floating app for any harness**: `bemtevi popup` is the bemtevi app — pill on top or **corner orb** (`bemtevi popup --orb` / `popup.compact_style = orb`), with a **system tray icon**. When OpenCode, Hermes, Claude Code, Codex or Cursor call the MCP tools, status, callouts, confirmations and action chips are mirrored into this app (`RemoteHud` over the authenticated local control channel). If the app is not open yet, it **opens automatically on first use** (`hud.remote_popup = true`; disable with `BEMTEVI_REMOTE_HUD=0` / `BEMTEVI_NO_POPUP=1`). The brain and chosen model stay in your harness; `bemtevi popup --engine dive|live` also runs its own loop inside the app.
+- **First-run wizard & Settings**: `bemtevi onboard` (Welcome → Model → Safety & look → Integrations → Done) and `bemtevi settings`: pick provider/model (OpenCode Go, local Ollama, OpenAI-compatible, offline demo), paste an API key (**stored with Windows DPAPI** in `%APPDATA%\bemtevi\secrets.dat` and loaded into the env), grant consent, choose safety mode, theme, language, pill/orb, background mode, hands-free and which agents to configure (OpenCode, Hermes, Claude Code, Codex, Cursor). Includes an offline demo test.
+- **Themes, languages, polish**: `ui.theme = midnight | aurora | daylight`, `ui.language = pt | en | es` (wizard, tray, orb, Console chrome), Windows 11 rounded corners/dark title bar; engine chips moved out of the header into the body.
+- **Global shortcuts + tray**: `Ctrl+Shift+Space` toggles listening (or starts/stops the Live engine when selected; `voice.listen_hotkey`), `Ctrl+Alt+B` shows/hides, `Ctrl+Alt+Space` push-to-talk. Tray (`popup.tray=true`): Show/hide, Listen, Console, Settings, First run, Stop everything, Quit.
+- **Confirm Pill v2**: countdown **ring**, **hover-to-pause** on both TkHUD and the popup capsule, readable action summary, Enter/Esc/buttons/voice.
+- **Console real-frame replay (opt-in)**: `bemtevi config set console.store_frames true` saves local JPEG thumbnails under `runs/<id>/frames/` (`console.max_frames` 120, `console.frame_width` 640) and the Console preview draws the real frame with targets/callouts over it; off by default. Added **Copy log / Copy JSONL / Open folder**.
+
 ## MCP tools
 
 `bemtevi_observe`, `bemtevi_act` (optional `background=true` acts without moving the cursor),

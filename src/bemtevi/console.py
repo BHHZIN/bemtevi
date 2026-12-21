@@ -7,10 +7,11 @@ Entry point: `bemtevi console [run]` (CLI `--print`/`--json`/`--list` work headl
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-from .config import runs_dir
+from .config import Config, runs_dir
 from .core.history import (
     STATE_ICONS,
     STATUS_LABELS,
@@ -57,6 +58,11 @@ class ConsoleApp:
         self.runs: list[dict[str, Any]] = []
         self._visible_runs: list[dict[str, Any]] = []
 
+        from .ui import apply_theme, set_language
+
+        cfg = Config.load()
+        set_language(str(cfg.get("ui.language", "pt")))
+        apply_theme(sys.modules[__name__], str(cfg.get("ui.theme", "midnight")))
         root = tk.Tk()
         self.root = root
         root.title("bemtevi Console")
@@ -157,10 +163,10 @@ class ConsoleApp:
         ctrl.pack(fill="x")
         self._btn = self._mk_btn
         btns = [
-            ("◀ Anterior", lambda: self._step_by(-1), "passo anterior"),
+            ("◀", lambda: self._step_by(-1), "passo anterior"),
             ("▶ Reproduzir", self._toggle_play, "replay visual (não executa nada)"),
-            ("Próximo ▶", lambda: self._step_by(1), "próximo passo"),
-            ("■ Parar", self._stop_play, "parar replay"),
+            ("▶", lambda: self._step_by(1), "próximo passo"),
+            ("■", self._stop_play, "parar replay"),
         ]
         self.play_btn = None
         for text, cmd, tip in btns:
@@ -516,14 +522,36 @@ class ConsoleApp:
         bw, bh = max(20.0, cw * scale), max(20.0, ch * scale)
         bx, by = margin_x + (avail_w - bw) / 2, top_pad + (avail_h - bh) / 2
         box = (bx, by, bw, bh)
-        cv.create_rectangle(bx, by, bx + bw, by + bh, fill="#141821", outline=BORDER, width=1)
-        # faint thirds
-        cv.create_line(bx + bw / 3, by, bx + bw / 3, by + bh, fill="#1d2330", dash=(3, 6))
-        cv.create_line(bx + 2 * bw / 3, by, bx + 2 * bw / 3, by + bh, fill="#1d2330", dash=(3, 6))
-        cv.create_line(bx, by + bh / 2, bx + bw, by + bh / 2, fill="#1d2330", dash=(3, 6))
+        drew_frame = False
+        frame_rel = str(step.get("frame") or "")
+        if frame_rel and self.current_run:
+            try:
+                from PIL import Image, ImageTk
+
+                fp = Path(self.current_run.get("dir", "")) / frame_rel
+                if fp.exists():
+                    im = Image.open(fp).convert("RGB").resize(
+                        (max(1, int(round(bw))), max(1, int(round(bh)))), Image.Resampling.LANCZOS
+                    )
+                    self._preview_photo = ImageTk.PhotoImage(im)
+                    cv.create_image(bx, by, anchor="nw", image=self._preview_photo)
+                    cv.create_rectangle(bx, by, bx + bw, by + bh, outline=BORDER, width=1)
+                    drew_frame = True
+            except Exception:
+                drew_frame = False
+        if not drew_frame:
+            cv.create_rectangle(bx, by, bx + bw, by + bh, fill="#141821", outline=BORDER, width=1)
+            # faint thirds
+            cv.create_line(bx + bw / 3, by, bx + bw / 3, by + bh, fill="#1d2330", dash=(3, 6))
+            cv.create_line(bx + 2 * bw / 3, by, bx + 2 * bw / 3, by + bh, fill="#1d2330", dash=(3, 6))
+            cv.create_line(bx, by + bh / 2, bx + bw, by + bh / 2, fill="#1d2330", dash=(3, 6))
+        cap_note = (
+            "frame gravado do run (replay somente leitura)" if drew_frame
+            else "prévia esquemática (o journal não grava imagens)"
+        )
         cv.create_text(
             margin_x, h - 10, anchor="w", fill=DIM, font=("Segoe UI", 8),
-            text=f"monitor {cw}×{ch} @ {cl},{ct} · prévia esquemática (o journal não grava imagens)",
+            text=f"monitor {cw}×{ch} @ {cl},{ct} · {cap_note}",
         )
         fg_title = str(step.get("foreground") or "")
         if fg_title:

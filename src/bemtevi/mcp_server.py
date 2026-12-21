@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 from typing import Any
 
 from mcp import types as mcp_types
 
+from .core.executor import progress_text
 from .core.grammar import parse_line
 from .core.policy import mode_from_str
 from .core.types import CommandParseError, Mode
@@ -97,24 +99,52 @@ def build_server(runtime: Runtime):
         if not lines:
             return _image_content(obs, "nenhum comando recebido")
         report: list[str] = []
+        failed = 0
         for raw in lines[:24]:
             try:
                 cmd = parse_line(raw)
             except CommandParseError as exc:
+                failed += 1
                 report.append(f"- {raw[:120]!r} -> INVALIDO: {exc}")
+                try:
+                    runtime.hud.log(f"› {raw[:90]} · inválido", "chip_err")
+                except Exception:
+                    pass
                 continue
+            if cmd.kind not in ("say", "wait", "done", "fail", "point", "circle", "highlight", "callout", "clear"):
+                try:
+                    runtime.hud.status(f"bemtevi: {progress_text(cmd, obs)[:70]}", "working")
+                except Exception:
+                    pass
             decision, result = runtime.executor.execute(cmd, obs, use_mode, allow_confirm=True, background=background)
             if result.dry_run:
                 state = f"dry-run ({result.detail})"
+                log_kind = "chip_warn"
             elif result.denied:
                 state = f"DENIED ({result.detail})"
+                log_kind = "chip_warn"
             elif result.ok:
                 state = f"ok {result.ms}ms" + (f" ({result.detail})" if result.detail else "")
+                log_kind = "chip_ok"
             else:
+                failed += 1
                 state = f"FAILED ({result.detail})"
+                log_kind = "chip_err"
             report.append(f"- {raw[:160]!r} -> {state}")
+            if cmd.kind not in ("say", "done", "fail", "wait", "point", "circle", "highlight", "callout", "clear"):
+                try:
+                    runtime.hud.log(f"› {raw[:90]} · {state[:70]}", log_kind)
+                except Exception:
+                    pass
             if cmd.kind in ("click", "double", "right", "type", "press", "focus", "open", "drag"):
                 obs = _observe(private=private, include_image=False)
+        try:
+            runtime.hud.status(
+                f"bemtevi: {len(lines)} comando(s) — " + ("ok" if not failed else f"{failed} com falha/negada"),
+                "ok" if not failed else "error",
+            )
+        except Exception:
+            pass
         fresh = _observe(private=private, include_image=include_image)
         text = "RESULTADOS:\n" + "\n".join(report) + "\n\nOBSERVAÇÃO ATUAL:\n" + fresh.text_summary()
         return _image_content(fresh, text)
@@ -207,19 +237,33 @@ def run_mcp(
     from .config import Config
 
     cfg = config or Config.load()
-    rt = Runtime(cfg, fake=fake, headless=headless, no_hooks=no_hooks, assume_yes=assume_yes)
+    remote_hud = None
+    if (
+        not fake and not headless and bool(cfg.get("hud.enabled", True))
+        and bool(cfg.get("hud.remote_popup", True)) and os.environ.get("BEMTEVI_REMOTE_HUD", "1") != "0"
+    ):
+        try:
+            from .core.remote_hud import RemoteHud
+
+            remote_hud = RemoteHud(cfg, auto_spawn=True)
+        except Exception:
+            remote_hud = None
+    rt = Runtime(cfg, fake=fake, headless=headless, no_hooks=no_hooks, assume_yes=assume_yes, hud=remote_hud)
     try:
         rt.start()  # global hooks (Esc×2 stop) + TkHUD thread when available
     except Exception:
         pass
     voice = None
-    try:
-        from .voice.overlay_voice import OverlayVoice
+    if remote_hud is None:
+        # With the floating app bridge, the popup owns the microphone/voice. The overlay voice is only
+        # used when the remote HUD is disabled (e.g. --headless / BEMTEVI_REMOTE_HUD=0).
+        try:
+            from .voice.overlay_voice import OverlayVoice
 
-        voice = OverlayVoice(rt)
-        voice.start()
-    except Exception:
-        voice = None
+            voice = OverlayVoice(rt)
+            voice.start()
+        except Exception:
+            voice = None
     srv = build_server(rt)
     try:
         srv.run("stdio")
@@ -228,6 +272,11 @@ def run_mcp(
         if voice is not None:
             try:
                 voice.stop()
+            except Exception:
+                pass
+        if remote_hud is not None:
+            try:
+                remote_hud.close()
             except Exception:
                 pass
         rt.stop()

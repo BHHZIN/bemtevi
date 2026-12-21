@@ -105,6 +105,7 @@ DEFAULTS: dict[str, Any] = {
         "max_record_s": 30,
         "always_listen": True,
         "overlay": True,
+        "listen_hotkey": "ctrl+shift+space",
         "followup_s": 8,
         "partial_commands": True,
         "speech_rms": 0.014,
@@ -112,8 +113,10 @@ DEFAULTS: dict[str, Any] = {
         "barge_in_rms": 0.035,
         "early_start": True,
     },
-    "hud": {"enabled": True},
+    "hud": {"enabled": True, "remote_popup": True},
     "desktop": {"background": False, "background_fallback": False},
+    "ui": {"theme": "midnight", "language": "pt"},
+    "console": {"store_frames": False, "max_frames": 120, "frame_width": 640},
     "popup": {
         "engine": "dive",
         "hotkey": "ctrl+alt+b",
@@ -125,6 +128,9 @@ DEFAULTS: dict[str, Any] = {
         "height": 580,
         "speak": True,
         "start_expanded": False,
+        "compact_style": "pill",
+        "tray": True,
+        "orb_anchor": "bottom-right",
     },
 }
 

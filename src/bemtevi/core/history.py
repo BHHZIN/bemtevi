@@ -122,6 +122,7 @@ def build_steps(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     steps: list[dict[str, Any]] = []
     capture: list[int] | None = None
     monitor: list[int] | None = None
+    frame_rel = ""
     fg_title = ""
     for idx, ev in enumerate(events):
         t = ev.get("type")
@@ -131,6 +132,8 @@ def build_steps(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 capture = [int(v) for v in c]
             if isinstance(m, (list, tuple)) and len(m) == 4:
                 monitor = [int(v) for v in m]
+            if ev.get("frame"):
+                frame_rel = str(ev["frame"])
             fg_title = str(ev.get("foreground_title") or ev.get("foreground") or fg_title)
             continue
         if t == "command":
@@ -158,6 +161,7 @@ def build_steps(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "capture": capture,
                 "monitor": monitor,
                 "foreground": fg_title,
+                "frame": frame_rel,
                 "ts": ev.get("ts"),
             })
         elif t == "replan":
@@ -169,6 +173,7 @@ def build_steps(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "title": f'Replanejou: a tela mudou depois de "{_short(after, 34)}" (Δ={score:.2f})',
                 "state": "info", "ms": 0, "detail": "", "verdict": "", "reason": "", "risk": "",
                 "args": {}, "target": {}, "capture": capture, "monitor": monitor, "foreground": fg_title,
+                "frame": frame_rel,
                 "ts": ev.get("ts"),
             })
         elif t == "error":
@@ -177,7 +182,8 @@ def build_steps(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "i": len(steps) + 1, "event_index": idx, "type": "error", "turn": ev.get("turn"),
                 "kind": "error", "raw": msg, "title": f"Erro: {_short(msg, 80)}", "state": "falhou", "ms": 0,
                 "detail": msg, "verdict": "", "reason": "", "risk": "", "args": {}, "target": {},
-                "capture": capture, "monitor": monitor, "foreground": fg_title, "ts": ev.get("ts"),
+                "capture": capture, "monitor": monitor, "foreground": fg_title,
+                "frame": frame_rel, "ts": ev.get("ts"),
             })
         elif t == "run_end":
             status = str(ev.get("status") or "")
@@ -192,7 +198,8 @@ def build_steps(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "title": f"{icon} Fim ({label})" + (f': "{_short(summary, 70)}"' if summary else ""),
                 "state": state, "ms": ev.get("duration_ms") or 0, "detail": summary, "verdict": "",
                 "reason": "", "risk": "", "args": {"text": summary}, "target": {},
-                "capture": capture, "monitor": monitor, "foreground": fg_title, "ts": ev.get("ts"),
+                "capture": capture, "monitor": monitor, "foreground": fg_title,
+                "frame": frame_rel, "ts": ev.get("ts"),
             })
     return steps
 

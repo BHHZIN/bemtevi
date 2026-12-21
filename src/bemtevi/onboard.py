@@ -1,0 +1,678 @@
+"""First-run onboarding and Settings wizard (Tk): model/provider, safety, look and integrations."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+from . import integrations as integ
+from .config import Config
+from .core.consent import ensure_consent, load_consents
+from .core.policy import mode_from_str
+from .core.secrets import load_secrets, save_secret
+from .core.types import Mode
+from .ui import LANGUAGES, THEMES, palette, rounded_window, set_language, tr
+
+PRESETS: list[dict[str, Any]] = [
+    {
+        "id": "opencode-go", "prefix": "opencode-go", "title": "OpenCode Go",
+        "subtitle": "DeepSeek / GLM / Qwen pelo OpenCode Go",
+        "models": ["deepseek-v4.1-flash", "deepseek-v4.1-flash-fast", "glm-5.3-flash", "qwen3.8-flash"],
+        "model": "deepseek-v4.1-flash", "env": "OPENCODE_API_KEY",
+        "hint": "usa a mesma OPENCODE_API_KEY do OpenCode (cota mensal Go)",
+    },
+    {
+        "id": "ollama", "prefix": "ollama", "title": "Ollama (local)",
+        "subtitle": "Grátis, offline, roda na sua máquina",
+        "models": ["qwen4", "qwen3-vl:8b", "llama3.2-vision:11b"],
+        "model": "qwen4", "env": "",
+        "hint": "precisa de `ollama serve` em 127.0.0.1:11434 (use um modelo com visão)",
+    },
+    {
+        "id": "openai", "prefix": "openai", "title": "OpenAI / compatível",
+        "subtitle": "OpenAI, OpenRouter, LM Studio, vLLM…",
+        "models": ["gpt-4o", "gpt-4.1", "gpt-5"], "model": "gpt-4o", "env": "OPENAI_API_KEY",
+        "hint": "para outro provedor digite o spec completo, ex.: openrouter:modelo ou lmstudio:modelo",
+    },
+    {
+        "id": "fake", "prefix": "fake", "title": "Demo offline",
+        "subtitle": "Sem chave e sem rede — só para conhecer",
+        "models": ["demo", "callout", "enviar"], "model": "demo", "env": "",
+        "hint": "testa a interface e a trava de segurança sem gastar nada",
+    },
+]
+REALTIME_SUGGESTIONS = [
+    "gemini:gemini-live-2.5-flash-native-audio",
+    "openai:gpt-realtime",
+    "qwen:qwen3.8-omni-flash-realtime",
+    "fake:demo",
+]
+INTEGRATION_TARGETS = ("opencode", "hermes", "claude-code", "codex", "cursor")
+INTEGRATION_LABELS = {
+    "opencode": "OpenCode", "hermes": "Hermes Agent", "claude-code": "Claude Code",
+    "codex": "Codex CLI", "cursor": "Cursor",
+}
+INTEGRATION_BINS = {
+    "opencode": ("opencode",), "hermes": ("hermes",), "claude-code": ("claude",),
+    "codex": ("codex",), "cursor": ("cursor-agent", "agent"),
+}
+
+SAFETY_DESCRIPTIONS = {
+    "review": "Recomendado: ações de risco pedem confirmação física (Enter/Esc, botão ou voz).",
+    "auto": "Não pede confirmação para ações de risco (bloqueios duros continuam).",
+    "dry-run": "Só planeja e mostra o que faria; nada é clicado ou digitado.",
+    "guide": "Só aponta e explica na tela (balões/realces), nunca age.",
+}
+THEME_LABELS = {"midnight": "Midnight (escuro quente)", "aurora": "Aurora (verde/ciano)", "daylight": "Daylight (claro)"}
+COMPACT_LABELS = {"pill": "Pílula no topo", "orb": "Orbe no canto"}
+
+
+def preset_for_spec(spec: str) -> dict[str, Any]:
+    pid = str(spec or "").split(":", 1)[0].strip().lower()
+    for p in PRESETS:
+        if p["id"] == pid or p["prefix"] == pid:
+            return p
+    return PRESETS[0]
+
+
+def compose_planner(prefix: str, model: str) -> str:
+    model = str(model or "").strip()
+    if ":" in model:
+        return model
+    return f"{str(prefix).strip()}:{model}" if str(prefix).strip() else model
+
+
+def env_key_status(env_name: str) -> tuple[str, str]:
+    """Return (state, label): state in ('env', 'secret', 'missing', 'not_needed')."""
+    if not env_name:
+        return "not_needed", "não precisa de chave"
+    if os.environ.get(env_name):
+        return "env", f"{env_name} detectada no ambiente"
+    if env_name in load_secrets():
+        return "secret", f"{env_name} salva com DPAPI (Windows)"
+    return "missing", f"{env_name} ausente — cole a chave abaixo ou defina a variável"
+
+
+def detection_summary() -> dict[str, Any]:
+    consents = load_consents().get("accepted", [])
+    return {
+        "python": sys.version.split()[0],
+        "platform": sys.platform,
+        "consents": list(consents),
+        "integrations": integ.integration_status(),
+        "secrets": sorted(load_secrets().keys()),
+    }
+
+
+def integration_detected(target: str) -> bool:
+    cfg_dir = Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / "opencode"
+    if target == "opencode":
+        return cfg_dir.exists() or bool(shutil.which("opencode"))
+    if target == "hermes":
+        return Path(os.environ.get("HERMES_HOME", "~/.hermes")).expanduser().exists() or bool(shutil.which("hermes"))
+    if target == "claude-code":
+        return (Path.home() / ".claude").exists() or bool(shutil.which("claude"))
+    if target == "codex":
+        return (Path.home() / ".codex").exists() or bool(shutil.which("codex"))
+    if target == "cursor":
+        return (Path.home() / ".cursor").exists() or any(shutil.which(b) for b in ("cursor-agent", "agent"))
+    return False
+
+
+def apply_onboarding(
+    cfg: Config,
+    *,
+    planner_spec: str,
+    safety_mode: str = "review",
+    theme: str = "midnight",
+    language: str = "pt",
+    compact_style: str = "pill",
+    background: bool = False,
+    listen: bool = True,
+    consent: bool = False,
+    realtime_spec: str = "",
+    env_key_name: str = "",
+    env_key_value: str = "",
+    integrations: tuple[str, ...] | list[str] = (),
+) -> dict[str, Any]:
+    """Persist the wizard choices (headless-testable): config, DPAPI secret, consent, agent setups."""
+    planner = str(planner_spec or "").strip()
+    if not planner:
+        raise ValueError("planner vazio")
+    mode_obj = mode_from_str(safety_mode, None) or Mode.REVIEW
+    notes: list[str] = []
+    consents: list[str] = []
+    cfg.set("roles.planner", planner)
+    cfg.set("safety.mode", mode_obj.value)
+    cfg.set("ui.theme", theme if theme in THEMES else "midnight")
+    cfg.set("ui.language", language if language in LANGUAGES else "pt")
+    cfg.set("popup.compact_style", compact_style if compact_style in ("pill", "orb") else "pill")
+    cfg.set("desktop.background", bool(background))
+    cfg.set("voice.always_listen", bool(listen))
+    if realtime_spec:
+        cfg.set("realtime.model", str(realtime_spec).strip())
+    if env_key_name and env_key_value:
+        save_secret(env_key_name, env_key_value)
+        os.environ[env_key_name] = env_key_value.strip()
+        notes.append(f"chave {env_key_name} salva com DPAPI")
+    cfg_path = cfg.save()
+    set_language(str(cfg.get("ui.language", "pt")))
+    if consent:
+        for spec in [planner] + ([realtime_spec] if realtime_spec and not realtime_spec.startswith("fake") else []):
+            if spec.startswith("fake"):
+                continue
+            try:
+                if ensure_consent(spec, config=cfg, assume_yes=True, interactive=False, quiet=True):
+                    consents.append(spec)
+            except Exception:
+                pass
+    installed: dict[str, Any] = {}
+    setup_fns = {
+        "opencode": lambda: integ.setup_opencode(write=True),
+        "hermes": lambda: integ.setup_hermes(write=True),
+        "claude-code": lambda: integ.setup_claude_code(write=True),
+        "codex": lambda: integ.setup_codex(write=True),
+        "cursor": lambda: integ.setup_cursor(write=True),
+    }
+    for target in integrations:
+        t = str(target).strip().lower().replace("_", "-")
+        if t == "claude":
+            t = "claude-code"
+        fn = setup_fns.get(t)
+        if fn is None:
+            continue
+        try:
+            res = fn()
+            installed[t] = {"skill": res.get("skill"), "config": res.get("config"), "wrote_config": res.get("wrote_config"), "note": res.get("note")}
+        except Exception as exc:
+            installed[t] = {"error": f"{type(exc).__name__}: {exc}"}
+    return {
+        "config_path": str(cfg_path), "planner": planner, "safety_mode": mode_obj.value,
+        "theme": str(cfg.get("ui.theme", "midnight")), "language": str(cfg.get("ui.language", "pt")),
+        "compact_style": str(cfg.get("popup.compact_style", "pill")),
+        "consents": consents, "installed": installed, "notes": notes,
+    }
+
+
+class SetupApp:
+    """Tk wizard for first-run onboarding (`mode='onboard'`) and settings (`mode='settings'`)."""
+
+    def __init__(self, *, mode: str = "onboard", config: Config | None = None, initial_step: int = 0):
+        import tkinter as tk
+
+        self.tk = tk
+        self.mode = "settings" if mode == "settings" else "onboard"
+        self.cfg = config or Config.load()
+        set_language(str(self.cfg.get("ui.language", "pt")))
+        self.theme_name = str(self.cfg.get("ui.theme", "midnight") or "midnight")
+        self.pal = palette(self.theme_name)
+        self.steps = ["welcome", "model", "safety", "integrations", "done"] if self.mode == "onboard" else ["model", "safety", "integrations", "done"]
+        self.step_idx = max(0, min(len(self.steps) - 1, int(initial_step)))
+        self.result: dict[str, Any] | None = None
+        self._step_frames: dict[str, Any] = {}
+        self._step_buttons: dict[str, Any] = {}
+        self._preset_id = preset_for_spec(self.cfg.role("planner"))["id"]
+        self._integ_vars: dict[str, Any] = {}
+        self._build()
+        self._show_step(self.step_idx)
+
+    # ------------------------------------------------------------------ build
+    def _c(self, key: str, default: str = "#ffffff") -> str:
+        return self.pal.get(key, default)
+
+    def _build(self) -> None:
+        tk = self.tk
+        c = self._c
+        self.root = tk.Tk()
+        self.root.title("🐦 bemtevi — " + tr("onboard.title" if self.mode == "onboard" else "settings.title"))
+        self.root.geometry("1000x700")
+        self.root.minsize(900, 620)
+        self.root.configure(bg=c("BG"))
+        rounded_window(self.root)
+        try:
+            self.root.attributes("-topmost", True)
+            self.root.after(500, lambda: self.root.attributes("-topmost", False))
+        except Exception:
+            pass
+
+        header = tk.Frame(self.root, bg=c("BG"), padx=22, pady=16)
+        header.pack(fill="x")
+        tk.Label(header, text="🐦 bemtevi", bg=c("BG"), fg=c("ACCENT"), font=("Segoe UI", 17, "bold")).pack(side="left")
+        titles = tk.Frame(header, bg=c("BG"))
+        titles.pack(side="left", padx=(14, 0))
+        tk.Label(
+            titles, text=tr("onboard.title" if self.mode == "onboard" else "settings.title"), bg=c("BG"), fg=c("FG"),
+            font=("Segoe UI", 12, "bold"), anchor="w",
+        ).pack(anchor="w")
+        tk.Label(titles, text=tr("app.subtitle"), bg=c("BG"), fg=c("DIM"), font=("Segoe UI", 9), anchor="w").pack(anchor="w")
+
+        body = tk.Frame(self.root, bg=c("BG"), padx=22)
+        body.pack(fill="both", expand=True)
+        sidebar = tk.Frame(body, bg=c("PANEL"), highlightthickness=1, highlightbackground=c("BORDER"), padx=10, pady=12)
+        sidebar.pack(side="left", fill="y", padx=(0, 14))
+        self.content = tk.Frame(body, bg=c("PANEL"), highlightthickness=1, highlightbackground=c("BORDER"))
+        self.content.pack(side="left", fill="both", expand=True)
+        for i, key in enumerate(self.steps):
+            b = tk.Label(
+                sidebar, text=f"{i + 1}. {tr('step.' + key)}", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 10),
+                anchor="w", padx=10, pady=8, cursor="hand2",
+            )
+            b.pack(fill="x", pady=2)
+            b.bind("<Button-1>", lambda _e, idx=i: self._show_step(idx))
+            self._step_buttons[key] = b
+
+        footer = tk.Frame(self.root, bg=c("BG"), padx=22, pady=14)
+        footer.pack(fill="x")
+        self.status_lbl = tk.Label(
+            footer, text="", bg=c("BG"), fg=c("DIM"), font=("Segoe UI", 9), anchor="w", justify="left", wraplength=520,
+        )
+        self.status_lbl.pack(side="left", fill="x", expand=True)
+        self.btn_close = self._button(footer, tr("btn.cancel"), self._close, primary=False)
+        self.btn_close.pack(side="right", padx=(8, 0))
+        self.btn_next = self._button(footer, tr("btn.next"), self._next, primary=True)
+        self.btn_next.pack(side="right", padx=(8, 0))
+        self.btn_back = self._button(footer, tr("btn.back"), self._back, primary=False)
+        self.btn_back.pack(side="right")
+
+    def _button(self, parent, text: str, command, *, primary: bool = False, small: bool = False):
+        tk = self.tk
+        c = self._c
+        bg = c("ACCENT") if primary else c("PANEL2")
+        fg = c("GREEN_FG") if primary else c("FG")
+        return tk.Button(
+            parent, text=text, command=command, bg=bg, fg=fg, activebackground=c("ACCENT") if primary else c("BORDER"),
+            activeforeground=fg, relief="flat", bd=0, padx=12 if not small else 8, pady=5 if not small else 3,
+            font=("Segoe UI", 9 if small else 10, "bold" if primary else "normal"), cursor="hand2",
+        )
+
+    # ------------------------------------------------------------------ step content
+    def _frame(self, key: str):
+        if key in self._step_frames:
+            return self._step_frames[key]
+        tk = self.tk
+        c = self._c
+        f = tk.Frame(self.content, bg=c("PANEL"), padx=22, pady=18)
+        builder = {
+            "welcome": self._build_welcome, "model": self._build_model, "safety": self._build_safety,
+            "integrations": self._build_integrations, "done": self._build_done,
+        }.get(key)
+        if builder is not None:
+            builder(f)
+        self._step_frames[key] = f
+        return f
+
+    def _heading(self, parent, title: str, sub: str = "") -> None:
+        c = self._c
+        self.tk.Label(parent, text=title, bg=c("PANEL"), fg=c("FG"), font=("Segoe UI", 14, "bold"), anchor="w").pack(fill="x")
+        if sub:
+            self.tk.Label(parent, text=sub, bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9), anchor="w", justify="left").pack(fill="x", pady=(4, 12))
+
+    def _build_welcome(self, f) -> None:
+        tk, c = self.tk, self._c
+        self._heading(f, tr("welcome.head"))
+        tk.Label(
+            f, text=tr("welcome.body"), bg=c("PANEL"), fg=c("FG"), font=("Segoe UI", 10), justify="left", anchor="nw", wraplength=620,
+        ).pack(fill="x", pady=(0, 14))
+        info = detection_summary()
+        box = tk.Frame(f, bg=c("PANEL2"), padx=12, pady=10)
+        box.pack(fill="x")
+        tk.Label(box, text="Ambiente detectado", bg=c("PANEL2"), fg=c("ACCENT"), font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+        lines = [f"Python {info['python']} · {info['platform']} · tema {self.theme_name}"]
+        ready = [INTEGRATION_LABELS[t] for t in INTEGRATION_TARGETS if info["integrations"].get(t.replace("-", "_") + "_skill")]
+        lines.append("Integrações prontas: " + (", ".join(ready) if ready else "nenhuma ainda — instale no passo Integrações"))
+        lines.append("Consentimentos registrados: " + (", ".join(info["consents"]) if info["consents"] else "nenhum ainda"))
+        tk.Label(box, text="\n".join(lines), bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 9), justify="left", anchor="w").pack(fill="x", pady=(4, 0))
+
+    def _build_model(self, f) -> None:
+        tk, c = self.tk, self._c
+        self._heading(f, tr("model.head"), "Você escolhe o modelo; o bemtevi só usa as credenciais que você fornecer.")
+        planner = self.cfg.role("planner")
+        prefix = planner.split(":", 1)[0] if ":" in planner else "opencode-go"
+        model = planner.split(":", 1)[1] if ":" in planner else planner
+        self.prefix_var = tk.StringVar(value=prefix)
+        self.model_var = tk.StringVar(value=model)
+        self.realtime_var = tk.StringVar(value=str(self.cfg.get("realtime.model", REALTIME_SUGGESTIONS[0]) or REALTIME_SUGGESTIONS[0]))
+        self.key_var = tk.StringVar(value="")
+        self.key_status_lbl = None
+        self._cards: dict[str, Any] = {}
+
+        cards = tk.Frame(f, bg=c("PANEL"))
+        cards.pack(fill="x")
+        for i, p in enumerate(PRESETS):
+            card = tk.Frame(cards, bg=c("PANEL2"), highlightthickness=2, highlightbackground=c("PANEL2"), padx=10, pady=7, cursor="hand2")
+            card.grid(row=i // 2, column=i % 2, sticky="ew", padx=5, pady=4)
+            cards.grid_columnconfigure(i % 2, weight=1)
+            tk.Label(card, text=p["title"], bg=c("PANEL2"), fg=c("FG"), font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
+            tk.Label(card, text=p["subtitle"], bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 8), anchor="w").pack(fill="x")
+            for w in (card,) + tuple(card.winfo_children()):
+                w.bind("<Button-1>", lambda _e, pid=p["id"]: self._select_preset(pid))
+            self._cards[p["id"]] = card
+
+        row = tk.Frame(f, bg=c("PANEL"))
+        row.pack(fill="x", pady=(12, 4))
+        tk.Label(row, text="Modelo:", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9)).pack(side="left")
+        self.prefix_lbl = tk.Label(row, text=f"{prefix}:", bg=c("PANEL"), fg=c("ACCENT"), font=("Segoe UI", 10, "bold"))
+        self.prefix_lbl.pack(side="left", padx=(6, 2))
+        tk.Entry(
+            row, textvariable=self.model_var, bg=c("PANEL2"), fg=c("FG"), insertbackground=c("ACCENT"), relief="flat",
+            font=("Segoe UI", 10), highlightthickness=1, highlightbackground=c("BORDER"), highlightcolor=c("ACCENT"),
+        ).pack(side="left", fill="x", expand=True, ipady=4)
+        self.preset_models_frame = tk.Frame(f, bg=c("PANEL"))
+        self.preset_models_frame.pack(fill="x", pady=(2, 8))
+        self.preset_hint = tk.Label(f, text="", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 8), anchor="w", justify="left")
+        self.preset_hint.pack(fill="x")
+
+        key_box = tk.Frame(f, bg=c("PANEL"))
+        key_box.pack(fill="x", pady=(10, 4))
+        tk.Label(key_box, text=tr("model.key") + ":", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9)).pack(anchor="w")
+        key_row = tk.Frame(key_box, bg=c("PANEL"))
+        key_row.pack(fill="x", pady=(3, 0))
+        self.key_entry = tk.Entry(
+            key_row, textvariable=self.key_var, show="•", bg=c("PANEL2"), fg=c("FG"), insertbackground=c("ACCENT"),
+            relief="flat", font=("Segoe UI", 10), highlightthickness=1, highlightbackground=c("BORDER"), highlightcolor=c("ACCENT"),
+        )
+        self.key_entry.pack(side="left", fill="x", expand=True, ipady=4)
+        self.key_status_lbl = tk.Label(f, text="", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 8), anchor="w")
+        self.key_status_lbl.pack(fill="x", pady=(2, 0))
+
+        rt_row = tk.Frame(f, bg=c("PANEL"))
+        rt_row.pack(fill="x", pady=(10, 2))
+        tk.Label(rt_row, text=tr("model.realtime") + ":", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Entry(
+            rt_row, textvariable=self.realtime_var, bg=c("PANEL2"), fg=c("FG"), insertbackground=c("ACCENT"), relief="flat",
+            font=("Segoe UI", 9), highlightthickness=1, highlightbackground=c("BORDER"), highlightcolor=c("ACCENT"),
+        ).pack(fill="x", ipady=4, pady=(3, 0))
+        sug = tk.Frame(f, bg=c("PANEL"))
+        sug.pack(fill="x", pady=(3, 0))
+        for s in REALTIME_SUGGESTIONS:
+            b = tk.Label(sug, text=s.split(":", 1)[0], bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 8), padx=6, pady=2, cursor="hand2")
+            b.pack(side="left", padx=(0, 5))
+            b.bind("<Button-1>", lambda _e, spec=s: self.realtime_var.set(spec))
+        self._select_preset(preset_for_spec(planner)["id"], keep_model=(planner == compose_planner(prefix, model)))
+
+    def _select_preset(self, pid: str, *, keep_model: bool = False) -> None:
+        c = self._c
+        p = next((x for x in PRESETS if x["id"] == pid), PRESETS[0])
+        self._preset_id = p["id"]
+        for k, card in self._cards.items():
+            try:
+                card.configure(highlightbackground=c("ACCENT") if k == p["id"] else c("PANEL2"))
+            except Exception:
+                pass
+        if hasattr(self, "prefix_lbl"):
+            self.prefix_lbl.configure(text=f"{p['prefix']}:")
+            if not keep_model:
+                self.model_var.set(p["model"])
+            self.preset_hint.configure(text=p["hint"])
+            for w in self.preset_models_frame.winfo_children():
+                w.destroy()
+            for m in p["models"]:
+                b = self.tk.Label(
+                    self.preset_models_frame, text=m, bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 8), padx=6, pady=2, cursor="hand2",
+                )
+                b.pack(side="left", padx=(0, 5))
+                b.bind("<Button-1>", lambda _e, mm=m: self.model_var.set(mm))
+            self._update_key_status()
+
+    def _update_key_status(self) -> None:
+        if not hasattr(self, "key_status_lbl"):
+            return
+        p = next((x for x in PRESETS if x["id"] == self._preset_id), PRESETS[0])
+        env = str(p.get("env", ""))
+        state, label = env_key_status(env)
+        color = {"env": self._c("OK"), "secret": self._c("OK"), "missing": self._c("WARN")}.get(state, self._c("DIM"))
+        try:
+            self.key_status_lbl.configure(text=label, fg=color)
+            self.key_entry.configure(state="normal" if env else "disabled")
+        except Exception:
+            pass
+
+    def _build_safety(self, f) -> None:
+        tk, c = self.tk, self._c
+        self._heading(f, tr("safety.head"))
+        self.mode_var = tk.StringVar(value=str(self.cfg.get("safety.mode", "review")))
+        self.theme_var = tk.StringVar(value=self.theme_name)
+        self.lang_var = tk.StringVar(value=str(self.cfg.get("ui.language", "pt")))
+        self.compact_var = tk.StringVar(value=str(self.cfg.get("popup.compact_style", "pill")))
+        self.bg_var = tk.BooleanVar(value=bool(self.cfg.get("desktop.background", False)))
+        self.listen_var = tk.BooleanVar(value=bool(self.cfg.get("voice.always_listen", True)))
+        self.consent_var = tk.BooleanVar(value=False)
+
+        tk.Label(f, text=tr("safety.mode"), bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9), anchor="w").pack(fill="x")
+        for m in ("review", "auto", "dry-run", "guide"):
+            row = tk.Frame(f, bg=c("PANEL"))
+            row.pack(fill="x", pady=2)
+            tk.Radiobutton(
+                row, text=m, variable=self.mode_var, value=m, bg=c("PANEL"), fg=c("FG"), selectcolor=c("PANEL2"),
+                activebackground=c("PANEL"), activeforeground=c("FG"), font=("Segoe UI", 9, "bold"), anchor="w",
+            ).pack(side="left")
+            tk.Label(row, text=SAFETY_DESCRIPTIONS.get(m, ""), bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 8)).pack(side="left", padx=(8, 0))
+
+        tk.Checkbutton(
+            f, text=tr("safety.consent"), variable=self.consent_var, bg=c("PANEL"), fg=c("FG"), selectcolor=c("PANEL2"),
+            activebackground=c("PANEL"), activeforeground=c("FG"), font=("Segoe UI", 9), anchor="w", wraplength=620, justify="left",
+        ).pack(fill="x", pady=(10, 4))
+        tk.Checkbutton(
+            f, text=tr("safety.bg"), variable=self.bg_var, bg=c("PANEL"), fg=c("FG"), selectcolor=c("PANEL2"),
+            activebackground=c("PANEL"), activeforeground=c("FG"), font=("Segoe UI", 9), anchor="w",
+        ).pack(fill="x", pady=3)
+        tk.Checkbutton(
+            f, text=tr("safety.listen"), variable=self.listen_var, bg=c("PANEL"), fg=c("FG"), selectcolor=c("PANEL2"),
+            activebackground=c("PANEL"), activeforeground=c("FG"), font=("Segoe UI", 9), anchor="w",
+        ).pack(fill="x", pady=3)
+
+        grid = tk.Frame(f, bg=c("PANEL"))
+        grid.pack(fill="x", pady=(12, 0))
+        for i, (label, var, labels) in enumerate((
+            (tr("safety.theme"), self.theme_var, THEME_LABELS),
+            (tr("safety.lang"), self.lang_var, {"pt": "Português (BR)", "en": "English", "es": "Español"}),
+            (tr("safety.compact"), self.compact_var, COMPACT_LABELS),
+        )):
+            tk.Label(grid, text=label, bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9)).grid(row=i, column=0, sticky="w", pady=5, padx=(0, 12))
+            for j, (val, text) in enumerate(labels.items()):
+                tk.Radiobutton(
+                    grid, text=text, variable=var, value=val, bg=c("PANEL"), fg=c("FG"), selectcolor=c("PANEL2"),
+                    activebackground=c("PANEL"), activeforeground=c("FG"), font=("Segoe UI", 9),
+                ).grid(row=i, column=1 + j, sticky="w", padx=(0, 10))
+
+    def _build_integrations(self, f) -> None:
+        tk, c = self.tk, self._c
+        self._heading(f, tr("integrations.head"), tr("integrations.note"))
+        st = integ.integration_status()
+        for target in INTEGRATION_TARGETS:
+            key = target.replace("-", "_")
+            ok_skill, ok_cfg = bool(st.get(f"{key}_skill")), bool(st.get(f"{key}_config"))
+            row = tk.Frame(f, bg=c("PANEL2"), padx=12, pady=8)
+            row.pack(fill="x", pady=4)
+            var = tk.BooleanVar(value=integration_detected(target) or ok_skill)
+            self._integ_vars[target] = var
+            tk.Checkbutton(
+                row, text=INTEGRATION_LABELS[target], variable=var, bg=c("PANEL2"), fg=c("FG"), selectcolor=c("PANEL"),
+                activebackground=c("PANEL2"), activeforeground=c("FG"), font=("Segoe UI", 10, "bold"), anchor="w",
+            ).pack(side="left")
+            state = "instalado" if ok_skill and ok_cfg else ("parcial" if ok_skill or ok_cfg else "não configurado")
+            color = c("OK") if state == "instalado" else (c("WARN") if state == "parcial" else c("DIM"))
+            tk.Label(row, text=state, bg=c("PANEL2"), fg=color, font=("Segoe UI", 9)).pack(side="right")
+
+    def _build_done(self, f) -> None:
+        tk, c = self.tk, self._c
+        self._heading(f, tr("done.head"), tr("done.body"))
+        self.summary_lbl = tk.Label(
+            f, text="", bg=c("PANEL2"), fg=c("FG"), font=("Consolas", 9), justify="left", anchor="nw", padx=12, pady=10,
+            wraplength=640, height=10,
+        )
+        self.summary_lbl.pack(fill="x")
+        self.summary_lbl.configure(text="Clique em " + (tr("btn.finish") if self.mode == "onboard" else tr("btn.save")) + " para salvar.")
+        btns = tk.Frame(f, bg=c("PANEL"))
+        btns.pack(fill="x", pady=(14, 0))
+        self._button(btns, tr("btn.test"), self._test_demo, primary=False).pack(side="left")
+        self._button(btns, "Abrir app flutuante (bemtevi popup)", self._open_popup, primary=False).pack(side="left", padx=(8, 0))
+        self._button(btns, "Abrir Console", self._open_console, primary=False).pack(side="left", padx=(8, 0))
+
+    # ------------------------------------------------------------------ navigation / actions
+    def _show_step(self, idx: int) -> None:
+        self.step_idx = max(0, min(len(self.steps) - 1, idx))
+        c = self._c
+        for f in self._step_frames.values():
+            f.pack_forget()
+        key = self.steps[self.step_idx]
+        frame = self._frame(key)
+        frame.pack(fill="both", expand=True)
+        for k, b in self._step_buttons.items():
+            try:
+                b.configure(bg=c("PANEL2") if k == key else c("PANEL"), fg=c("ACCENT") if k == key else c("DIM"), font=("Segoe UI", 10, "bold" if k == key else "normal"))
+            except Exception:
+                pass
+        if key == "model":
+            self._update_key_status()
+        last = self.step_idx == len(self.steps) - 1
+        self.btn_back.configure(state="normal" if self.step_idx > 0 else "disabled", fg=c("FG") if self.step_idx > 0 else c("DIM"))
+        self.btn_next.configure(text=(tr("btn.finish") if self.mode == "onboard" else tr("btn.save")) if last else tr("btn.next"))
+        if key == "done":
+            self._refresh_summary()
+
+    def _next(self) -> None:
+        if self.step_idx >= len(self.steps) - 1:
+            self._finish()
+            return
+        self._show_step(self.step_idx + 1)
+
+    def _back(self) -> None:
+        if self.step_idx > 0:
+            self._show_step(self.step_idx - 1)
+
+    def _chosen_planner(self) -> str:
+        model = self.model_var.get().strip() if hasattr(self, "model_var") else "deepseek-v4.1-flash"
+        p = next((x for x in PRESETS if x["id"] == self._preset_id), PRESETS[0])
+        return compose_planner(p["prefix"], model)
+
+    def _refresh_summary(self) -> None:
+        if not hasattr(self, "summary_lbl"):
+            return
+        p = next((x for x in PRESETS if x["id"] == self._preset_id), PRESETS[0])
+        env_name = str(p.get("env", ""))
+        key_line = f"{env_name}: {'vou salvar a chave digitada (DPAPI)' if (self.key_var.get().strip() and env_name) else env_key_status(env_name)[1]}"
+        integs = [t for t, v in self._integ_vars.items() if v.get()]
+        text = "\n".join([
+            f"Modelo (planner): {self._chosen_planner()}",
+            f"Chave: {key_line}",
+            f"Modelo realtime (Live): {self.realtime_var.get().strip() or '(padrão)'}",
+            f"Modo de segurança: {self.mode_var.get()}",
+            f"Consentimento ao provedor: {'sim' if self.consent_var.get() else 'não (marque no passo Segurança se quiser)'}",
+            f"Aparência: tema {self.theme_var.get()} · pílula {self.compact_var.get()} · idioma {self.lang_var.get()}",
+            f"Background mode: {'ligado' if self.bg_var.get() else 'desligado'} · mãos livres: {'ligado' if self.listen_var.get() else 'desligado'}",
+            f"Integrações a instalar: {', '.join(INTEGRATION_LABELS.get(t, t) for t in integs) if integs else 'nenhuma'}",
+        ])
+        try:
+            self.summary_lbl.configure(text=text)
+        except Exception:
+            pass
+
+    def _finish(self) -> None:
+        self._refresh_summary()
+        p = next((x for x in PRESETS if x["id"] == self._preset_id), PRESETS[0])
+        env_name = str(p.get("env", ""))
+        key_val = self.key_var.get().strip()
+        try:
+            res = apply_onboarding(
+                self.cfg, planner_spec=self._chosen_planner(), safety_mode=self.mode_var.get(),
+                theme=self.theme_var.get(), language=self.lang_var.get(), compact_style=self.compact_var.get(),
+                background=bool(self.bg_var.get()), listen=bool(self.listen_var.get()),
+                consent=bool(self.consent_var.get()), realtime_spec=self.realtime_var.get().strip(),
+                env_key_name=env_name if (env_name and key_val) else "", env_key_value=key_val,
+                integrations=[t for t, v in self._integ_vars.items() if v.get()],
+            )
+            self.result = res
+            lines = [
+                "✔ Configuração salva!",
+                f"config: {res['config_path']}",
+                f"planner: {res['planner']} · modo: {res['safety_mode']}",
+                f"consentimentos novos: {', '.join(res['consents']) if res['consents'] else 'nenhum'}",
+            ]
+            for target, out in res.get("installed", {}).items():
+                if out.get("error"):
+                    lines.append(f"✗ {INTEGRATION_LABELS.get(target, target)}: {out['error']}")
+                else:
+                    lines.append(f"✓ {INTEGRATION_LABELS.get(target, target)}: {out.get('note', 'instalado')}")
+            for n in res.get("notes", []):
+                lines.append("• " + n)
+            lines.append("Dica: feche e reabra o agente (OpenCode/Hermes/Claude Code/Codex) para ele recarregar o MCP/skill.")
+            state = "ok"
+            text = "\n".join(lines)
+        except Exception as exc:
+            state = "err"
+            text = f"✗ Não consegui salvar: {type(exc).__name__}: {exc}"
+        c = self._c
+        try:
+            self.status_lbl.configure(text="Configuração salva." if state == "ok" else "Erro ao salvar.", fg=c("OK") if state == "ok" else c("ERR"))
+            self.summary_lbl.configure(text=text)
+        except Exception:
+            pass
+        self.pal = palette(self.theme_var.get() if hasattr(self, "theme_var") else self.theme_name)
+
+    def _test_demo(self) -> None:
+        if hasattr(self, "summary_lbl"):
+            try:
+                self.summary_lbl.configure(text="Rodando demo offline no desktop falso…")
+            except Exception:
+                pass
+
+        def work():
+            msg = ""
+            try:
+                from .runtime import Runtime
+
+                rt = Runtime(Config(), fake=True, headless=True, no_hooks=True)
+                res = rt.run_goal("mostra uma anotação de teste", planner="fake:callout", interactive=False)
+                msg = f"Demo offline: status={res.get('status')} — {str(res.get('summary', ''))[:120]}\n(run salvo para você ver no Console)"
+            except Exception as exc:
+                msg = f"Demo falhou: {type(exc).__name__}: {exc}"
+            try:
+                self.root.after(0, lambda: self.summary_lbl.configure(text=msg) if hasattr(self, "summary_lbl") else None)
+            except Exception:
+                pass
+
+        threading.Thread(target=work, name="bemtevi-onboard-demo", daemon=True).start()
+
+    def _open_popup(self) -> None:
+        try:
+            from .popup import ensure_popup
+
+            ensure_popup(show=True, quiet=True)
+        except Exception as exc:
+            try:
+                self.status_lbl.configure(text=f"não abri o popup: {exc}", fg=self._c("ERR"))
+            except Exception:
+                pass
+
+    def _open_console(self) -> None:
+        try:
+            subprocess.Popen([sys.executable, "-m", "bemtevi", "console"])
+        except Exception:
+            pass
+
+    def _close(self) -> None:
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+    def run(self) -> int:
+        self.root.mainloop()
+        return 0
+
+
+def run_setup_app(*, mode: str = "onboard", config: Config | None = None, initial_step: int = 0) -> int:
+    app = SetupApp(mode=mode, config=config, initial_step=initial_step)
+    return app.run()
+
+
+__all__ = [
+    "PRESETS", "SetupApp", "apply_onboarding", "compose_planner", "preset_for_spec", "env_key_status",
+    "detection_summary", "integration_detected", "run_setup_app",
+]
