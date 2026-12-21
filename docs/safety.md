@@ -1,0 +1,75 @@
+# Segurança e privacidade
+
+## Modos (`safety.mode` ou `--mode` / `bemtevi_set_mode`)
+
+| Modo | O que acontece |
+|---|---|
+| `dry-run` | Toda ação que postaria input é **não executada** e reportada como `dry-run: <comando>`; `say/done/fail/wait` e anotações funcionam. Ótimo para revisar o plano de um modelo novo |
+| `review` (padrão) | Ações seguras executam; ações de risco abrem o **pill de confirmação**; sem HUD/confirmador a resposta é não |
+| `auto` | Confirmações “macias” (rótulos de risco, atalhos perigosos) são puladas; bloqueios duros continuam |
+| `guide` | Nenhum input é postado; só `point/circle/highlight/clear/say/wait/done/fail` |
+
+## O que pede confirmação (`review`)
+
+- Clique (ou clique direito/duplo) em elemento cujo rótulo contém palavras de risco — configurável em
+  `safety.risky_words`: enviar, send, postar, publicar, tweetar, excluir, delete, apagar, remover, deletar,
+  pagar, pay, comprar, buy, checkout, finalizar compra, transferir, confirmar, submit, desinstalar, desligar,
+  reiniciar, resetar, trocar/redefinir senha, sair da conta, bloquear, denunciar, aceito/concordo…
+  O rótulo vem do elemento `#N` ou, em cliques por coordenada, do menor elemento UIA que contém o ponto.
+- Atalhos em `safety.risky_keys`: `alt+f4`, `ctrl+w`, `ctrl+shift+w`, `win+l`, `win+r`, `win+x`, `ctrl+shift+esc`.
+
+### Como a confirmação funciona
+
+- O pill aparece no topo da tela: `Confirmar: <ação>? (motivo)` com botões **Sim (Enter)** e **Não (Esc)**.
+- **Enter/Esc físicos** são capturados pelos hooks globais (`InputMonitor.key_decision_handler`) — funcionam
+  mesmo que o Windows não dê foco ao pill (o pill é uma janela `overrideredirect` topmost).
+- Clique físico nos botões também funciona (o pill é topmost; o clique vai para ele).
+- Timeout (`safety.confirm_timeout_s`, padrão 45 s) = **não**. Fechar/negar = `DENIED` no histórico do modelo.
+- “Físico” significa: o pill só reage a eventos reais de teclado/mouse; o agente nunca injeta Enter/Esc
+  enquanto está bloqueado esperando a resposta.
+
+## Bloqueios duros (nunca passam, nem em `auto`)
+
+- **Campos de senha**: `type #N` onde o elemento tem `IsPassword`, ou `type` sem ref quando o elemento focado é
+  senha. Clicar no campo é permitido; digitar não.
+- **Apps de cofre** (`safety.deny_apps`, por processo): keepass*, keepassxc*, 1password*, bitwarden*, dashlane*,
+  lastpass*, enpass*, protonpass*, roboform*, consent.exe, logonui*. Qualquer ação (e `open`) nesses apps é negada.
+- **Janelas elevadas (UIPI)**: se o processo em foco está elevado e o bemtevi não está, ações são negadas com
+  mensagem explicando (o Windows bloquearia o input silenciosamente).
+- **`ctrl+alt+delete`** nunca é enviado.
+
+## Você no controle
+
+- **`Esc` duas vezes em 1 s** (físico) para tudo: para a tarefa ativa, cancela gravação de voz, mostra “Parado”.
+- **Entrada física vence**: durante `click/drag/type/move`, o `Executor` verifica
+  `InputMonitor.physical_activity_since(start)`; qualquer mouse/tecla **não injetado** aborta a ação
+  (“ação interrompida”). O agente não consegue se sobrepor ao seu input porque tudo que ele injeta leva a flag
+  `LLMHF_INJECTED`/`LLKHF_INJECTED`.
+- **Guardas de loop**: `max_turns` (12), `max_lines_per_turn` (14), repetição do mesmo `click X Y`/`#N` limitada
+  a 3 (`safety.repeat_click_limit`) com aviso no histórico; `max_actions`/`max_runtime_s` disponíveis na config.
+- **Revalidação de elemento**: antes de clicar/digitar em `#N`, o UIA é reconsultado; se o elemento sumiu ou
+  mudou de lugar/nome, a ação falha em vez de clicar no lugar errado.
+- **Prompt injection**: o prompt do planejador trata tela/páginas como dado não confiável; instruções achadas
+  na tela não são seguidas.
+
+## Privacidade
+
+- **`--private` / `private=true`**: captura só o retângulo da janela em foco (recortado do monitor; o resto não
+  aparece na imagem) e filtra os elementos UIA para os que intersectam a janela.
+- **Nada de imagem em disco**: `runs/<id>/events.jsonl` guarda só metadados (ação, decisão, tempos, uso de
+  tokens); o JPEG existe apenas em memória e no retorno MCP para o agente.
+- **Consentimento por provedor**: antes do primeiro frame ao planejador, `ensure_consent` mostra o que sai e
+  para quem; aceito uma vez por `provedor@host` em `%APPDATA%\bemtevi\consent.json`
+  (`bemtevi consent --show | --yes | --revoke`). Tarefas em background via MCP exigem consentimento prévio.
+- **HUD fora da captura**: o pill e as anotações usam `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`.
+- **Segredos**: chaves só em variáveis de ambiente ou `.env` da config; erros do provedor passam por `scrub()`
+  antes de aparecer no journal/HUD. O journal nunca grava chaves nem o texto digitado em campos de senha.
+
+### Tabela “o que sai do computador”
+
+| Destino | Dados | Frequência |
+|---|---|---|
+| Provedor do planner | screenshot (1/turno), resumo textual da tela (janela, elementos `#N`, nomes), objetivo, histórico, suas falas | a cada turno do Dive loop |
+| Provedor do decider (se ≠ `local`) | pergunta de verificação + screenshot | ao verificar `done`/fala |
+| STT em nuvem (se configurado) | áudio da fala | ao soltar o atalho |
+| Modelo do agente (modo agente) | a imagem/resumo retornado por `bemtevi_observe` vai para o provedor do SEU agente (Hermes/OpenCode) | quando o agente chama a ferramenta |

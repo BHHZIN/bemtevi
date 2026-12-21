@@ -1,0 +1,65 @@
+[project]
+name = "bemtevi"
+version = "0.1.0"
+description = "Voice-first, open-source computer-use companion for Hermes Agent and OpenCode (Windows-first)."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Bruno Henrique (BHHZIN)" }]
+keywords = ["computer-use", "voice", "mcp", "hermes-agent", "opencode", "windows", "skydive-alternative"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Desktop Environment",
+]
+dependencies = [
+    "mcp>=1.9",
+    "httpx>=0.27",
+    "pydantic>=2.7",
+    "PyYAML>=6.0",
+    "mss>=9.0",
+    "Pillow>=10.0",
+    "pywin32>=306; sys_platform == 'win32'",
+    "uiautomation>=2.0.18; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+voice = [
+    "sounddevice>=0.4.6",
+    "numpy>=1.26",
+    "faster-whisper>=1.0",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+bemtevi = "bemtevi.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bemtevi"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills/bemtevi/SKILL.md" = "bemtevi/resources/SKILL.md"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "E741", "UP042"]

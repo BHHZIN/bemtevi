@@ -1,0 +1,349 @@
+"""Input injection on Windows via SendInput (mouse, keyboard, unicode text).
+
+Programmatic (injected) events are flagged as injected by Windows, which lets the
+input monitor tell them apart from real user input.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import time
+from ctypes import wintypes
+
+from .winapi import IS_WINDOWS, get_cursor_pos
+
+if IS_WINDOWS:
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+else:  # pragma: no cover
+    user32 = None
+
+ULONG_PTR = ctypes.c_size_t
+
+INPUT_MOUSE = 0
+INPUT_KEYBOARD = 1
+
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
+KEYEVENTF_EXTENDEDKEY = 0x0001
+
+MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
+MOUSEEVENTF_MIDDLEDOWN = 0x0020
+MOUSEEVENTF_MIDDLEUP = 0x0040
+MOUSEEVENTF_WHEEL = 0x0800
+MOUSEEVENTF_HWHEEL = 0x1000
+MOUSEEVENTF_ABSOLUTE = 0x8000
+MOUSEEVENTF_VIRTUALDESK = 0x4000
+
+WHEEL_DELTA = 120
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD), ("wParamH", wintypes.WORD)]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+
+def _send(*inputs: INPUT) -> int:
+    if not IS_WINDOWS:
+        raise RuntimeError("SendInput requer Windows")
+    arr = (INPUT * len(inputs))(*inputs)
+    return int(user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT)))
+
+
+def _mouse_input(flags: int, dx: int = 0, dy: int = 0, data: int = 0) -> INPUT:
+    inp = INPUT()
+    inp.type = INPUT_MOUSE
+    inp.u.mi = MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, 0)
+    return inp
+
+
+def _key_input(vk: int, flags: int = 0, scan: int = 0) -> INPUT:
+    inp = INPUT()
+    inp.type = INPUT_KEYBOARD
+    inp.u.ki = KEYBDINPUT(vk, scan, flags, 0, 0)
+    return inp
+
+
+# ---------------------------------------------------------------------------
+# Mouse
+# ---------------------------------------------------------------------------
+
+def _virtual_screen() -> tuple[int, int, int, int]:
+    sm = user32.GetSystemMetrics
+    return (sm(76), sm(77), max(1, sm(78)), max(1, sm(79)))  # X, Y, CX, CY of virtual screen
+
+
+def mouse_move_abs(x: int, y: int) -> None:
+    vx, vy, vw, vh = _virtual_screen()
+    nx = int(round((x - vx) * 65535 / max(1, vw - 1)))
+    ny = int(round((y - vy) * 65535 / max(1, vh - 1)))
+    _send(_mouse_input(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny))
+
+
+def smooth_move(
+    x: int,
+    y: int,
+    duration_ms: int = 140,
+    abort_check=None,
+) -> bool:
+    """Move the pointer with interpolation so a human can follow. Returns False if aborted."""
+    x, y = int(x), int(y)
+    sx, sy = get_cursor_pos()
+    if duration_ms <= 0:
+        mouse_move_abs(x, y)
+        return True
+    steps = max(2, min(36, duration_ms // 12))
+    dt = (duration_ms / 1000.0) / steps
+    for i in range(1, steps + 1):
+        if abort_check is not None and abort_check():
+            return False
+        t = i / steps
+        # ease-out cubic
+        e = 1 - (1 - t) ** 3
+        mouse_move_abs(int(round(sx + (x - sx) * e)), int(round(sy + (y - sy) * e)))
+        time.sleep(dt)
+    return True
+
+
+_BUTTON_FLAGS = {
+    "left": (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+    "right": (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+    "middle": (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+}
+
+
+def click_at(
+    x: int,
+    y: int,
+    button: str = "left",
+    count: int = 1,
+    *,
+    duration_ms: int = 120,
+    abort_check=None,
+) -> bool:
+    down, up = _BUTTON_FLAGS.get(button, _BUTTON_FLAGS["left"])
+    if not smooth_move(x, y, duration_ms, abort_check):
+        return False
+    for i in range(max(1, int(count))):
+        if abort_check is not None and abort_check():
+            return False
+        _send(_mouse_input(down), _mouse_input(up))
+        if i + 1 < count:
+            time.sleep(0.06)
+    return True
+
+
+def drag_at(
+    x1: int,
+    y1: int,
+    x2: int,
+    y2: int,
+    *,
+    button: str = "left",
+    duration_ms: int = 320,
+    abort_check=None,
+) -> bool:
+    down, up = _BUTTON_FLAGS.get(button, _BUTTON_FLAGS["left"])
+    if not smooth_move(x1, y1, 100, abort_check):
+        return False
+    time.sleep(0.05)
+    _send(_mouse_input(down))
+    time.sleep(0.05)
+    steps = max(4, min(40, duration_ms // 12))
+    dt = (duration_ms / 1000.0) / steps
+    for i in range(1, steps + 1):
+        if abort_check is not None and abort_check():
+            break
+        t = i / steps
+        e = 1 - (1 - t) ** 2
+        mouse_move_abs(int(round(x1 + (x2 - x1) * e)), int(round(y1 + (y2 - y1) * e)))
+        time.sleep(dt)
+    time.sleep(0.04)
+    _send(_mouse_input(up))
+    return True
+
+
+def scroll_at(x: int, y: int, dx: int = 0, dy: int = 0) -> None:
+    """Scroll at a point. Positive dy = down, positive dx = right; units are wheel notches."""
+    mouse_move_abs(int(x), int(y))
+    time.sleep(0.02)
+    for _ in range(abs(int(dy))):
+        delta = -WHEEL_DELTA if dy > 0 else WHEEL_DELTA
+        _send(_mouse_input(MOUSEEVENTF_WHEEL, 0, 0, delta))
+        time.sleep(0.03)
+    for _ in range(abs(int(dx))):
+        delta = WHEEL_DELTA if dx > 0 else -WHEEL_DELTA
+        _send(_mouse_input(MOUSEEVENTF_HWHEEL, 0, 0, delta))
+        time.sleep(0.03)
+
+
+def scroll_at_pixels(x: int, y: int, dx_px: int | None = None, dy_px: int | None = None) -> None:
+    """Scroll using pixel-ish units (480 px ~ 3 notches) at a point."""
+    dy = int(round((dy_px or 0) / 160.0))
+    dx = int(round((dx_px or 0) / 160.0))
+    scroll_at(x, y, dx, dy)
+
+
+# ---------------------------------------------------------------------------
+# Keyboard
+# ---------------------------------------------------------------------------
+
+VK = {
+    "ctrl": 0x11,
+    "control": 0x11,
+    "alt": 0x12,
+    "shift": 0x10,
+    "win": 0x5B,
+    "windows": 0x5B,
+    "cmd": 0x5B,
+    "super": 0x5B,
+    "enter": 0x0D,
+    "return": 0x0D,
+    "esc": 0x1B,
+    "escape": 0x1B,
+    "tab": 0x09,
+    "space": 0x20,
+    "backspace": 0x08,
+    "back": 0x08,
+    "delete": 0x2E,
+    "del": 0x2E,
+    "insert": 0x2D,
+    "ins": 0x2D,
+    "home": 0x24,
+    "end": 0x23,
+    "pageup": 0x21,
+    "pgup": 0x21,
+    "pagedown": 0x22,
+    "pgdn": 0x22,
+    "up": 0x26,
+    "down": 0x28,
+    "left": 0x25,
+    "right": 0x27,
+    "capslock": 0x14,
+    "printscreen": 0x2C,
+    "prtsc": 0x2C,
+    "pause": 0x13,
+    "apps": 0x5D,
+    "plus": 0xBB,
+    "minus": 0xBD,
+}
+for _i in range(1, 13):
+    VK[f"f{_i}"] = 0x6F + _i
+
+EXTENDED_VKS = {
+    0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5,
+}
+
+
+def _vk_and_shift(token: str) -> tuple[int, bool]:
+    t = token.strip().lower()
+    if t in VK:
+        return VK[t], False
+    if len(t) == 1 and user32 is not None:
+        res = int(user32.VkKeyScanW(ord(t)))
+        if res != -1:
+            vk = res & 0xFF
+            shift = bool((res >> 8) & 1)
+            return vk, shift
+    raise ValueError(f"tecla desconhecida: {token!r}")
+
+
+def parse_key_combo(combo: str) -> list[str]:
+    tokens = [t.strip() for t in str(combo).replace(" ", "+").split("+") if t.strip()]
+    if not tokens:
+        raise ValueError("combo de teclas vazio")
+    # Validate eagerly.
+    for tok in tokens:
+        _vk_and_shift(tok)
+    return tokens
+
+
+def press_combo(combo: str, hold_ms: int = 25) -> None:
+    tokens = parse_key_combo(combo)
+    mods = {"ctrl", "control", "alt", "shift", "win", "windows", "cmd", "super"}
+    downs: list[int] = []
+    ups: list[int] = []
+    shift_extra = False
+    try:
+        # Modifiers press in order.
+        for tok in tokens[:-1]:
+            vk, _ = _vk_and_shift(tok)
+            downs.append(vk)
+        key_vk, need_shift = _vk_and_shift(tokens[-1])
+        if need_shift and not any(_vk_and_shift(m)[0] == 0x10 for m in tokens[:-1]):
+            downs.insert(0, 0x10)
+            shift_extra = True
+        ups = list(reversed(downs + [key_vk]))
+        _ = shift_extra, mods
+        for vk in downs:
+            flags = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
+            _send(_key_input(vk, flags | 0))
+            time.sleep(0.01)
+        kflags = KEYEVENTF_EXTENDEDKEY if key_vk in EXTENDED_VKS else 0
+        _send(_key_input(key_vk, kflags))
+        time.sleep(hold_ms / 1000.0)
+        _send(_key_input(key_vk, kflags | KEYEVENTF_KEYUP))
+        for vk in ups:
+            flags = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
+            _send(_key_input(vk, flags | KEYEVENTF_KEYUP))
+            time.sleep(0.008)
+    except Exception:
+        # Best effort release of anything pressed.
+        for vk in ups:
+            try:
+                _send(_key_input(vk, KEYEVENTF_KEYUP | (KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0)))
+            except Exception:
+                pass
+        raise
+
+
+def type_text(text: str, interval_s: float = 0.004) -> None:
+    """Type arbitrary unicode text via KEYEVENTF_UNICODE (accents, emoji, CJK OK)."""
+    if not text:
+        return
+    for ch in text:
+        if ch == "\r":
+            continue
+        if ch == "\n":
+            press_combo("enter")
+            continue
+        if ch == "\t":
+            press_combo("tab")
+            continue
+        units = ch.encode("utf-16-le")
+        for i in range(0, len(units), 2):
+            unit = int.from_bytes(units[i : i + 2], "little")
+            _send(_key_input(0, KEYEVENTF_UNICODE, unit))
+            _send(_key_input(0, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, unit))
+            time.sleep(interval_s)

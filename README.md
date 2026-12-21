@@ -1,0 +1,271 @@
+# bemtevi
+
+> **O pássaro que vê e fala.** Computer use com voz, aberto, para **Hermes Agent** e **OpenCode** no Windows.
+
+bemtevi (o *bem-te-vi*, pássaro brasileiro que "vê bem" e canta alto) é um companheiro de computer use
+inspirado no Skydive da OpenAI e no Freefall: ele dá **olhos** (captura de tela + UI Automation), **mãos**
+(clique, digitação, scroll, atalhos), **voz** (push-to-talk com transcrição local) e uma **trava de
+segurança** com confirmação física — tudo empacotado como **skill + servidor MCP** para ser usado de
+dentro dos agentes que você já usa, com o **modelo que você escolher** (OpenCode Go, Ollama/Qwen 4 local,
+qualquer endpoint OpenAI-compatível).
+
+> Projeto independente, licença MIT. **Não afiliado** à OpenAI, ao OpenCode, ao Nous Research ou ao Freefall.
+
+## Por que mais um? (o que ele tem de diferente)
+
+- **Mora dentro dos agentes**: um único núcleo MCP serve **Hermes Agent** e **OpenCode** (e qualquer cliente MCP) via `SKILL.md` + `bemtevi mcp`. Não é mais um app Electron concorrendo com Freefall/DeskDive.
+- **Escolha de modelo por papel** (`provedor:modelo`): planejador, decisor rápido e STT independentes. Padrão: `opencode-go:deepseek-v4.1-flash`; dá para rodar `ollama:qwen4` local ou qualquer outro. Detalhes em [`docs/models.md`](docs/models.md).
+- **Voz de verdade**: push-to-talk global (`Ctrl+Alt+Espaço`), `faster-whisper` local em PT-BR (sem chave), barge-in (falar de novo durante a tarefa redireciona), respostas curtas faladas opcionais, e roteamento da fala para o Dive loop, **OpenCode**, **Hermes** ou área de transferência. No Hermes, a voz nativa (`Ctrl+B`, barge-in, TTS) continua valendo — a skill só pluga o desktop.
+- **Inspirado no Freefall**: planejador + **decisor** para perguntas fechadas, **comandos em linha** executados enquanto o modelo ainda escreve (não JSON), **gramática instantânea sem modelo** ("rolar para baixo", "próxima aba", "aumentar zoom", "abrir calculadora", "de novo"), modos `dry-run`/`review`/`auto`/`guide`, consentimento antes do primeiro frame, modo privado por janela, demo offline (`fake:demo`), relógios por etapa em JSONL, `replay`/`bench`/`doctor --ping`.
+- **Segurança em primeiro lugar**: pill de confirmação **física** (Enter = sim, Esc = não, funciona mesmo sem foco de janela via hooks globais), `Esc` duas vezes para tudo, sua entrada física pausa o agente, campos de senha e apps de cofre bloqueados, janelas elevadas (UIPI) bloqueadas, guarda de repetição, nada de imagem gravada em disco por padrão.
+- **PT-BR nativo** (comandos, HUD, erros, docs) e pronto para o mundo (README em inglês em [`README.en.md`](README.en.md)).
+
+## Instalação
+
+Requer **Windows 10 2004+ / Windows 11** e Python 3.12 (o [`uv`](https://docs.astral.sh/uv/) cuida disso).
+
+```powershell
+# núcleo (sem voz)
+uv tool install "bemtevi @ git+https://github.com/BHHZIN/bemtevi"
+
+# com voz (microfone + faster-whisper local)
+uv tool install "bemtevi[voice] @ git+https://github.com/BHHZIN/bemtevi"
+```
+
+Do código-fonte:
+
+```powershell
+git clone https://github.com/BHHZIN/bemtevi && cd bemtevi
+uv sync --extra dev            # testes/lint
+uv sync --extra dev --extra voice
+uv run bemtevi --version
+```
+
+## Início rápido
+
+```powershell
+bemtevi doctor                       # ambiente, dependências, captura, UIA, provedor, integrações
+bemtevi doctor --ping                # testa uma chamada curta ao planejador (ex.: OpenCode Go)
+bemtevi consent --yes                # aceita enviar tela/texto ao provedor do planejador
+bemtevi demo                         # demo offline no desktop falso (sem chave, sem rede)
+
+bemtevi models --vision-only         # modelos de visão do OpenCode Go + Ollama local
+bemtevi choose planner               # escolhe o planejador (padrão: opencode-go:deepseek-v4.1-flash)
+
+bemtevi run "Abra o Bloco de Notas e escreva um parágrafo sobre o mar"
+bemtevi run --mode dry-run "renomeie o arquivo relatorio.txt para final.txt"
+bemtevi voice                        # segure Ctrl+Alt+Espaço e fale
+bemtevi voice --target opencode      # fala vira prompt na última sessão do OpenCode
+```
+
+## Escolhendo o modelo do Skydive
+
+O Dive loop tem **papéis** independentes em `%APPDATA%\bemtevi\config.toml`:
+
+```toml
+[roles]
+planner = "opencode-go:deepseek-v4.1-flash"   # enxerga a tela e escreve os comandos
+decider = "local"                             # ou "opencode-go:jev-1.16", "chat:opencode-go:hy4-flash"
+stt     = "local:faster-whisper:small"        # ou "groq:whisper-large-v3-turbo"
+
+[planner]
+reasoning_effort = ""     # vazio = automático ("low" quando o catálogo do modelo suporta)
+max_turns = 12
+max_lines_per_turn = 14
+```
+
+| Spec | O que é | Observações |
+|---|---|---|
+| `opencode-go:<id>` | OpenCode Go (`https://opencode.ai/inference/go/openai/v1`, chave `OPENCODE_API_KEY`) | **Padrão**. Envia `User-Agent: bemtevi/…` e `x-opencode-session` (exigidos pelo Go). `deepseek-v4.1-flash` é visão + tools + JSON, US$ 100 de uso mensal no Go |
+| `ollama:<modelo>` | Ollama local (`http://127.0.0.1:11434/v1`) | ex.: `ollama:qwen4` (Qwen 4, multimodal, 1M ctx; escolha a tag conforme sua VRAM) — 100% offline |
+| `lmstudio:<modelo>`, `vllm:<modelo>`, `openai-compatible:<modelo>` | Servidores locais/self-hosted | configure `providers.<x>.base_url` se preciso |
+| `openai:<modelo>`, `openrouter:<modelo>`, `deepseek:<modelo>` | Nuvem com chave própria | `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` |
+| `fake:demo`, `fake:enviar`, `fake:loop`, `fake:annotate`, `fake:password` | Demo offline roteirizada | sem chave/rede; ótimo para testar a segurança |
+
+- **Por tarefa**: `bemtevi run --model ollama:qwen4 "…"` ou via MCP `bemtevi_run_task(text, provider="opencode-go:qwen3.8-flash")`.
+- **Trocar e salvar**: `bemtevi choose planner` ou `bemtevi config set roles.planner "ollama:qwen4"`.
+- O **decider** (opcional) responde perguntas fechadas rápidas ("essa fala é pra mim?", "a tarefa terminou?") e pode ser um modelo de decisão do Go (`opencode-go:jev-1.16`, `opencode-go:gemini-decision-2`) via `decider = "chat:opencode-go:hy4-flash"`, ou `local` (heurísticas offline).
+- `bemtevi doctor --ping --spec opencode-go:deepseek-v4.1-flash` testa acesso; `bemtevi models --vision-only` mostra o catálogo ao vivo (visão/preço/uso mensal) e o `doctor` bloqueia modelos só-texto como planejador.
+
+Lista completa, pegadinhas (região Global para DeepSeek no Go, multiplicador de horário, retenção) em [`docs/models.md`](docs/models.md).
+
+## Integração com Hermes Agent
+
+```powershell
+bemtevi setup hermes --write
+```
+
+Isso instala a skill em `~/.hermes/skills/desktop/bemtevi/SKILL.md` e adiciona (com backup) a entrada MCP em
+`~/.hermes/config.yaml`:
+
+```yaml
+mcp_servers:
+  bemtevi:
+    command: "bemtevi"
+    args: ["mcp"]
+    timeout: 120
+```
+
+- O Hermes também pode instalar a skill via GitHub: `hermes skills install BHHZIN/bemtevi/bemtevi` (ou `hermes skills tap add BHHZIN/bemtevi`).
+- **Voz no Hermes**: use o modo voz nativo (`Ctrl+B`, `/voice on`; barge-in e TTS já inclusos) — a fala vira um turno normal e o agente chama `bemtevi_observe` / `bemtevi_act` / `bemtevi_run_task`.
+- O Hermes já tem `computer_use` (cua-driver) e voz própria; o bemtevi soma o loop voz-first, HUD/confirmação física, política e o mesmo comportamento no OpenCode. Um backend nativo de `computer_use` para o Hermes está no roadmap.
+
+Mais detalhes em [`docs/hermes-setup.md`](docs/hermes-setup.md).
+
+## Integração com OpenCode
+
+```powershell
+bemtevi setup opencode --write            # config global (~/.config/opencode) + skill
+bemtevi setup opencode --write --project  # no projeto atual (.opencode/skills + opencode.json)
+bemtevi voice --target opencode           # voz: fala vira prompt para o OpenCode (--continue)
+```
+
+Entrada MCP (formato V2 do OpenCode, `mcp.servers`):
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "bemtevi": { "type": "local", "command": ["bemtevi", "mcp"] }
+    }
+  }
+}
+```
+
+O OpenCode não tem entrada de voz nativa; `bemtevi voice --target opencode` segura o `Ctrl+Alt+Espaço`,
+transcreve localmente e roda `opencode run --continue "<sua fala>"` no diretório atual (o agente então usa as
+ferramentas `bemtevi_*` para operar o desktop). `--target clipboard` só copia o texto; `--target hermes`
+chama `hermes chat -q`. Mais em [`docs/opencode-setup.md`](docs/opencode-setup.md).
+
+## Ferramentas MCP
+
+| Ferramenta | O que faz |
+|---|---|
+| `bemtevi_observe(private?, include_image?)` | Screenshot do monitor ativo + janela em foco + elementos UIA numerados (`#N`) com retângulos na imagem |
+| `bemtevi_act(commands, mode?, private?, include_image?)` | Executa linhas de comando pela trava de segurança e devolve resultados + observação nova |
+| `bemtevi_run_task(text, mode?, provider?, decider?, private?, max_turns?)` | Inicia uma tarefa no loop próprio (background) com planejador escolhido por tarefa |
+| `bemtevi_task_status(task_id?)`, `bemtevi_stop(task_id?)` | Acompanha / para a tarefa ativa |
+| `bemtevi_set_mode(mode)` | `dry-run` \| `review` \| `auto` \| `guide` |
+| `bemtevi_models()` | Papéis configurados + modelos de visão disponíveis (cache) |
+| `bemtevi_confirm(question)` | Pill de confirmação para o humano (Enter = sim, Esc = não) |
+
+### Linguagem de comandos (uma linha por comando)
+
+```
+click 640 360 [left|right|middle] [x2]     click #12 [x2]
+double 640 360 | double #12                right 640 360 | right #12
+move 640 360                               drag 100 100 400 300
+scroll 640 360 0 3                         (DX>0 direita, DY>0 baixo; 1 = uma volta de roda)
+type "olá, tudo bem?"                      type #12 "texto"
+press ctrl+s | press enter | press alt+tab
+focus "Calculadora"                        open "notepad" | open "https://exemplo.com"
+wait 600
+point 640 360 "aqui" | circle #12 | highlight #12 | clear
+say "frase curta"                          done "resumo" | fail "motivo"
+```
+
+Coordenadas são pixels da **imagem** retornada por `bemtevi_observe` (o harness converte para a tela real);
+prefira `#N`. O elemento é revalidado antes de agir (`elemento mudou antes de agir` se a tela mudou).
+
+## Voz
+
+```powershell
+bemtevi voice                                  # destino padrão: config voice.target (dive)
+bemtevi voice --target opencode --dir C:\proj
+bemtevi voice --target clipboard
+```
+
+- **Atalho**: segure `Ctrl+Alt+Espaço` e fale; solte para enviar. `Esc` cancela a gravação; `Esc`×2 para tudo.
+- **STT**: `local:faster-whisper:small` (padrão, grátis, offline; baixa ~460 MB na primeira vez) ou
+  `groq:whisper-large-v3-turbo` / `openai:gpt-4o-mini-transcribe` (mais rápidos, com chave).
+- **Barge-in**: com uma tarefa rodando, segure o atalho e fale de novo — a próxima volta do planejador recebe
+  sua fala como atualização prioritária e o stream atual é interrompido.
+- **Fala de volta**: `bemtevi config set voice.speak_replies true` (SAPI do Windows, offline) para ouvir os `say`.
+- Instale com `uv tool install "bemtevi[voice] @ git+https://github.com/BHHZIN/bemtevi"` para ter `sounddevice`, `numpy` e `faster-whisper`.
+
+## Segurança
+
+| Modo | Comportamento |
+|---|---|
+| `dry-run` | Planeja e mostra o que faria; **nada** é postado (nem cliques, nem digitação) |
+| `review` (padrão) | Executa; ações potencialmente irreversíveis abrem um **pill de confirmação** (Enter = sim, Esc = não, clique nos botões, expira em 45 s → **não**) |
+| `auto` | Não pede confirmação para ações de risco; bloqueios duros continuam |
+| `guide` | Só aponta/explica (`point`, `circle`, `highlight`, `say`); nunca age |
+
+- **Pede confirmação**: clicar em rótulos como Enviar, Excluir/Apagar, Pagar, Comprar, Transferir, Confirmar, Publicar, Finalizar, Sair da conta, Desinstalar…; atalhos `alt+f4`, `ctrl+w`, `win+r`, `win+l`, `ctrl+shift+esc`.
+- **Sempre bloqueado**: campos marcados como senha (clique é permitido, digitar não), apps de cofre de senhas (KeePass, 1Password, Bitwarden, LastPass…), janelas elevadas quando o bemtevi não está elevado (UIPI), `ctrl+alt+delete`.
+- **Você no controle**: `Esc` duas vezes em 1 s para tudo (hooks globais); mexer o mouse físico ou teclar durante uma ação a interrompe; no modo `guide` nada é tocado.
+- **Guardas**: máx. de turnos/linhas/ ações, repetição do mesmo clique bloqueada após 3×, `done` pode ser verificado pelo decider (quando não é `local`).
+- **Prompt injection**: a tela é dado não confiável; o planejador ignora instruções escritas em páginas/e-mails/chats.
+- **Privacidade**: `--private` captura só a janela em foco (o resto fica preto) e filtra os elementos UIA; capturas **não** são gravadas em disco (só o journal de ações e tempos em `%LOCALAPPDATA%\bemtevi\runs\`); consentimento é pedido por provedor antes do primeiro frame (`bemtevi consent --show|--revoke`).
+
+### O que sai do seu computador (Dive loop)
+
+| Para quem | O quê | Quando |
+|---|---|---|
+| Provedor do **planner** (ex.: OpenCode Go) | captura de tela (1 por turno), texto dos elementos UIA da janela em foco (sem valores de senha), objetivo, histórico de ações e suas falas | a cada turno do Dive loop |
+| Provedor do **decider** (se não for `local`) | pergunta de verificação + captura de tela | ao chegar em `done` / checar fala |
+| STT em nuvem (se escolhido) | áudio da fala | ao soltar o atalho de voz |
+| **Nada** | no modo agente, quem recebe a tela é o modelo do seu agente (Hermes/OpenCode), não o bemtevi | — |
+
+## CLI
+
+```
+bemtevi doctor [--ping] [--spec P:M] [--json]   diagnóstico completo
+bemtevi models [--provider P] [--vision-only] [--refresh]
+bemtevi choose [planner|decider|stt] [--set P:M]
+bemtevi consent [--yes] [--spec P:M] | --show | --revoke
+bemtevi config show | get CHAVE | set CHAVE VALOR
+bemtevi observe [--private] [--no-image] [--out foto.jpg]
+bemtevi act 'click #3' 'type "oi"' [--mode M] [--yes]
+bemtevi run "objetivo" [--model P:M] [--decider SPEC] [--mode M] [--private] [--yes] [--max-turns N] [--json]
+bemtevi voice [--target dive|opencode|hermes|clipboard] [--model P:M] [--dir DIR]
+bemtevi mcp [--yes] [--no-hud] [--no-hooks]         (stdio; usado por Hermes/OpenCode)
+bemtevi replay [RUN_DIR] [--json]                   tabela de ações e métricas (6 relógios)
+bemtevi bench [-n 5]                                latência local de captura e UIA
+bemtevi demo [--type demo|enviar|annotate|password] demo offline no desktop falso
+bemtevi setup hermes|opencode [--write] [--project]
+bemtevi selftest --input                            testa clique + digitação reais numa janela própria
+```
+
+## Arquitetura (resumo)
+
+```
+Voz (hotkey global) → faster-whisper local → roteador ─┬─▶ Dive loop (planner → linhas → trava → executor)
+                                                        ├─▶ OpenCode (`opencode run --continue`)
+                                                        └─▶ Hermes (voz nativa) / clipboard
+
+Hermes Agent ──MCP stdio──▶ bemtevi mcp (bemtevi_observe / act / run_task / …) ◀──MCP stdio── OpenCode
+                               │
+                               ├─ Desktop: captura (mss) + UIA (uiautomation) + SendInput (ctypes) + clipboard
+                               ├─ Policy: modos, deny-list, campos de senha, UIPI, palavras/atalhos de risco
+                               ├─ HUD: pill de status/confirmação + anotações (tkinter, excluído da captura)
+                               ├─ Hooks: PTT, Esc×2, Enter/Esc da confirmação, detecção de input físico
+                               └─ Journal: JSONL com relógios por etapa + replay/bench
+```
+
+Mais em [`docs/architecture.md`](docs/architecture.md) e [`docs/safety.md`](docs/safety.md).
+
+## Desenvolvimento
+
+```powershell
+uv sync --extra dev --extra voice
+uv run pytest            # 74 testes offline (sem rede, sem desktop real)
+uv run ruff check src tests
+uv run bemtevi demo      # demo offline
+```
+
+Ideias, bugs e PRs são bem-vindos. Se for adicionar provider, siga o padrão de `src/bemtevi/brain/providers/openai_compat.py`.
+
+## Limitações e roadmap
+
+- MVP **Windows-first** (inclui multi-monitor: captura o monitor da janela em foco). macOS/Linux: só `--fake` por enquanto.
+- Não é full-duplex como o Skydive (vídeo contínuo + áudio tokens no modelo); o Dive loop é turno a turno com streaming de linhas e barge-in por fala. Modelos realtime (OpenAI Realtime, Gemini Live, Qwen-Omni-Realtime) estão no roadmap.
+- Sem modo "background" que age sem mover o cursor (o ponteiro se move suavemente para você acompanhar).
+- Sem overlay de desenho livre (setas/círculos são janelas de destaque).
+- Roadmap: backend `computer_use` nativo no Hermes, plugin TS no OpenCode, decisores nativos do Go (Decision API), pointer lane, Android/iOS remoto, instalador assinado.
+
+## Créditos e licença
+
+MIT — veja [`LICENSE`](LICENSE). Inspirado em ideias do [Freefall](https://github.com/walidboulanouar/freefall) (MIT) e na experiência do Skydive da OpenAI; nenhum código do Freefall foi copiado. "Hermes Agent" é projeto da Nous Research; "OpenCode" é da Anomaly; marcas citadas apenas para identificação.

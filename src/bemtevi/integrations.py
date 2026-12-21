@@ -1,0 +1,494 @@
+"""Hermes Agent and OpenCode integration: skill install + MCP config snippets/writers (YAML/JSONC aware)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+from .config import Config  # re-exported for convenience
+
+# ---------------------------------------------------------------------------
+# resources / snippets
+# ---------------------------------------------------------------------------
+
+def skill_text() -> str:
+    """Canonical SKILL.md text: repo tap path first, then wheel resource."""
+    here = Path(__file__).resolve()
+    candidates = [
+        here.parents[2] / "skills" / "bemtevi" / "SKILL.md",  # src/bemtevi/integrations.py -> repo root
+        here.parent / "resources" / "SKILL.md",  # wheel force-include
+    ]
+    for p in candidates:
+        if p.exists():
+            return p.read_text(encoding="utf-8")
+    return "# bemtevi\n\n(SKILL.md não encontrado nesta instalação)"
+
+
+def mcp_command() -> tuple[str, list[str]]:
+    """Console command that starts the MCP server (falls back to python -m when not on PATH)."""
+    exe = shutil.which("bemtevi")
+    if exe:
+        return exe, ["mcp"]
+    return sys.executable, ["-m", "bemtevi", "mcp"]
+
+
+def hermes_home() -> Path:
+    return Path(os.environ.get("HERMES_HOME", "~/.hermes")).expanduser()
+
+
+def opencode_config_dir() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / "opencode"
+
+
+def hermes_block(indent: str = "  ") -> str:
+    cmd, args = mcp_command()
+    args_yaml = "[" + ", ".join(json.dumps(a) for a in args) + "]"
+    return (
+        f"{indent}bemtevi:\n"
+        f"{indent}  command: {json.dumps(cmd)}\n"
+        f"{indent}  args: {args_yaml}\n"
+        f"{indent}  timeout: 120\n"
+    )
+
+
+def hermes_snippet() -> str:
+    return "mcp_servers:\n" + hermes_block("  ")
+
+
+def opencode_server_entry(*, flat: bool = False) -> dict[str, Any]:
+    cmd, args = mcp_command()
+    entry: dict[str, Any] = {"type": "local", "command": [cmd, *args]}
+    if flat:
+        entry["enabled"] = True
+    return entry
+
+
+def opencode_snippet() -> str:
+    return json.dumps(
+        {"$schema": "https://opencode.ai/config.json", "mcp": {"servers": {"bemtevi": opencode_server_entry()}}},
+        indent=2,
+        ensure_ascii=False,
+    )
+
+
+def _write_skill(dest_dir: Path) -> Path:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    p = dest_dir / "SKILL.md"
+    p.write_text(skill_text(), encoding="utf-8")
+    return p
+
+
+# ---------------------------------------------------------------------------
+# JSONC helpers (comments + trailing commas, text-preserving insertion)
+# ---------------------------------------------------------------------------
+
+def strip_jsonc(text: str) -> str:
+    out: list[str] = []
+    i, n = 0, len(text)
+    in_str = False
+    while i < n:
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                in_str = False
+            i += 1
+            continue
+        if c == '"':
+            in_str = True
+            out.append(c)
+            i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] not in "\r\n":
+                i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+
+
+def parse_jsonc(text: str) -> Any:
+    return json.loads(strip_jsonc(text))
+
+
+def _skip_ws_comments(text: str, i: int) -> int:
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c in " \t\r\n":
+            i += 1
+        elif c == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] not in "\r\n":
+                i += 1
+        elif c == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+        else:
+            break
+    return i
+
+
+def find_matching_brace(text: str, open_idx: int) -> int:
+    """Given text[open_idx] in '{[' return the index of its matching closing bracket (-1 if none)."""
+    depth = 0
+    i, n = open_idx, len(text)
+    in_str = False
+    while i < n:
+        c = text[i]
+        if in_str:
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                in_str = False
+            i += 1
+            continue
+        if c == '"':
+            in_str = True
+            i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] not in "\r\n":
+                i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        if c in "{[":
+            depth += 1
+        elif c in "}]":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def find_matching_open(text: str, close_idx: int) -> int:
+    """Forward scan with a bracket stack: index of the bracket matching text[close_idx] (-1 if none)."""
+    stack: list[int] = []
+    i, n = 0, len(text)
+    in_str = False
+    while i < n:
+        c = text[i]
+        if in_str:
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                in_str = False
+            i += 1
+            continue
+        if c == '"':
+            in_str = True
+            i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] not in "\r\n":
+                i += 1
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        if c in "{[":
+            stack.append(i)
+        elif c in "}]":
+            if stack:
+                opened = stack.pop()
+                if i == close_idx:
+                    return opened
+        i += 1
+    return -1
+
+
+def _line_indent(text: str, idx: int) -> str:
+    start = text.rfind("\n", 0, idx) + 1
+    m = re.match(r"[ \t]*", text[start:idx])
+    return m.group(0) if m else ""
+
+
+def _insert_into_object(text: str, member: str, close_idx: int) -> str | None:
+    """Insert `member` (e.g. '"bemtevi": {...}') as the last member of the object closing at close_idx."""
+    open_idx = find_matching_open(text, close_idx)
+    if open_idx < 0:
+        return None
+    inner = _skip_ws_comments(text, open_idx + 1)
+    has_content = inner < close_idx
+    line_start = text.rfind("\n", 0, close_idx) + 1
+    closing_on_own_line = text[line_start:close_idx].strip() == ""
+    if closing_on_own_line:
+        base_indent = _line_indent(text, close_idx)
+        child_indent = base_indent + "  "
+        before = text[:line_start].rstrip()
+        if before.endswith(","):
+            before = before[:-1].rstrip()
+        if has_content:
+            return before + ",\n" + child_indent + member + "\n" + base_indent + "}" + text[close_idx + 1 :]
+        return before + "\n" + child_indent + member + "\n" + base_indent + "}" + text[close_idx + 1 :]
+    before = text[:close_idx].rstrip()
+    sep = "" if before.endswith("{") else ", "
+    return before + sep + member + " " + text[close_idx:]
+
+
+def _find_key_object(text: str, key: str, start: int = 0, end: int | None = None) -> tuple[int, int] | None:
+    region = text[start:end] if end else text[start:]
+    m = re.search(r'"' + re.escape(key) + r'"\s*:\s*\{', region)
+    if not m:
+        return None
+    open_idx = start + m.end() - 1
+    close_idx = find_matching_brace(text, open_idx)
+    if close_idx < 0:
+        return None
+    return (open_idx, close_idx)
+
+
+def _root_close(text: str) -> tuple[int, int] | None:
+    open_idx = _skip_ws_comments(text, 0)
+    if open_idx >= len(text) or text[open_idx] != "{":
+        return None
+    close_idx = find_matching_brace(text, open_idx)
+    if close_idx < 0:
+        return None
+    return (open_idx, close_idx)
+
+
+def _merge_opencode_text(text: str, entry_flat: dict[str, Any], entry_nested: dict[str, Any]) -> tuple[str | None, str]:
+    """Insert the bemtevi MCP server into JSON/JSONC text, following the file's existing schema style."""
+    try:
+        data = parse_jsonc(text)
+    except Exception as exc:
+        return None, f"config do OpenCode não é JSON/JSONC válido ({exc}); adicione manualmente"
+    if not isinstance(data, dict):
+        return None, "config do OpenCode não é um objeto JSON; adicione manualmente"
+    mcp = data.get("mcp")
+    # V2 style: mcp.servers.<name>
+    if isinstance(mcp, dict) and isinstance(mcp.get("servers"), dict) and not any(
+        isinstance(v, dict) and v.get("type") for k, v in mcp.items() if k != "servers"
+    ):
+        if "bemtevi" in mcp["servers"]:
+            return None, "config já tem mcp.servers.bemtevi; nada alterado"
+        rng = _find_key_object(text, "servers")
+        if not rng:
+            return None, "não localizei o bloco mcp.servers no texto; adicione manualmente"
+        new_text = _insert_into_object(text, '"bemtevi": ' + json.dumps(entry_nested, ensure_ascii=False), rng[1])
+        return (new_text, "mcp.servers") if new_text else (None, "não consegui inserir em mcp.servers")
+    # Legacy/flat style (OpenCode 1.19.x): mcp.<name>
+    if isinstance(mcp, dict) and all(isinstance(v, dict) for v in mcp.values()):
+        if "bemtevi" in mcp:
+            return None, "config já tem mcp.bemtevi; nada alterado"
+        rng = _find_key_object(text, "mcp")
+        if not rng:
+            return None, "não localizei o bloco mcp no texto; adicione manualmente"
+        new_text = _insert_into_object(text, '"bemtevi": ' + json.dumps(entry_flat, ensure_ascii=False), rng[1])
+        return (new_text, "mcp") if new_text else (None, "não consegui inserir em mcp")
+    if mcp is not None:
+        return None, "chave mcp em formato inesperado; adicione manualmente"
+    # No mcp key yet -> add a new nested block before the root closing brace.
+    root = _root_close(text)
+    if not root:
+        return None, "não localizei o objeto raiz do JSON; adicione manualmente"
+    member = (
+        '"mcp": {\n'
+        '    "servers": {\n'
+        '      "bemtevi": ' + json.dumps(entry_nested, ensure_ascii=False) + "\n"
+        "    }\n"
+        "  }"
+    )
+    new_text = _insert_into_object(text, member, root[1])
+    return (new_text, "mcp.servers") if new_text else (None, "não consegui inserir o bloco mcp")
+
+
+def _find_opencode_file(base: Path, names: tuple[str, ...]) -> Path | None:
+    for name in names:
+        p = base / name
+        if p.exists():
+            return p
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Hermes
+# ---------------------------------------------------------------------------
+
+def _merge_hermes_yaml(text: str) -> tuple[str | None, str]:
+    import yaml
+
+    try:
+        data = yaml.safe_load(text) or {}
+    except Exception as exc:
+        return None, f"config.yaml atual não é YAML válido ({exc}); edite manualmente"
+    if not isinstance(data, dict):
+        return None, "config.yaml inesperado; edite manualmente"
+    servers = data.get("mcp_servers")
+    if isinstance(servers, dict) and "bemtevi" in servers:
+        return None, "config.yaml já tem mcp_servers.bemtevi; nada alterado"
+    block = hermes_block("  ")
+    if servers is None:
+        new_text = text.rstrip() + "\n\nmcp_servers:\n" + block
+    elif isinstance(servers, dict):
+        m = re.search(r"(?m)^mcp_servers:\s*(#.*)?\r?\n", text)
+        if not m:
+            return None, "mcp_servers está em formato inline; adicione a entrada bemtevi manualmente"
+        new_text = text[: m.end()] + block + text[m.end() :]
+    else:
+        return None, "mcp_servers em formato inesperado; adicione manualmente"
+    try:
+        parsed = yaml.safe_load(new_text)
+        if not isinstance(parsed.get("mcp_servers"), dict) or "bemtevi" not in parsed["mcp_servers"]:
+            return None, "validação do YAML falhou; nada alterado"
+    except Exception as exc:
+        return None, f"o YAML resultante não seria válido ({exc}); nada alterado"
+    return new_text, "ok"
+
+
+def setup_hermes(*, write: bool = False) -> dict[str, Any]:
+    home = hermes_home()
+    skill_path = _write_skill(home / "skills" / "desktop" / "bemtevi")
+    cfg_path = home / "config.yaml"
+    snippet = hermes_snippet()
+    wrote_config = False
+    note = "cole o trecho abaixo em ~/.hermes/config.yaml (ou rode com --write)"
+    if write:
+        try:
+            if cfg_path.exists():
+                original = cfg_path.read_text(encoding="utf-8")
+                new_text, msg = _merge_hermes_yaml(original)
+                if new_text is not None:
+                    backup = cfg_path.with_suffix(".yaml.bak")
+                    backup.write_text(original, encoding="utf-8")
+                    cfg_path.write_text(new_text, encoding="utf-8")
+                    wrote_config = True
+                    note = f"entrada bemtevi adicionada a {cfg_path} (backup em {backup.name})"
+                else:
+                    note = msg
+            else:
+                cfg_path.parent.mkdir(parents=True, exist_ok=True)
+                cfg_path.write_text(snippet, encoding="utf-8")
+                wrote_config = True
+                note = f"config.yaml criado em {cfg_path}"
+        except Exception as exc:
+            note = f"não consegui escrever config.yaml ({exc}); adicione manualmente"
+    return {"skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config, "note": note}
+
+
+# ---------------------------------------------------------------------------
+# OpenCode
+# ---------------------------------------------------------------------------
+
+def setup_opencode(*, write: bool = False, project_dir: str | None = None) -> dict[str, Any]:
+    if project_dir:
+        base = Path(project_dir).expanduser().resolve()
+        skill_path = _write_skill(base / ".opencode" / "skills" / "bemtevi")
+    else:
+        base = opencode_config_dir()
+        skill_path = _write_skill(base / "skills" / "bemtevi")
+    existing = _find_opencode_file(base, ("opencode.jsonc", "opencode.json"))
+    cfg_path = existing or (base / "opencode.json")
+    snippet = opencode_snippet()
+    wrote_config = False
+    note = "junte o trecho abaixo no seu opencode.json(c) (chave mcp.servers.bemtevi, ou mcp.bemtevi em versões antigas)"
+    if write:
+        try:
+            entry_nested = opencode_server_entry(flat=False)
+            entry_flat = opencode_server_entry(flat=True)
+            if cfg_path.exists():
+                original = cfg_path.read_text(encoding="utf-8")
+                new_text, msg = _merge_opencode_text(original, entry_flat, entry_nested)
+                if new_text is not None:
+                    try:
+                        parsed = parse_jsonc(new_text)
+                        m = parsed.get("mcp", {})
+                        found = (isinstance(m.get("servers"), dict) and "bemtevi" in m["servers"]) or (
+                            "bemtevi" in m and isinstance(m.get("bemtevi"), dict)
+                        )
+                        if not found:
+                            raise ValueError("bemtevi não encontrado após inserção")
+                    except Exception as exc:
+                        note = f"inserção em {cfg_path.name} não validou ({exc}); adicione manualmente"
+                        new_text = None
+                if new_text is not None:
+                    backup = cfg_path.with_suffix(cfg_path.suffix + ".bak")
+                    backup.write_text(original, encoding="utf-8")
+                    cfg_path.write_text(new_text, encoding="utf-8")
+                    wrote_config = True
+                    note = f"entrada bemtevi ({msg}) gravada em {cfg_path} (backup em {backup.name})"
+                else:
+                    note = msg
+            else:
+                cfg_path.parent.mkdir(parents=True, exist_ok=True)
+                cfg_path.write_text(snippet + "\n", encoding="utf-8")
+                wrote_config = True
+                note = f"{cfg_path.name} criado em {cfg_path}"
+        except Exception as exc:
+            note = f"não consegui escrever {cfg_path} ({exc}); adicione manualmente"
+    return {"skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config, "note": note}
+
+
+def _oc_cfg_has_bemtevi(p: Path) -> bool:
+    if not p.exists():
+        return False
+    try:
+        d = parse_jsonc(p.read_text(encoding="utf-8"))
+        m = d.get("mcp") if isinstance(d, dict) else None
+        if not isinstance(m, dict):
+            return False
+        return "bemtevi" in m or (isinstance(m.get("servers"), dict) and "bemtevi" in m["servers"])
+    except Exception:
+        return False
+
+
+def integration_status() -> dict[str, Any]:
+    h = hermes_home()
+    h_skill = h / "skills" / "desktop" / "bemtevi" / "SKILL.md"
+    h_cfg = h / "config.yaml"
+    h_cfg_ok = False
+    if h_cfg.exists():
+        try:
+            import yaml
+
+            data = yaml.safe_load(h_cfg.read_text(encoding="utf-8")) or {}
+            h_cfg_ok = isinstance(data.get("mcp_servers"), dict) and "bemtevi" in data["mcp_servers"]
+        except Exception:
+            pass
+    gdir = opencode_config_dir()
+    gskill = gdir / "skills" / "bemtevi" / "SKILL.md"
+    gcfg = _find_opencode_file(gdir, ("opencode.jsonc", "opencode.json"))
+    lskill = Path.cwd() / ".opencode" / "skills" / "bemtevi" / "SKILL.md"
+    lcfg = _find_opencode_file(Path.cwd(), ("opencode.jsonc", "opencode.json"))
+    oc_cfg_ok = bool((gcfg and _oc_cfg_has_bemtevi(gcfg)) or (lcfg and _oc_cfg_has_bemtevi(lcfg)))
+    return {
+        "hermes_skill": h_skill.exists(),
+        "hermes_config": h_cfg_ok,
+        "opencode_skill": gskill.exists() or lskill.exists(),
+        "opencode_config": oc_cfg_ok,
+    }
+
+
+__all__ = [
+    "skill_text", "mcp_command", "hermes_snippet", "opencode_snippet", "opencode_server_entry",
+    "setup_hermes", "setup_opencode", "integration_status", "parse_jsonc", "strip_jsonc", "Config",
+]

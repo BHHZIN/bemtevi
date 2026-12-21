@@ -1,0 +1,291 @@
+"""Configuration, paths and model/provider presets for bemtevi."""
+
+from __future__ import annotations
+
+import copy
+import os
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any
+
+APP_NAME = "bemtevi"
+
+DEFAULT_DENY_APPS = [
+    "keepass*",
+    "keepassxc*",
+    "1password*",
+    "bitwarden*",
+    "dashlane*",
+    "lastpass*",
+    "enpass*",
+    "protonpass*",
+    "roboform*",
+    "login *",
+    "logonui*",
+    "consent.exe",
+]
+
+DEFAULT_RISKY_WORDS = [
+    "enviar", "send", "postar", "publicar", "publish", "tweetar", "tweet",
+    "excluir", "delete", "apagar", "remover", "erase", "deletar",
+    "pagar", "pay", "pagamento", "comprar", "buy", "checkout", "finalizar compra", "place order",
+    "transferir", "transfer", "confirmar compra", "confirm purchase",
+    "excluir permanentemente", "permanentemente", "permanently",
+    "formatar", "format", "uninstall", "desinstalar",
+    "desligar", "shutdown", "reiniciar", "restart", "resetar", "reset",
+    "trocar senha", "change password", "redefinir senha",
+    "sair da conta", "sign out", "log out", "bloquear", "block",
+    "denunciar", "report", "encerrar", "finalizar", "concluir", "submit",
+    "confirmar", "confirm", "concordo", "aceito", "i agree", "accept",
+]
+
+DEFAULT_RISKY_KEYS = ["alt+f4", "ctrl+w", "ctrl+shift+w", "win+l", "win+r", "win+x", "ctrl+shift+esc"]
+
+DEFAULTS: dict[str, Any] = {
+    "roles": {
+        "planner": "opencode-go:deepseek-v4.1-flash",
+        "decider": "local",
+        "stt": "local:faster-whisper:small",
+        "pointer": "off",
+    },
+    "planner": {
+        "reasoning_effort": "",
+        "max_turns": 12,
+        "max_lines_per_turn": 14,
+        "max_tokens": 1200,
+        "timeout_s": 90,
+        "temperature": None,
+    },
+    "providers": {
+        "opencode_go": {
+            "base_url": "https://opencode.ai/inference/go/openai/v1",
+            "models_url": "https://opencode.ai/inference/go/v1/models",
+            "api_key_env": "OPENCODE_API_KEY",
+        },
+        "ollama": {"base_url": "http://127.0.0.1:11434/v1"},
+        "lmstudio": {"base_url": "http://127.0.0.1:1234/v1"},
+        "vllm": {"base_url": "http://127.0.0.1:8000/v1"},
+        "openai_compatible": {"base_url": "", "api_key_env": "OPENAI_COMPATIBLE_API_KEY"},
+        "openai": {"base_url": "https://api.openai.com/v1", "api_key_env": "OPENAI_API_KEY"},
+        "openrouter": {"base_url": "https://openrouter.ai/api/v1", "api_key_env": "OPENROUTER_API_KEY"},
+        "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key_env": "DEEPSEEK_API_KEY"},
+    },
+    "safety": {
+        "mode": "review",
+        "private": False,
+        "confirm_timeout_s": 45,
+        "smooth_mouse_ms": 140,
+        "deny_apps": list(DEFAULT_DENY_APPS),
+        "risky_words": list(DEFAULT_RISKY_WORDS),
+        "risky_keys": list(DEFAULT_RISKY_KEYS),
+        "max_actions": 60,
+        "max_runtime_s": 600,
+        "repeat_click_limit": 3,
+    },
+    "capture": {"max_width": 1280, "quality": 72, "cursor": True, "max_elements": 120},
+    "voice": {
+        "hotkey": "ctrl+alt+space",
+        "language": "pt",
+        "target": "dive",
+        "speak_replies": False,
+        "tts_voice": "",
+        "sample_rate": 16000,
+        "max_record_s": 30,
+    },
+    "hud": {"enabled": True},
+}
+
+
+def _base_dir() -> Path:
+    env = os.environ.get("BEMTEVI_HOME")
+    if env:
+        return Path(env).expanduser()
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        return Path(appdata) / APP_NAME
+    return Path.home() / ".config" / APP_NAME
+
+
+def _data_root() -> Path:
+    env = os.environ.get("BEMTEVI_HOME")
+    if env:
+        return Path(env).expanduser()
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local) / APP_NAME
+    return Path.home() / ".local" / "share" / APP_NAME
+
+
+def config_dir() -> Path:
+    d = _base_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def data_dir() -> Path:
+    d = _data_root()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def config_path() -> Path:
+    return config_dir() / "config.toml"
+
+
+def runs_dir() -> Path:
+    d = data_dir() / "runs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def cache_dir() -> Path:
+    d = data_dir() / "cache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (override or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def load_env_file(path: Path | None = None) -> None:
+    """Load KEY=VALUE lines from <config_dir>/.env without overriding real env vars."""
+    p = path or (config_dir() / ".env")
+    if not p.exists():
+        return
+    try:
+        for line in p.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in os.environ:
+                os.environ[k] = v
+    except Exception:
+        pass
+
+
+def _toml_value(v: Any) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    if v is None:
+        return '""'
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
+    s = str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return f'"{s}"'
+
+
+def dumps_toml(data: dict[str, Any]) -> str:
+    lines: list[str] = []
+
+    def emit(prefix: list[str], table: dict[str, Any]) -> None:
+        scalars = {k: v for k, v in table.items() if not isinstance(v, dict)}
+        tables = {k: v for k, v in table.items() if isinstance(v, dict)}
+        if prefix:
+            lines.append("")
+            lines.append("[" + ".".join(prefix) + "]")
+        for k, v in scalars.items():
+            lines.append(f"{k} = {_toml_value(v)}")
+        for k, sub in tables.items():
+            emit(prefix + [k], sub)
+
+    emit([], data)
+    return "\n".join(lines).strip() + "\n"
+
+
+class Config:
+    """Merged, dotted-path accessible configuration."""
+
+    def __init__(self, data: dict[str, Any] | None = None, path: Path | None = None):
+        self.path = path or config_path()
+        self.data = _deep_merge(DEFAULTS, data or {})
+
+    @classmethod
+    def load(cls) -> Config:
+        load_env_file()
+        p = config_path()
+        data: dict[str, Any] = {}
+        if p.exists():
+            try:
+                data = tomllib.loads(p.read_text(encoding="utf-8"))
+            except Exception as e:  # corrupt config should not brick the CLI
+                print(f"[bemtevi] aviso: config inválido em {p}: {e}", file=sys.stderr)
+                data = {}
+        return cls(data, p)
+
+    def get(self, path: str, default: Any = None) -> Any:
+        cur: Any = self.data
+        for part in path.split("."):
+            if not isinstance(cur, dict) or part not in cur:
+                return default
+            cur = cur[part]
+        return cur
+
+    def set(self, path: str, value: Any) -> None:
+        parts = path.split(".")
+        cur = self.data
+        for part in parts[:-1]:
+            nxt = cur.get(part)
+            if not isinstance(nxt, dict):
+                nxt = {}
+                cur[part] = nxt
+            cur = nxt
+        cur[parts[-1]] = value
+
+    def save(self) -> Path:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(dumps_toml(self.data), encoding="utf-8")
+        return self.path
+
+    def role(self, name: str) -> str:
+        return str(self.get(f"roles.{name}", "") or "")
+
+    def provider_cfg(self, provider_id: str) -> dict[str, Any]:
+        key = provider_id.replace("-", "_")
+        return dict(self.get(f"providers.{key}", {}) or {})
+
+
+# Provider presets for the `provider:model` syntax. All are OpenAI-compatible chat endpoints
+# except `fake` (offline scripted demo) and `anthropic`/`gemini` (not in MVP).
+PROVIDER_IDS = ["opencode-go", "ollama", "lmstudio", "vllm", "openai-compatible", "openai", "openrouter", "deepseek", "fake"]
+
+PROVIDER_ALIASES = {
+    "go": "opencode-go",
+    "opencode": "opencode-go",
+    "opencode_go": "opencode-go",
+    "openai_compatible": "openai-compatible",
+    "lm-studio": "lmstudio",
+    "demo": "fake",
+}
+
+
+def normalize_provider_id(pid: str) -> str:
+    p = (pid or "").strip().lower()
+    return PROVIDER_ALIASES.get(p, p)
+
+
+def split_spec(spec: str) -> tuple[str, str]:
+    """'opencode-go:deepseek-v4.1-flash' -> ('opencode-go', 'deepseek-v4.1-flash')."""
+    s = (spec or "").strip()
+    if ":" not in s:
+        raise ValueError(f"especificação de modelo inválida (use provedor:modelo): {spec!r}")
+    pid, model = s.split(":", 1)
+    pid = normalize_provider_id(pid)
+    if pid not in PROVIDER_IDS:
+        raise ValueError(f"provedor desconhecido: {pid!r} (disponíveis: {', '.join(PROVIDER_IDS)})")
+    model = model.strip()
+    if not model:
+        raise ValueError(f"modelo vazio em {spec!r}")
+    return pid, model

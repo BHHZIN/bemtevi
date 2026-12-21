@@ -1,0 +1,211 @@
+"""MCP server (stdio) exposing bemtevi's desktop tools to Hermes Agent, OpenCode and any MCP client."""
+
+from __future__ import annotations
+
+import base64
+import json
+from typing import Any
+
+from mcp import types as mcp_types
+
+from .core.grammar import parse_line
+from .core.policy import mode_from_str
+from .core.types import CommandParseError, Mode
+from .runtime import Runtime
+
+MCP_INSTRUCTIONS = (
+    "bemtevi gives you eyes and hands on a Windows desktop: screen captures, UI Automation elements, "
+    "click/type/scroll with a safety gate (risky actions show a confirmation pill to the human). "
+    "Load the `bemtevi` skill for the workflow. Always call bemtevi_observe before bemtevi_act, prefer element "
+    "references (#N) over pixel coordinates, keep batches short and re-observe after actions that change the screen."
+)
+
+
+def _text(text: str) -> mcp_types.TextContent:
+    return mcp_types.TextContent(type="text", text=text)
+
+
+def _image(jpeg: bytes, mime: str = "image/jpeg") -> mcp_types.ImageContent:
+    return mcp_types.ImageContent(type="image", data=base64.b64encode(jpeg).decode("ascii"), mimeType=mime)
+
+
+def _image_content(obs, text: str) -> list[Any]:
+    out: list[Any] = [_text(text)]
+    if obs.image:
+        out.append(_image(obs.image, obs.image_mime))
+    return out
+
+
+def build_server(runtime: Runtime):
+    try:
+        from mcp.server.mcpserver import MCPServer  # mcp >= 2
+    except Exception:  # pragma: no cover - mcp 1.x
+        from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
+
+    cfg = runtime.config
+    srv = MCPServer("bemtevi", instructions=MCP_INSTRUCTIONS)
+
+    def _mode(mode: str | None) -> Mode:
+        return mode_from_str(mode or getattr(runtime, "mode_override", None) or cfg.get("safety.mode"), Mode.REVIEW)
+
+    def _observe(private: bool = False, include_image: bool = True):
+        return runtime.desktop.observe(
+            private=bool(private) or bool(cfg.get("safety.private", False)),
+            include_image=include_image,
+            include_elements=True,
+            max_width=int(cfg.get("capture.max_width", 1280)),
+            max_elements=int(cfg.get("capture.max_elements", 120)),
+        )
+
+    @srv.tool(
+        name="bemtevi_observe",
+        description=(
+            "Observe the desktop: returns a screenshot of the active monitor (or only the focused window with "
+            "private=true) plus the foreground window and numbered UI Automation elements (#N) with their image-space "
+            "rectangles. Call this before acting and whenever the screen changes."
+        ),
+    )
+    def bemtevi_observe(private: bool = False, include_image: bool = True) -> list[Any]:
+        obs = _observe(private=private, include_image=include_image)
+        text = obs.text_summary() + "\n\nNext: call bemtevi_act with command lines like `click #3` or `type \"olá\"`."
+        return _image_content(obs, text)
+
+    @srv.tool(
+        name="bemtevi_act",
+        description=(
+            "Execute command lines on the desktop through the safety gate (risky actions may show a confirmation "
+            "pill to the human). Pass one command per line, e.g.:\n"
+            "click #12\n"
+            "type \"olá mundo\"\n"
+            "press ctrl+s\n"
+            "scroll 640 360 0 3\n"
+            "wait 400\n"
+            "Commands: click X Y|#N [left|right|middle] [xN], double, right, move X Y, drag X1 Y1 X2 Y2, "
+            "scroll X Y DX DY, type [\"text\"] | type #N \"text\", press ctrl+s, focus \"window title\", "
+            "open \"notepad\", wait MS, say \"...\", point/circle/highlight/clear, done \"summary\", fail \"reason\". "
+            "Coordinates are screenshot pixels from the latest bemtevi_observe; prefer #N refs. Returns per-command "
+            "results and a fresh observation."
+        ),
+    )
+    def bemtevi_act(commands: str, mode: str = "", private: bool = False, include_image: bool = True) -> list[Any]:
+        use_mode = _mode(mode or None)
+        obs = _observe(private=private, include_image=False)
+        lines = [ln.strip() for ln in str(commands or "").splitlines() if ln.strip()]
+        if not lines:
+            return _image_content(obs, "nenhum comando recebido")
+        report: list[str] = []
+        for raw in lines[:24]:
+            try:
+                cmd = parse_line(raw)
+            except CommandParseError as exc:
+                report.append(f"- {raw[:120]!r} -> INVALIDO: {exc}")
+                continue
+            decision, result = runtime.executor.execute(cmd, obs, use_mode, allow_confirm=True)
+            if result.dry_run:
+                state = f"dry-run ({result.detail})"
+            elif result.denied:
+                state = f"DENIED ({result.detail})"
+            elif result.ok:
+                state = f"ok {result.ms}ms" + (f" ({result.detail})" if result.detail else "")
+            else:
+                state = f"FAILED ({result.detail})"
+            report.append(f"- {raw[:160]!r} -> {state}")
+            if cmd.kind in ("click", "double", "right", "type", "press", "focus", "open", "drag"):
+                obs = _observe(private=private, include_image=False)
+        fresh = _observe(private=private, include_image=include_image)
+        text = "RESULTADOS:\n" + "\n".join(report) + "\n\nOBSERVAÇÃO ATUAL:\n" + fresh.text_summary()
+        return _image_content(fresh, text)
+
+    @srv.tool(
+        name="bemtevi_run_task",
+        description=(
+            "Start a hands-free Dive task in the background: bemtevi's own planner model loops "
+            "(observe → command lines → safety gate → execute), optionally with voice/barge-in. "
+            "Pass provider like 'opencode-go:deepseek-v4.1-flash' or 'ollama:qwen4' to override the planner for this "
+            "task, and decider like 'local' or 'opencode-go:jev-1.16'. Returns a task_id; poll bemtevi_task_status. "
+            "Simple instant commands (scroll, next tab, zoom, press key, open app) run with no model at all."
+        ),
+    )
+    def bemtevi_run_task(
+        text: str, mode: str = "", provider: str = "", decider: str = "", private: bool = False, max_turns: int = 0
+    ) -> str:
+        res = runtime.run_goal(
+            text,
+            mode=_mode(mode or None),
+            planner=provider or None,
+            decider=decider or None,
+            private=True if private else None,
+            background=True,
+            use_instant=True,
+            interactive=False,
+            max_turns=max_turns or None,
+        )
+        return json.dumps(res, ensure_ascii=False)
+
+    @srv.tool(name="bemtevi_task_status", description="Status of a Dive task (task_id optional: active or latest task).")
+    def bemtevi_task_status(task_id: str = "") -> str:
+        t = runtime.get_task(task_id or None)
+        if t is None:
+            return json.dumps({"status": "none", "detail": "nenhuma tarefa ainda"})
+        return json.dumps(t.snapshot(), ensure_ascii=False)
+
+    @srv.tool(name="bemtevi_stop", description="Stop the active Dive task (or the given task_id).")
+    def bemtevi_stop(task_id: str = "") -> str:
+        stopped = runtime.stop_active(task_id or None)
+        return json.dumps({"stopped": stopped})
+
+    @srv.tool(name="bemtevi_set_mode", description="Switch the default safety mode: dry-run, review, auto or guide.")
+    def bemtevi_set_mode(mode: str) -> str:
+        m = mode_from_str(mode, None)  # type: ignore[arg-type]
+        if m is None:
+            return json.dumps({"ok": False, "error": "modo inválido (use dry-run, review, auto ou guide)"})
+        runtime.mode_override = m.value  # type: ignore[attr-defined]
+        return json.dumps({"ok": True, "mode": m.value})
+
+    @srv.tool(name="bemtevi_models", description="List the configured planner/decider roles and the vision models available (cached catalog).")
+    def bemtevi_models() -> str:
+        from .brain.providers.registry import list_all_models
+
+        lines = [
+            f"planner={cfg.role('planner')}",
+            f"decider={cfg.role('decider')}",
+            f"stt={cfg.role('stt')}",
+            f"mode={getattr(runtime, 'mode_override', None) or cfg.get('safety.mode')}",
+            "",
+        ]
+        data = list_all_models(cfg, ["opencode-go", "ollama", "fake"], refresh=False)
+        for pid, entry in data.items():
+            lines.append(f"[{pid}]" + (f" erro: {entry['error']}" if entry.get("error") else ""))
+            for card in entry.get("models", []):
+                if not card.vision and pid != "fake":
+                    continue
+                lines.append(f"  {card.spec}  visao={'sim' if card.vision else 'nao'}  preco={card.price_str()}  go_mensal={card.usage_str()}")
+        return "\n".join(lines)
+
+    @srv.tool(name="bemtevi_confirm", description="Ask the human to confirm something using the on-screen pill (Enter=yes, Esc=no).")
+    def bemtevi_confirm(question: str) -> str:
+        timeout = float(cfg.get("safety.confirm_timeout_s", 45))
+        ok = runtime.hud.ask_confirm(str(question)[:150], timeout_s=timeout)
+        return "yes" if ok else "no"
+
+    return srv
+
+
+def run_mcp(
+    *,
+    fake: bool = False,
+    headless: bool = False,
+    no_hooks: bool = False,
+    assume_yes: bool = False,
+    config=None,
+) -> int:
+    from .config import Config
+
+    cfg = config or Config.load()
+    rt = Runtime(cfg, fake=fake, headless=headless, no_hooks=no_hooks, assume_yes=assume_yes)
+    srv = build_server(rt)
+    try:
+        srv.run("stdio")
+        return 0
+    finally:
+        rt.stop()

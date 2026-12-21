@@ -1,0 +1,304 @@
+"""Runtime: wires config, desktop, HUD, input monitor, policy, executor and background tasks."""
+
+from __future__ import annotations
+
+import sys
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from .brain.decider import make_decider
+from .brain.loop import DiveRunner
+from .brain.providers.base import ProviderError
+from .brain.providers.registry import create_provider, new_session_id
+from .config import Config, runs_dir
+from .core.consent import ensure_consent
+from .core.desktop import WindowsDesktop
+from .core.executor import Executor
+from .core.fake import FakeDesktop
+from .core.grammar import InstantGrammar
+from .core.hooks import InputMonitor, NullMonitor
+from .core.journal import RunJournal, new_run
+from .core.overlay import BaseHUD, NullHUD, TkHUD, create_hud
+from .core.policy import PolicyEngine, mode_from_str
+from .core.types import Mode
+from .core.winapi import IS_WINDOWS
+
+
+def _eprint(*args: Any) -> None:
+    print(*args, file=sys.stderr)
+
+
+@dataclass
+class Task:
+    id: str
+    goal: str
+    mode: Mode
+    planner: str
+    decider: str
+    runner: DiveRunner
+    journal: RunJournal
+    thread: threading.Thread | None = None
+    created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
+    error: str = ""
+
+    def snapshot(self) -> dict[str, Any]:
+        r = self.runner
+        return {
+            "task_id": self.id,
+            "goal": self.goal,
+            "status": r.status,
+            "summary": r.summary or self.error,
+            "mode": self.mode.value,
+            "planner": self.planner,
+            "decider": self.decider,
+            "turns": r.turns_used,
+            "commands": r.command_count,
+            "say": r.say_lines[-3:],
+            "recent": r.history[-6:],
+            "run_dir": str(self.journal.run_dir),
+            "created_at": round(self.created_at, 3),
+            "updated_at": round(self.updated_at, 3),
+        }
+
+
+class Runtime:
+    def __init__(
+        self,
+        config: Config | None = None,
+        *,
+        desktop=None,
+        hud: BaseHUD | None = None,
+        monitor=None,
+        headless: bool = False,
+        no_hooks: bool = False,
+        fake: bool = False,
+        assume_yes: bool = False,
+    ):
+        self.config = config or Config.load()
+        self.fake = fake
+        self.headless = headless
+        self.assume_yes = assume_yes
+
+        if desktop is None:
+            if fake:
+                desktop = FakeDesktop()
+            elif IS_WINDOWS:
+                desktop = WindowsDesktop(
+                    max_width=int(self.config.get("capture.max_width", 1280)),
+                    max_elements=int(self.config.get("capture.max_elements", 120)),
+                    quality=int(self.config.get("capture.quality", 72)),
+                    cursor=bool(self.config.get("capture.cursor", True)),
+                )
+            else:
+                raise RuntimeError("o MVP do bemtevi opera no Windows; use --client fake para demo/testes offline")
+        self.desktop = desktop
+
+        if hud is None:
+            if headless or fake or not self.config.get("hud.enabled", True):
+                hud = NullHUD()
+            else:
+                hud = create_hud(True, headless=False)
+        self.hud: BaseHUD = hud
+
+        if monitor is None:
+            if headless or fake or no_hooks:
+                monitor = NullMonitor()
+            else:
+                monitor = InputMonitor(combo=str(self.config.get("voice.hotkey", "ctrl+alt+space")))
+        self.monitor = monitor
+
+        self.policy = PolicyEngine(self.config)
+        self.executor = Executor(self.desktop, self.policy, self.config, self.hud, self.monitor)
+        self.grammar = InstantGrammar()
+        self.session_id = new_session_id()
+        self.tasks: dict[str, Task] = {}
+        self._lock = threading.Lock()
+        self._started = False
+        try:
+            self.monitor.on_kill = self._on_kill
+        except Exception:
+            pass
+
+    # -- lifecycle -----------------------------------------------------------
+    def start(self) -> None:
+        if self._started:
+            return
+        self._started = True
+        if isinstance(self.hud, TkHUD) and not self.hud.ok:
+            self.hud.start()
+        if isinstance(self.monitor, InputMonitor):
+            self.monitor.start()
+            if not self.monitor.hooked:
+                _eprint("[bemtevi] aviso: não consegui instalar os hooks globais de teclado/mouse (Esc×2 pode não funcionar)")
+
+    def stop(self) -> None:
+        try:
+            if isinstance(self.monitor, InputMonitor):
+                self.monitor.stop()
+        except Exception:
+            pass
+        try:
+            if isinstance(self.hud, TkHUD):
+                self.hud.stop()
+        except Exception:
+            pass
+        self._started = False
+
+    def _on_kill(self) -> None:
+        self.stop_active()
+        try:
+            self.hud.status("Parado (Esc×2)", "error")
+        except Exception:
+            pass
+
+    # -- tasks ---------------------------------------------------------------
+    def active_task(self) -> Task | None:
+        with self._lock:
+            for t in reversed(list(self.tasks.values())):
+                if t.runner.status in ("running", "pending"):
+                    return t
+        return None
+
+    def latest_task(self) -> Task | None:
+        with self._lock:
+            vals = list(self.tasks.values())
+            return vals[-1] if vals else None
+
+    def get_task(self, task_id: str | None = None) -> Task | None:
+        if task_id:
+            with self._lock:
+                return self.tasks.get(task_id)
+        return self.active_task() or self.latest_task()
+
+    def stop_active(self, task_id: str | None = None) -> bool:
+        stopped = False
+        with self._lock:
+            targets = [self.tasks[task_id]] if task_id and task_id in self.tasks else list(self.tasks.values())
+        for t in targets:
+            if t.runner.status in ("running", "pending"):
+                t.runner.stop()
+                stopped = True
+        return stopped
+
+    def _prune_tasks(self) -> None:
+        if len(self.tasks) > 30:
+            for tid in list(self.tasks.keys())[:-30]:
+                t = self.tasks[tid]
+                if t.runner.status not in ("running", "pending"):
+                    self.tasks.pop(tid, None)
+
+    # -- goal execution ------------------------------------------------------
+    def run_goal(
+        self,
+        goal: str,
+        *,
+        mode: str | Mode | None = None,
+        planner: str | None = None,
+        decider: str | None = None,
+        private: bool | None = None,
+        use_instant: bool = True,
+        background: bool = False,
+        interactive: bool | None = None,
+        label: str | None = None,
+        max_turns: int | None = None,
+    ) -> dict[str, Any]:
+        goal = (goal or "").strip()
+        if not goal:
+            return {"status": "failed", "summary": "objetivo vazio"}
+        mode_obj = mode if isinstance(mode, Mode) else mode_from_str(mode or self.config.get("safety.mode"), Mode.REVIEW)
+        planner_spec = str(planner or self.config.role("planner"))
+        decider_spec = str(decider or self.config.role("decider"))
+
+        instant_cmds = None
+        if use_instant:
+            try:
+                instant_cmds = self.grammar.match(
+                    goal, pointer=self.desktop.cursor_pos(), screen_size=self.desktop.mon_rect()[2:4]
+                )
+            except Exception:
+                instant_cmds = None
+
+        journal = new_run(
+            runs_dir(),
+            label or goal or "task",
+            {
+                "goal": goal,
+                "mode": mode_obj.value,
+                "planner": "instant" if instant_cmds else planner_spec,
+                "decider": decider_spec,
+                "stt": self.config.role("stt"),
+                "private": bool(self.config.get("safety.private", False)) if private is None else bool(private),
+            },
+        )
+
+        provider = None
+        dec = None
+        if not instant_cmds:
+            try:
+                assume = self.assume_yes or (interactive is False)
+                if not ensure_consent(planner_spec, config=self.config, assume_yes=self.assume_yes, interactive=interactive):
+                    _ = assume
+                    raise ProviderError(
+                        "consentimento não registrado para enviar tela/texto ao provedor "
+                        f"({planner_spec}). Rode `bemtevi consent --yes` ou `bemtevi run ... --yes`."
+                    )
+                provider = create_provider(planner_spec, self.config, session_id=self.session_id)
+                dec = make_decider(decider_spec, self.config)
+            except Exception as exc:
+                msg = str(exc)
+                journal.add("error", message=msg[:500])
+                journal.finish("failed", summary=msg, duration_ms=0)
+                return {"status": "failed", "summary": msg, "run_dir": str(journal.run_dir)}
+
+        runner = DiveRunner(
+            goal,
+            desktop=self.desktop,
+            executor=self.executor,
+            config=self.config,
+            mode=mode_obj,
+            provider=provider,
+            decider=dec,
+            journal=journal,
+            hud=self.hud,
+            max_turns=max_turns,
+            private=private,
+            instant_commands=instant_cmds,
+        )
+        task = Task(
+            id="task_" + uuid.uuid4().hex[:8],
+            goal=goal,
+            mode=mode_obj,
+            planner="instant" if instant_cmds else planner_spec,
+            decider=decider_spec,
+            runner=runner,
+            journal=journal,
+        )
+        with self._lock:
+            self.tasks[task.id] = task
+            self._prune_tasks()
+
+        if background:
+            def _target() -> None:
+                try:
+                    task.runner.run()
+                except Exception as exc:  # pragma: no cover - defensive
+                    task.error = str(exc)
+                finally:
+                    task.updated_at = time.time()
+
+            t = threading.Thread(target=_target, name=f"bemtevi-{task.id}", daemon=True)
+            task.thread = t
+            t.start()
+            return {"task_id": task.id, "status": "running", "run_dir": str(journal.run_dir), "goal": goal}
+
+        try:
+            res = runner.run()
+        finally:
+            task.updated_at = time.time()
+        res = dict(res)
+        res.update({"task_id": task.id, "run_dir": str(journal.run_dir)})
+        return res

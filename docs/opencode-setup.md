@@ -1,0 +1,61 @@
+# OpenCode
+
+No OpenCode o bemtevi fornece:
+
+1. **Skill** `bemtevi` (`.opencode/skills/bemtevi/SKILL.md` ou `~/.config/opencode/skills/bemtevi/SKILL.md`);
+2. **Servidor MCP local** em `opencode.json` (formato V2: `mcp.servers`);
+3. **Voz** (o OpenCode não tem entrada de voz nativa): `bemtevi voice --target opencode`.
+
+## Instalação
+
+```powershell
+bemtevi setup opencode --write             # global: ~/.config/opencode/skills + ~/.config/opencode/opencode.json
+bemtevi setup opencode --write --project   # projeto atual: .opencode/skills + ./opencode.json
+```
+
+O `--write` faz backup do `opencode.json` antes de mesclar a entrada (se o arquivo for JSON puro; `.jsonc` com
+comentários é deixado intacto e o trecho é mostrado para colar).
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "bemtevi": {
+        "type": "local",
+        "command": ["bemtevi", "mcp"]
+      }
+    }
+  }
+}
+```
+
+Confira dentro do OpenCode com `/mcps` (deve aparecer `bemtevi` conectado) ou `opencode mcp list`.
+
+## Voz no OpenCode
+
+```powershell
+# num terminal, dentro do diretório do projeto:
+bemtevi voice --target opencode
+# ou com outra pasta de trabalho / modelo:
+bemtevi voice --target opencode --dir C:\projetos\meu-app --model opencode-go:deepseek-v4.1-flash
+```
+
+- Segure `Ctrl+Alt+Espaço`, fale e solte. O bemtevi transcreve localmente (`faster-whisper`, `voice.language = pt`)
+  e executa `opencode run --continue "<texto>"` no diretório informado (se `--continue` falhar por não haver
+  sessão anterior, tenta sem `--continue`).
+- O OpenCode então responde usando o modelo configurado nele (ex.: `opencode-go/deepseek-v4.1-flash`) e pode
+  chamar as ferramentas `bemtevi_*` para operar o desktop.
+- `--target dive` (padrão do `voice.target`) manda a fala para o Dive loop do próprio bemtevi;
+  `--target clipboard` só copia; `--target hermes` usa `hermes chat -q`.
+- Ajustes: `bemtevi config set voice.target opencode`, `voice.language`, `voice.hotkey`, `roles.stt`.
+
+## Dicas
+
+- Se você usa o OpenCode Go, o mesmo `OPENCODE_API_KEY` do ambiente serve para o OpenCode e para o planejador
+  do bemtevi (`roles.planner = "opencode-go:deepseek-v4.1-flash"`).
+- O OpenCode já tem concorrentes que o citam (ex.: iCode Dive). O diferencial do bemtevi aqui é ser o mesmo
+  núcleo para Hermes e OpenCode, com planejador/decisor escolhíveis, confirmação física e modo
+  privado/dry-run.
+- Permissões: em `opencode.jsonc` você pode restringir ferramentas por agente com regras de permissão
+  (`"action": "bemtevi_*"`), se quiser que só alguns agentes operem o desktop.

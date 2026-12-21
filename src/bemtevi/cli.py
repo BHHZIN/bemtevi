@@ -1,0 +1,852 @@
+"""bemtevi command line interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+import tomllib
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .config import Config, config_dir, config_path, dumps_toml, runs_dir, split_spec
+from .core.journal import format_replay, list_runs, load_events, summarize_events
+from .core.policy import mode_from_str
+from .core.types import Mode
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+
+def _out(text: str = "") -> None:
+    print(text)
+
+
+def _err(text: str) -> None:
+    print(text, file=sys.stderr)
+
+
+def _parse_value(raw: str) -> Any:
+    try:
+        return tomllib.loads(f"v = {raw}")["v"]
+    except Exception:
+        return raw
+
+
+def _resolve_run_dir(arg: str | None) -> Path | None:
+    if arg and arg not in ("--last", "last"):
+        p = Path(arg).expanduser()
+        if p.is_dir():
+            return p
+        cand = runs_dir() / arg
+        if cand.is_dir():
+            return cand
+    runs = list_runs(runs_dir())
+    return runs[0] if runs else None
+
+
+def _runtime_from_args(args: argparse.Namespace, *, for_voice: bool = False):
+    from .runtime import Runtime
+
+    cfg = Config.load()
+    return Runtime(
+        cfg,
+        fake=bool(getattr(args, "fake", False)),
+        headless=bool(getattr(args, "no_hud", False)),
+        no_hooks=bool(getattr(args, "no_hooks", False)),
+        assume_yes=bool(getattr(args, "yes", False)),
+    )
+
+
+# ---------------------------------------------------------------------------
+# doctor
+# ---------------------------------------------------------------------------
+
+def _check_provider_model(cfg: Config, spec: str, role: str) -> list[tuple[str, str, str]]:
+    """Return list of (level, title, detail) for a provider spec."""
+    from .brain.providers.registry import list_all_models
+
+    checks: list[tuple[str, str, str]] = []
+    try:
+        pid, model = split_spec(spec)
+    except Exception as exc:
+        return [("FAIL", f"{role}: spec inválida", f"{spec!r}: {exc}")]
+    checks.append(("OK", f"{role} configurado", spec))
+
+    if pid == "fake":
+        checks.append(("OK", f"{role}: demo offline", "não precisa de chave nem rede"))
+        return checks
+
+    if pid == "opencode-go":
+        key = os.environ.get("OPENCODE_API_KEY")
+        checks.append(("OK", "OPENCODE_API_KEY presente", "lida do ambiente") if key else ("FAIL", "OPENCODE_API_KEY ausente", "defina no ambiente (OpenCode Go)"))
+    elif pid == "ollama":
+        checks.append(("OK", f"{role}: Ollama local", "http://127.0.0.1:11434"))
+    else:
+        env_name = str(cfg.provider_cfg(pid).get("api_key_env") or f"{pid.upper()}_API_KEY")
+        if pid in ("lmstudio", "vllm", "openai-compatible"):
+            checks.append(("OK", f"{role}: endpoint compatível", env_name))
+        else:
+            key = os.environ.get(env_name)
+            checks.append(("OK", f"{env_name} presente", "lida do ambiente") if key else ("FAIL", f"{env_name} ausente", f"necessária para {spec}"))
+
+    try:
+        data = list_all_models(cfg, [pid], refresh=False)
+        entry = data.get(pid, {})
+        models = entry.get("models", [])
+        if entry.get("error") and not models:
+            lvl = "WARN" if pid == "ollama" else "FAIL"
+            checks.append((lvl, f"{role}: catálogo de {pid} indisponível", str(entry.get("error"))[:160]))
+        else:
+            card = next((c for c in models if c.id == model), None)
+            if card is None:
+                checks.append(("WARN", f"{role}: modelo não está no catálogo de {pid}", f"{model!r} — confira o id"))
+            else:
+                if role == "planner":
+                    if card.vision:
+                        checks.append(("OK", "modelo enxerga imagens (visão)", f"{card.name} — preço {card.price_str()}/1M, Go mensal {card.usage_str()}"))
+                    elif card.extra.get("vision_known", True):
+                        checks.append(("FAIL", "modelo NÃO aceita imagem", f"{card.name} é só texto; escolha um modelo de visão para o planner"))
+                    else:
+                        checks.append(("WARN", "visão do modelo não declarada", f"{card.name}: o catálogo não informa; teste com --ping ou use outro"))
+    except Exception as exc:
+        checks.append(("WARN", f"{role}: não consegui checar o catálogo", f"{type(exc).__name__}: {exc}"))
+    return checks
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    import importlib
+
+    cfg = Config.load()
+    checks: list[tuple[str, str, str]] = []
+
+    def add(level: str, title: str, detail: str = "") -> None:
+        checks.append((level, title, detail))
+
+    add("OK", "bemtevi", f"v{__version__} — Python {sys.version.split()[0]} em {sys.platform}")
+    if sys.platform != "win32":
+        add("FAIL", "plataforma", "o MVP roda no Windows 10/11; em outros SOs só o modo --fake funciona")
+    else:
+        try:
+            build = sys.getwindowsversion().build
+            add("OK" if build >= 19041 else "WARN", "Windows build", str(build))
+        except Exception:
+            pass
+        try:
+            from .core.winapi import enable_dpi_awareness
+
+            enable_dpi_awareness()
+            add("OK", "DPI awareness", "processo per-monitor DPI aware")
+        except Exception as exc:
+            add("WARN", "DPI awareness", str(exc))
+
+    for mod in ("mcp", "httpx", "yaml", "mss", "PIL", "pydantic"):
+        try:
+            importlib.import_module(mod)
+            add("OK", f"dependência {mod}", "importada")
+        except Exception as exc:
+            add("FAIL", f"dependência {mod}", str(exc)[:120])
+    for mod, what in (("uiautomation", "UI Automation"), ("win32gui", "pywin32")):
+        try:
+            importlib.import_module(mod)
+            add("OK" if sys.platform == "win32" else "WARN", f"dependência {mod}", what)
+        except Exception as exc:
+            add("WARN" if sys.platform != "win32" else "FAIL", f"dependência {mod}", str(exc)[:120])
+    # Optional voice stack
+    try:
+        import tkinter  # noqa: F401
+
+        add("OK", "HUD (tkinter)", "disponível")
+    except Exception as exc:
+        add("WARN", "HUD (tkinter)", f"indisponível: {exc}")
+    try:
+        from .voice.stt import stt_available
+
+        ok, detail = stt_available(cfg.role("stt"))
+        add("OK" if ok else "WARN", "STT", detail)
+    except Exception as exc:
+        add("WARN", "STT", str(exc))
+    try:
+        from .voice.listen import mic_available
+
+        ok, detail = mic_available()
+        add("OK" if ok else "WARN", "microfone", detail)
+    except Exception as exc:
+        add("WARN", "microfone", str(exc))
+
+    if sys.platform == "win32" and not args.offline:
+        try:
+            from .core.desktop import WindowsDesktop
+
+            desk = WindowsDesktop()
+            t0 = time.perf_counter()
+            obs = desk.observe(include_image=True, include_elements=True)
+            ms = int((time.perf_counter() - t0) * 1000)
+            add("OK", "captura + UIA", f"{obs.image_size[0]}x{obs.image_size[1]}px, {len(obs.elements)} elementos, {ms} ms (captura {obs.capture_ms} ms, UIA {obs.uia_ms} ms)")
+            if obs.foreground:
+                add("OK", "janela em foco", f"{obs.foreground.title[:48]!r} [{obs.foreground.process}]")
+            if not obs.elements:
+                add("WARN", "elementos UIA", "nenhum elemento lido da janela em foco (alguns apps expõem pouco)")
+        except Exception as exc:
+            add("WARN", "captura + UIA", f"{type(exc).__name__}: {exc}")
+
+    add("OK", "pasta de configuração", str(config_dir()))
+    add("OK", "config.toml", str(config_path()) if config_path().exists() else "não existe ainda (usando padrões)")
+
+    planner = args.spec or cfg.role("planner")
+    decider = cfg.role("decider")
+    checks.extend(_check_provider_model(cfg, planner, "planner"))
+    if decider and decider not in ("local", "off", "none") and not decider.startswith("local"):
+        checks.extend(_check_provider_model(cfg, decider, "decider"))
+    else:
+        add("OK", "decider", "local (heurísticas offline)")
+
+    # consent
+    from .core.consent import load_consents, provider_host
+
+    try:
+        pid, _ = split_spec(planner)
+        if pid == "fake":
+            add("OK", "consentimento", "demo offline não envia nada")
+        else:
+            key = f"{pid}@{provider_host(planner, cfg)}"
+            accepted = key in load_consents().get("accepted", [])
+            add("OK" if accepted else "WARN", "consentimento do provedor", "aceito" if accepted else "ainda não aceito — rode `bemtevi consent --yes`")
+    except Exception:
+        pass
+
+    from .integrations import integration_status
+
+    st = integration_status()
+    add("OK" if st["hermes_skill"] and st["hermes_config"] else "WARN", "Hermes Agent", f"skill={'ok' if st['hermes_skill'] else 'ausente'}, mcp={'ok' if st['hermes_config'] else 'ausente'} — `bemtevi setup hermes --write`")
+    add("OK" if st["opencode_skill"] and st["opencode_config"] else "WARN", "OpenCode", f"skill={'ok' if st['opencode_skill'] else 'ausente'}, mcp={'ok' if st['opencode_config'] else 'ausente'} — `bemtevi setup opencode --write`")
+
+    ping_result: dict[str, Any] | None = None
+    if args.ping:
+        from .brain.providers.registry import create_provider
+
+        spec = args.spec or planner
+        t0 = time.perf_counter()
+        try:
+            prov = create_provider(spec, cfg)
+            text = prov.chat(
+                [
+                    {"role": "system", "content": "Responda apenas: ok"},
+                    {"role": "user", "content": "ping"},
+                ],
+                max_tokens=200,
+                timeout_s=45,
+            ).strip()
+            ms = int((time.perf_counter() - t0) * 1000)
+            ping_result = {"spec": spec, "ok": True, "ms": ms, "reply": text[:80]}
+            add("OK", "ping", f"{spec} respondeu em {ms} ms: {text[:60]!r}")
+        except Exception as exc:
+            ping_result = {"spec": spec, "ok": False, "error": str(exc)[:200]}
+            add("FAIL", "ping", f"{spec}: {str(exc)[:160]}")
+
+    if args.json:
+        _out(json.dumps({"checks": [{"level": l, "title": t, "detail": d} for l, t, d in checks], "ping": ping_result}, ensure_ascii=False, indent=2))
+    else:
+        icon = {"OK": "[ok]  ", "WARN": "[aviso] ", "FAIL": "[falha] "}
+        for level, title, detail in checks:
+            _out(f"{icon.get(level, level)} {title}" + (f" — {detail}" if detail else ""))
+    return 1 if any(l == "FAIL" for l, _, _ in checks) else 0
+
+
+# ---------------------------------------------------------------------------
+# models / choose
+# ---------------------------------------------------------------------------
+
+def _print_models(cfg: Config, pids: list[str], refresh: bool, vision_only: bool) -> int:
+    from .brain.providers.registry import list_all_models
+
+    data = list_all_models(cfg, pids, refresh=refresh)
+    for pid, entry in data.items():
+        _out(f"\n[{pid}]" + (" (cache)" if entry.get("cached") else ""))
+        if entry.get("error"):
+            _out(f"  erro: {entry['error']}")
+        models = entry.get("models", [])
+        shown = 0
+        for c in models:
+            if vision_only and not c.vision:
+                continue
+            flags = []
+            if c.vision:
+                flags.append("visão")
+            if c.tools:
+                flags.append("tools")
+            if c.structured:
+                flags.append("json")
+            if c.featured:
+                flags.append("destaque")
+            extra = f"  go_mensal={c.usage_str()}" if pid == "opencode-go" else ""
+            _out(f"  {c.spec:<46} {'/'.join(flags) or '-':<26} preço={c.price_str()}{extra}")
+            shown += 1
+        local_only = [c for c in models if not c.vision and pid in ("opencode-go", "ollama")]
+        if vision_only and local_only:
+            _out("  (modelos só-texto omitidos: " + ", ".join(c.id for c in local_only[:12]) + ")")
+        if not models and not entry.get("error"):
+            _out("  (nenhum modelo)")
+        if not vision_only and shown == 0 and models:
+            pass
+    return 0
+
+
+def cmd_models(args: argparse.Namespace) -> int:
+    cfg = Config.load()
+    pids = [args.provider] if args.provider else ["opencode-go", "ollama", "fake"]
+    return _print_models(cfg, pids, bool(args.refresh), bool(args.vision_only))
+
+
+def cmd_choose(args: argparse.Namespace) -> int:
+    from .brain.providers.registry import list_all_models
+
+    cfg = Config.load()
+    role = (args.role or "planner").strip()
+    if role not in ("planner", "decider", "stt"):
+        _err("papel inválido (use planner, decider ou stt)")
+        return 2
+    if args.set:
+        spec = args.set.strip()
+        if role in ("planner", "decider"):
+            try:
+                split_spec(spec)
+            except Exception as exc:
+                _err(f"spec inválida: {exc}")
+                return 2
+            if role == "planner":
+                pid, model = split_spec(spec)
+                if pid != "fake":
+                    data = list_all_models(cfg, [pid], refresh=False)
+                    cards = data.get(pid, {}).get("models", [])
+                    card = next((c for c in cards if c.id == model), None)
+                    if card is not None and card.extra.get("vision_known", True) and not card.vision:
+                        _err(f"{spec} é só texto e não serve de planner (precisa enxergar a tela).")
+                        return 2
+                    if card is None and pid == "opencode-go":
+                        _err(f"aviso: {model!r} não apareceu no catálogo do OpenCode Go; salvando mesmo assim.")
+        cfg.set(f"roles.{role}", spec)
+        p = cfg.save()
+        _out(f"{role} = {spec}  (salvo em {p})")
+        return 0
+
+    # interactive picker
+    data = list_all_models(cfg, ["opencode-go", "ollama", "fake"] if role == "planner" else ["opencode-go", "fake"], refresh=bool(args.refresh))
+    options: list[str] = []
+    for pid, entry in data.items():
+        for c in entry.get("models", []):
+            if role == "planner" and not c.vision:
+                continue
+            opts = f"{c.spec}  [{('visão' if c.vision else 'texto')}; preço {c.price_str()}" + (f"; go_mensal {c.usage_str()}" if pid == "opencode-go" else "") + "]"
+            options.append((opts, c.spec))  # type: ignore[arg-type]
+        if entry.get("error"):
+            _err(f"[{pid}] {entry['error']}")
+    if role == "planner":
+        options.append(("fake:demo  [offline, sem chave]", "fake:demo"))
+    elif role == "decider":
+        options.insert(0, ("local  [heurísticas offline, padrão]", "local"))
+    if not options:
+        _err("nenhum modelo disponível para escolher (configure OPENCODE_API_KEY ou rode `ollama serve`)")
+        return 1
+    _out(f"Escolha o modelo para {role}:")
+    for i, (label, _spec) in enumerate(options, 1):
+        _out(f"  {i:2d}. {label}")
+    try:
+        raw = input("Número (ou Enter para cancelar): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        _out()
+        return 1
+    if not raw:
+        return 1
+    try:
+        idx = int(raw)
+        spec = options[idx - 1][1]
+    except Exception:
+        _err("escolha inválida")
+        return 1
+    cfg.set(f"roles.{role}", spec)
+    p = cfg.save()
+    _out(f"{role} = {spec}  (salvo em {p})")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# consent / config
+# ---------------------------------------------------------------------------
+
+def cmd_consent(args: argparse.Namespace) -> int:
+    from .core.consent import ensure_consent, load_consents, revoke_consents
+
+    cfg = Config.load()
+    if args.revoke:
+        revoke_consents()
+        _out("consentimentos revogados.")
+        return 0
+    if args.show or not args.yes:
+        data = load_consents()
+        _out("Consentimentos aceitos: " + (", ".join(data.get("accepted", [])) or "(nenhum)"))
+        if not args.yes:
+            return 0
+    spec = args.spec or cfg.role("planner")
+    ok = ensure_consent(spec, config=cfg, assume_yes=True)
+    _out(f"{spec}: {'aceito' if ok else 'não aceito'}")
+    return 0 if ok else 1
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    cfg = Config.load()
+    action = args.action
+    if action == "show":
+        _out(dumps_toml(cfg.data).rstrip())
+        return 0
+    if action == "get":
+        if not args.key:
+            _err("uso: bemtevi config get chave.da.config")
+            return 2
+        _out(json.dumps(cfg.get(args.key), ensure_ascii=False))
+        return 0
+    if action == "set":
+        if not args.key or args.value is None:
+            _err("uso: bemtevi config set chave valor")
+            return 2
+        cfg.set(args.key, _parse_value(args.value))
+        p = cfg.save()
+        _out(f"{args.key} = {json.dumps(cfg.get(args.key), ensure_ascii=False)}  (salvo em {p})")
+        return 0
+    if action == "edit":
+        p = cfg.save()
+        _out(f"Abra e edite: {p}")
+        return 0
+    return 2
+
+
+# ---------------------------------------------------------------------------
+# observe / act / run / voice / mcp
+# ---------------------------------------------------------------------------
+
+def cmd_observe(args: argparse.Namespace) -> int:
+    cfg = Config.load()
+    from .runtime import Runtime
+
+    rt = Runtime(cfg, fake=bool(args.fake), headless=True, no_hooks=True)
+    try:
+        obs = rt.desktop.observe(
+            private=bool(args.private),
+            include_image=not args.no_image,
+            include_elements=not args.no_elements,
+            max_width=int(cfg.get("capture.max_width", 1280)),
+            max_elements=int(cfg.get("capture.max_elements", 120)),
+        )
+        _out(obs.text_summary())
+        if args.out and obs.image:
+            Path(args.out).write_bytes(obs.image)
+            _out(f"\nimagem salva em {args.out} ({len(obs.image)} bytes)")
+        if args.json:
+            _out(json.dumps({"capture": obs.capture, "image_size": obs.image_size, "elements": [e.to_dict() for e in obs.elements], "foreground": obs.foreground.to_dict() if obs.foreground else None}, ensure_ascii=False))
+        return 0
+    finally:
+        rt.stop()
+
+
+def cmd_act(args: argparse.Namespace) -> int:
+    cfg = Config.load()
+    from .core.grammar import parse_line
+    from .core.types import CommandParseError
+
+    rt = _runtime_from_args(args)
+    rt.start()
+    try:
+        lines: list[str] = []
+        for chunk in args.commands or []:
+            lines.extend(str(chunk).splitlines())
+        if args.file:
+            lines.extend(Path(args.file).read_text(encoding="utf-8").splitlines())
+        lines = [ln.strip() for ln in lines if ln.strip()]
+        if not lines:
+            _err("nenhum comando (ex.: bemtevi act 'click #2' 'type \"oi\"')")
+            return 2
+        mode = mode_from_str(args.mode or cfg.get("safety.mode"), Mode.REVIEW)
+        obs = rt.desktop.observe(private=bool(args.private), include_image=False)
+        all_ok = True
+        for raw in lines:
+            try:
+                cmd = parse_line(raw)
+            except CommandParseError as exc:
+                _out(f"- {raw!r} -> INVÁLIDO: {exc}")
+                all_ok = False
+                continue
+            decision, result = rt.executor.execute(cmd, obs, mode, allow_confirm=True)
+            if result.dry_run:
+                state = f"dry-run ({result.detail})"
+            elif result.denied:
+                state = f"DENY ({result.detail})"
+                all_ok = False
+            elif result.ok:
+                state = f"ok {result.ms}ms" + (f" ({result.detail})" if result.detail else "")
+            else:
+                state = f"FALHOU ({result.detail})"
+                all_ok = False
+            _out(f"- {raw} -> {state}  [{decision.verdict.value}]")
+            if cmd.kind in ("click", "double", "right", "type", "press", "focus", "open", "drag"):
+                obs = rt.desktop.observe(private=bool(args.private), include_image=False)
+        return 0 if all_ok else 2
+    finally:
+        rt.stop()
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    goal = " ".join(args.goal or []).strip() or (args.text or "").strip()
+    if args.voice and not goal:
+        # Delegate to the voice daemon.
+        ns = argparse.Namespace(**vars(args))
+        return cmd_voice(ns)
+    if not goal and not sys.stdin.isatty():
+        goal = sys.stdin.read().strip()
+    if not goal:
+        _err('uso: bemtevi run "abra o bloco de notas e escreva olá"')
+        return 2
+    rt = _runtime_from_args(args)
+    rt.start()
+    try:
+        res = rt.run_goal(
+            goal,
+            mode=args.mode,
+            planner=args.model,
+            decider=args.decider,
+            private=True if args.private else None,
+            use_instant=not args.no_instant,
+            background=False,
+            interactive=None if sys.stdin.isatty() and not args.yes else False,
+            label=args.label,
+            max_turns=args.max_turns,
+        )
+        run_dir = res.get("run_dir")
+        if args.json:
+            _out(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            if run_dir and Path(run_dir).exists():
+                _out(format_replay(load_events(Path(run_dir))))
+            else:
+                _out(f"status={res.get('status')} resumo={res.get('summary')}")
+            _out(f"\nrun: {run_dir}")
+        status = res.get("status", "failed")
+        return 0 if status == "done" else (130 if status == "stopped" else 2)
+    finally:
+        rt.stop()
+
+
+def cmd_voice(args: argparse.Namespace) -> int:
+    rt = _runtime_from_args(args)
+    try:
+        from .voice.daemon import VoiceDaemon
+
+        daemon = VoiceDaemon(
+            rt,
+            target=getattr(args, "target", None),
+            planner=getattr(args, "model", None) or getattr(args, "provider", None),
+            decider=getattr(args, "decider", None),
+            mode=getattr(args, "mode", None),
+            cwd=getattr(args, "dir", None) or os.getcwd(),
+        )
+        return daemon.run()
+    finally:
+        rt.stop()
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from .config import Config
+    from .mcp_server import run_mcp
+
+    cfg = Config.load()
+    return run_mcp(
+        fake=bool(args.fake),
+        headless=bool(args.headless or args.no_hud),
+        no_hooks=bool(args.no_hooks),
+        assume_yes=bool(args.yes),
+        config=cfg,
+    )
+
+
+# ---------------------------------------------------------------------------
+# replay / bench / demo / setup / selftest
+# ---------------------------------------------------------------------------
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    run_dir = _resolve_run_dir(args.run)
+    if run_dir is None:
+        _err("nenhuma execução encontrada em " + str(runs_dir()))
+        return 1
+    events = load_events(run_dir)
+    if args.json:
+        _out(json.dumps({"run_dir": str(run_dir), "metrics": summarize_events(events)}, ensure_ascii=False, indent=2))
+    else:
+        _out(f"# {run_dir}")
+        _out(format_replay(events))
+    return 0
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    cfg = Config.load()
+    from .core.journal import percentile
+    from .runtime import Runtime
+
+    rt = Runtime(cfg, fake=bool(args.fake), headless=True, no_hooks=True)
+    caps: list[float] = []
+    uias: list[float] = []
+    try:
+        for _ in range(max(1, args.n)):
+            obs = rt.desktop.observe(include_image=True, include_elements=True)
+            caps.append(obs.capture_ms)
+            uias.append(obs.uia_ms)
+        _out(f"observações: {len(caps)} (fake={bool(args.fake)})")
+        _out(f"captura: p50={percentile(caps, 0.5):.0f} ms  p95={percentile(caps, 0.95):.0f} ms")
+        _out(f"UIA:     p50={percentile(uias, 0.5):.0f} ms  p95={percentile(uias, 0.95):.0f} ms")
+        return 0
+    finally:
+        rt.stop()
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    cfg = Config.load()
+    from .brain.decider import LocalDecider
+    from .brain.loop import DiveRunner
+    from .brain.providers.registry import create_provider
+    from .core.consent import ensure_consent
+    from .core.fake import FakeDesktop
+    from .core.journal import new_run
+    from .core.overlay import NullHUD
+    from .runtime import Runtime
+
+    type_ = args.type
+    desktop = FakeDesktop()
+    rt = Runtime(cfg, desktop=desktop, hud=NullHUD(), headless=True, no_hooks=True, fake=True)
+    spec = f"fake:{type_}"
+    ensure_consent(spec, config=cfg, assume_yes=True)
+    journal = new_run(runs_dir(), f"demo-{type_}", {"goal": f"(demo fake:{type_})", "mode": args.mode or "review", "planner": spec, "decider": "local", "demo": True})
+    runner = DiveRunner(
+        "demo",
+        desktop=desktop,
+        executor=rt.executor,
+        config=cfg,
+        mode=mode_from_str(args.mode or "review", Mode.REVIEW),
+        provider=create_provider(spec, cfg),
+        decider=LocalDecider(),
+        journal=journal,
+        hud=rt.hud,
+        max_turns=4,
+    )
+    res = runner.run()
+    _out(format_replay(load_events(Path(journal.run_dir))))
+    _out("\nchamadas no desktop falso: " + json.dumps(desktop.calls, ensure_ascii=False))
+    _out(f"status={res.get('status')} resumo={res.get('summary')}")
+    return 0 if res.get("status") == "done" else 2
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    from .integrations import setup_hermes, setup_opencode
+
+    if args.target == "hermes":
+        res = setup_hermes(write=bool(args.write))
+    else:
+        res = setup_opencode(write=bool(args.write), project_dir=args.project if args.project else None)
+    _out(f"skill instalada em: {res['skill']}")
+    _out(res["note"])
+    if not res["wrote_config"]:
+        _out("\n" + res["snippet"])
+    return 0
+
+
+def cmd_selftest(args: argparse.Namespace) -> int:
+    if not args.input:
+        _out("selftest sem --input: nada a fazer (use --input para testar digitação real numa janela própria)")
+        return 0
+    if sys.platform != "win32":
+        _err("selftest --input requer Windows")
+        return 2
+    import tkinter as tk
+
+    from .core import act
+    from .core.winapi import enable_dpi_awareness
+
+    enable_dpi_awareness()
+    root = tk.Tk()
+    root.title("bemtevi selftest")
+    root.geometry("520x120+200+200")
+    root.attributes("-topmost", True)
+    var = tk.StringVar()
+    entry = tk.Entry(root, textvariable=var, font=("Segoe UI", 14))
+    entry.pack(fill="x", padx=16, pady=24)
+    root.update()
+    root.lift()
+    root.focus_force()
+    entry.focus_set()
+    root.update()
+    ok = False
+    try:
+        # Windows may refuse SetForegroundWindow from a background process; a physical click
+        # inside the window both focuses it and exercises the mouse path.
+        cx = entry.winfo_rootx() + 40
+        cy = entry.winfo_rooty() + entry.winfo_height() // 2
+        act.click_at(cx, cy, "left", 1, duration_ms=40)
+        time.sleep(0.25)
+        root.update()
+        act.type_text("bemtevi 123 çãé")
+        time.sleep(0.4)
+        root.update()
+        ok = var.get() == "bemtevi 123 çãé"
+        detail = repr(var.get())
+    except Exception as exc:
+        detail = f"erro: {exc}"
+    try:
+        root.destroy()
+    except Exception:
+        pass
+    _out(f"selftest digitação: {'ok' if ok else 'FALHOU'} ({detail})")
+    return 0 if ok else 2
+
+
+# ---------------------------------------------------------------------------
+# parser
+# ---------------------------------------------------------------------------
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="bemtevi",
+        description="bemtevi — computer use com voz, aberto, para Hermes Agent e OpenCode (Windows).",
+    )
+    p.add_argument("--version", action="version", version=f"bemtevi {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def add_common_run(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVEDOR:MODELO", help="modelo planejador (ex.: opencode-go:deepseek-v4.1-flash, ollama:qwen4)")
+        sp.add_argument("--decider", metavar="SPEC", help="decisor rápido: local | opencode-go:jev-1.16 | chat:...")
+        sp.add_argument("--mode", choices=[m.value for m in Mode], help="dry-run | review | auto | guide")
+        sp.add_argument("--private", action="store_true", help="captura só a janela em foco (resto preto)")
+        sp.add_argument("--yes", "-y", action="store_true", help="aceita o consentimento do provedor sem perguntar")
+        sp.add_argument("--no-hud", action="store_true", help="sem HUD (confirmações são negadas)")
+        sp.add_argument("--no-hooks", action="store_true", help="sem hooks globais (Esc×2/atalho de voz)")
+        sp.add_argument("--fake", action="store_true", help="desktop simulado (demo/testes offline)")
+
+    d = sub.add_parser("doctor", help="checa ambiente, dependências, provedor, permissões e integrações")
+    d.add_argument("--ping", action="store_true", help="faz uma chamada curta ao modelo planejador")
+    d.add_argument("--spec", metavar="PROVEDOR:MODELO", help="testa outro modelo no lugar do planner")
+    d.add_argument("--json", action="store_true")
+    d.add_argument("--offline", action="store_true", help="pula a captura real de tela")
+    d.set_defaults(func=cmd_doctor)
+
+    m = sub.add_parser("models", help="lista modelos disponíveis (OpenCode Go, Ollama local, fake)")
+    m.add_argument("--provider", help="opencode-go | ollama | fake | ...")
+    m.add_argument("--refresh", action="store_true", help="ignora o cache e busca agora")
+    m.add_argument("--vision-only", action="store_true", help="mostra só modelos que enxergam imagens")
+    m.set_defaults(func=cmd_models)
+
+    c = sub.add_parser("choose", help="escolhe o modelo de um papel (planner/decider/stt)")
+    c.add_argument("role", nargs="?", default="planner")
+    c.add_argument("--set", metavar="PROVEDOR:MODELO", help="define sem perguntar")
+    c.add_argument("--refresh", action="store_true")
+    c.set_defaults(func=cmd_choose)
+
+    cs = sub.add_parser("consent", help="mostra/aceita/revoga consentimento de envio de tela ao provedor")
+    cs.add_argument("--yes", action="store_true", help="aceita para o planner atual (ou --spec)")
+    cs.add_argument("--spec", metavar="PROVEDOR:MODELO")
+    cs.add_argument("--show", action="store_true")
+    cs.add_argument("--revoke", action="store_true")
+    cs.set_defaults(func=cmd_consent)
+
+    cf = sub.add_parser("config", help="mostra/edita a configuração")
+    cf.add_argument("action", choices=["show", "get", "set", "edit"])
+    cf.add_argument("key", nargs="?")
+    cf.add_argument("value", nargs="?")
+    cf.set_defaults(func=cmd_config)
+
+    o = sub.add_parser("observe", help="captura tela + elementos e imprime o resumo (não age)")
+    o.add_argument("--private", action="store_true")
+    o.add_argument("--no-image", action="store_true")
+    o.add_argument("--no-elements", action="store_true")
+    o.add_argument("--out", metavar="ARQUIVO.jpg", help="salva o JPEG capturado")
+    o.add_argument("--json", action="store_true")
+    o.add_argument("--fake", action="store_true")
+    o.set_defaults(func=cmd_observe)
+
+    a = sub.add_parser("act", help="executa linhas de comando (ex.: click #3 / type \"oi\") pela trava de segurança")
+    a.add_argument("commands", nargs="*", help="comandos (cada argumento pode ter várias linhas)")
+    a.add_argument("--file", "-f", help="lê comandos de um arquivo")
+    add_common_run(a)
+    a.set_defaults(func=cmd_act)
+
+    r = sub.add_parser("run", help="roda uma tarefa (Dive loop) a partir de texto/voz")
+    r.add_argument("goal", nargs="*", help="objetivo em linguagem natural")
+    r.add_argument("--text", "-t", help="objetivo (alternativa posicional)")
+    r.add_argument("--voice", action="store_true", help="inicia o daemon de voz em vez de um objetivo")
+    r.add_argument("--instant", dest="no_instant", action="store_false", help="permite comandos instantâneos sem modelo (padrão)")
+    r.add_argument("--no-instant", dest="no_instant", action="store_true")
+    r.add_argument("--max-turns", type=int, default=0)
+    r.add_argument("--label", help="rótulo do run")
+    r.add_argument("--json", action="store_true")
+    add_common_run(r)
+    r.set_defaults(func=cmd_run, no_instant=False)
+
+    v = sub.add_parser("voice", help="daemon de voz: push-to-talk → STT → Dive loop/OpenCode/Hermes/clipboard")
+    v.add_argument("--target", choices=["dive", "opencode", "hermes", "clipboard"], help="para onde mandar a fala (padrão: config voice.target = dive)")
+    v.add_argument("--dir", help="diretório de trabalho para opencode/hermes")
+    add_common_run(v)
+    v.set_defaults(func=cmd_voice)
+
+    mc = sub.add_parser("mcp", help="inicia o servidor MCP (stdio) para Hermes Agent / OpenCode / outros clientes")
+    mc.add_argument("--fake", action="store_true")
+    mc.add_argument("--no-hud", action="store_true")
+    mc.add_argument("--headless", action="store_true")
+    mc.add_argument("--no-hooks", action="store_true")
+    mc.add_argument("--yes", action="store_true", help="permite tarefas de fundo enviarem tela ao provedor sem perguntar")
+    mc.set_defaults(func=cmd_mcp)
+
+    rp = sub.add_parser("replay", help="mostra um run gravado (ações, tempos, métricas)")
+    rp.add_argument("run", nargs="?", help="pasta/id do run (padrão: último)")
+    rp.add_argument("--json", action="store_true")
+    rp.set_defaults(func=cmd_replay)
+
+    b = sub.add_parser("bench", help="mede latência local de captura e UIA")
+    b.add_argument("-n", type=int, default=5)
+    b.add_argument("--fake", action="store_true")
+    b.set_defaults(func=cmd_bench)
+
+    dm = sub.add_parser("demo", help="demo offline no desktop falso (sem chave, sem rede)")
+    dm.add_argument("--type", default="demo", choices=["demo", "enviar", "annotate", "password"])
+    dm.add_argument("--mode", default="review")
+    dm.set_defaults(func=cmd_demo)
+
+    s = sub.add_parser("setup", help="instala a skill e mostra/grava o MCP no Hermes ou OpenCode")
+    s.add_argument("target", choices=["hermes", "opencode"])
+    s.add_argument("--write", action="store_true", help="grava o trecho MCP no config (com backup) quando possível")
+    s.add_argument("--project", help="para opencode: instala no projeto neste diretório em vez de global")
+    s.set_defaults(func=cmd_setup)
+
+    st = sub.add_parser("selftest", help="testes rápidos; --input abre uma janela própria e testa digitação real")
+    st.add_argument("--input", action="store_true")
+    st.set_defaults(func=cmd_selftest)
+
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args) or 0)
+    except KeyboardInterrupt:
+        _err("\ninterrompido.")
+        return 130
+    except BrokenPipeError:
+        return 0
+    except Exception as exc:
+        if os.environ.get("BEMTEVI_DEBUG"):
+            raise
+        _err(f"[bemtevi] erro: {type(exc).__name__}: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

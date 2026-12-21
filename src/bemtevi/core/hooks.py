@@ -1,0 +1,317 @@
+"""Low-level global input monitor (push-to-talk hotkey, Esc×2 kill switch, physical takeover).
+
+Uses WH_KEYBOARD_LL and WH_MOUSE_LL hooks. Injected events (ours, via SendInput) carry
+the injected flag and are ignored for takeover/PTT purposes; physical input updates
+`last_activity_ts`, which the executor uses to yield control back to the human.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import threading
+import time
+from collections import deque
+from ctypes import wintypes
+
+from .winapi import IS_WINDOWS
+
+if IS_WINDOWS:
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+else:  # pragma: no cover
+    user32 = None
+    kernel32 = None
+
+WH_KEYBOARD_LL = 13
+WH_MOUSE_LL = 14
+WM_QUIT = 0x0012
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
+WM_SYSKEYDOWN = 0x0104
+WM_SYSKEYUP = 0x0105
+WM_MOUSEMOVE = 0x0200
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+WM_RBUTTONDOWN = 0x0204
+WM_RBUTTONUP = 0x0205
+WM_MBUTTONDOWN = 0x0207
+WM_MBUTTONUP = 0x0208
+WM_MOUSEWHEEL = 0x020A
+WM_XBUTTONDOWN = 0x020B
+WM_XBUTTONUP = 0x020C
+WM_MOUSEHWHEEL = 0x020E
+
+LLKHF_INJECTED = 0x10
+LLKHF_LOWER_IL_INJECTED = 0x02
+LLMHF_INJECTED = 0x01
+LLMHF_LOWER_IL_INJECTED = 0x02
+
+VK_ESCAPE = 0x1B
+
+_MOD_NORMALIZE = {
+    0x11: "ctrl", 0xA2: "ctrl", 0xA3: "ctrl",
+    0x12: "alt", 0xA4: "alt", 0xA5: "alt",
+    0x10: "shift", 0xA0: "shift", 0xA1: "shift",
+    0x5B: "win", 0x5C: "win",
+}
+
+_VK_NAME = {
+    0x20: "space", 0x0D: "enter", 0x09: "tab", 0x1B: "esc", 0x08: "backspace",
+    0x2E: "delete", 0x2D: "insert", 0x24: "home", 0x23: "end", 0x21: "pageup", 0x22: "pagedown",
+    0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down", 0x14: "capslock",
+    0x70: "f1", 0x71: "f2", 0x72: "f3", 0x73: "f4", 0x74: "f5", 0x75: "f6",
+    0x76: "f7", 0x77: "f8", 0x78: "f9", 0x79: "f10", 0x7A: "f11", 0x7B: "f12",
+}
+
+
+def _key_name(vk: int) -> str:
+    if vk in _VK_NAME:
+        return _VK_NAME[vk]
+    if 0x30 <= vk <= 0x39:
+        return chr(vk)
+    if 0x41 <= vk <= 0x5A:
+        return chr(vk + 32)
+    return f"vk{vk:02x}"
+
+
+if IS_WINDOWS:
+    ULONG_PTR = ctypes.c_size_t
+    LRESULT = ctypes.c_ssize_t
+    HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+
+    class KBDLLHOOKSTRUCT(ctypes.Structure):
+        _fields_ = [
+            ("vkCode", wintypes.DWORD),
+            ("scanCode", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class POINT(ctypes.Structure):
+        _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+    class MSLLHOOKSTRUCT(ctypes.Structure):
+        _fields_ = [
+            ("pt", POINT),
+            ("mouseData", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wintypes.HINSTANCE, wintypes.DWORD]
+    user32.SetWindowsHookExW.restype = wintypes.HHOOK
+    user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+    user32.CallNextHookEx.restype = LRESULT
+    user32.UnhookWindowsHookEx.argtypes = [wintypes.HHOOK]
+    user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+    user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+    user32.GetMessageW.restype = ctypes.c_int
+    user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+
+
+class InputMonitor:
+    """Background input monitor. Callbacks run on the hook thread — keep them tiny."""
+
+    def __init__(self, combo: str = "ctrl+alt+space"):
+        toks = [t.strip().lower() for t in str(combo).replace(" ", "+").split("+") if t.strip()]
+        self._combo_mods = frozenset(t for t in toks[:-1] if t in ("ctrl", "alt", "shift", "win"))
+        main = toks[-1] if toks else "space"
+        if len(main) == 1:
+            self._combo_main = main  # letters/digits compare via _key_name
+        else:
+            self._combo_main = {"esc": "esc", "enter": "enter", "tab": "tab", "space": "space"}.get(main, main)
+
+        self.on_ptt_down = None
+        self.on_ptt_up = None
+        self.on_kill = None
+        self.on_activity = None
+        # While a confirmation pill is waiting, physical Enter/Esc answer it globally (set by Executor).
+        self.key_decision_handler = None
+
+        self.last_activity_ts = 0.0
+        self._combo_active = False
+        self._mods_down: set[str] = set()
+        self._esc_times: deque[float] = deque(maxlen=4)
+        self._thread: threading.Thread | None = None
+        self._ready = threading.Event()
+        self._stop = threading.Event()
+        self._tid: int | None = None
+        self.hooked = False
+        self._kbd_proc = None
+        self._mouse_proc = None
+        self._kbd_hook = None
+        self._mouse_hook = None
+
+    # -- public API ----------------------------------------------------------
+    def start(self) -> bool:
+        if not IS_WINDOWS:
+            return False
+        if self._thread and self._thread.is_alive():
+            return self.hooked
+        self._stop.clear()
+        self._ready.clear()
+        self._thread = threading.Thread(target=self._run, name="bemtevi-input-monitor", daemon=True)
+        self._thread.start()
+        self._ready.wait(timeout=3.0)
+        return self.hooked
+
+    def stop(self) -> None:
+        self._stop.set()
+        if IS_WINDOWS and self._tid:
+            try:
+                user32.PostThreadMessageW(self._tid, WM_QUIT, 0, 0)
+            except Exception:
+                pass
+        if self._thread:
+            self._thread.join(timeout=1.5)
+        self._thread = None
+
+    def physical_activity_since(self, ts: float) -> bool:
+        return self.last_activity_ts > ts
+
+    def mark_agent_action(self) -> float:
+        return time.time()
+
+    # -- hook thread ---------------------------------------------------------
+    def _run(self) -> None:
+        self._tid = int(kernel32.GetCurrentThreadId())
+        try:
+            self._kbd_proc = HOOKPROC(self._kbd_proc_fn)
+            self._mouse_proc = HOOKPROC(self._mouse_proc_fn)
+            self._kbd_hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._kbd_proc, None, 0)
+            self._mouse_hook = user32.SetWindowsHookExW(WH_MOUSE_LL, self._mouse_proc, None, 0)
+            self.hooked = bool(self._kbd_hook)
+        except Exception:
+            self.hooked = False
+        self._ready.set()
+        msg = wintypes.MSG()
+        while not self._stop.is_set():
+            try:
+                r = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+            except Exception:
+                break
+            if r <= 0:
+                break
+            try:
+                user32.TranslateMessage(ctypes.byref(msg))
+                user32.DispatchMessageW(ctypes.byref(msg))
+            except Exception:
+                pass
+        for h in (self._kbd_hook, self._mouse_hook):
+            if h:
+                try:
+                    user32.UnhookWindowsHookEx(h)
+                except Exception:
+                    pass
+        self._kbd_hook = self._mouse_hook = None
+
+    def _kbd_proc_fn(self, n_code, w_param, l_param):
+        try:
+            if n_code >= 0:
+                info = ctypes.cast(l_param, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+                injected = bool(info.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED))
+                vk = int(info.vkCode)
+                down = w_param in (WM_KEYDOWN, WM_SYSKEYDOWN)
+                up = w_param in (WM_KEYUP, WM_SYSKEYUP)
+                if not injected:
+                    now = time.time()
+                    self.last_activity_ts = now
+                    if self.on_activity is not None:
+                        try:
+                            self.on_activity()
+                        except Exception:
+                            pass
+                    # Confirmation pill: physical Enter = yes, Esc = no, regardless of window focus.
+                    handler = self.key_decision_handler
+                    skip_kill = False
+                    if down and handler is not None and vk in (0x0D, VK_ESCAPE):
+                        skip_kill = vk == VK_ESCAPE
+                        try:
+                            handler(vk == 0x0D)
+                        except Exception:
+                            pass
+                    # Esc twice within 1s = kill switch.
+                    if down and vk == VK_ESCAPE and not skip_kill:
+                        self._esc_times.append(now)
+                        if len(self._esc_times) >= 2 and (self._esc_times[-1] - self._esc_times[-2]) <= 1.0:
+                            self._esc_times.clear()
+                            if self.on_kill is not None:
+                                try:
+                                    self.on_kill()
+                                except Exception:
+                                    pass
+                    # Modifier state (both sides normalized).
+                    norm = _MOD_NORMALIZE.get(vk)
+                    if norm is not None:
+                        if down:
+                            self._mods_down.add(norm)
+                        elif up:
+                            self._mods_down.discard(norm)
+                    # PTT combo detection.
+                    if down or up:
+                        key = _key_name(vk)
+                        if down and key == self._combo_main:
+                            if self._combo_mods.issubset(self._mods_down) and not self._combo_active:
+                                self._combo_active = True
+                                if self.on_ptt_down is not None:
+                                    try:
+                                        self.on_ptt_down()
+                                    except Exception:
+                                        pass
+                        if up and self._combo_active and (key == self._combo_main or norm is not None):
+                            self._combo_active = False
+                            if self.on_ptt_up is not None:
+                                try:
+                                    self.on_ptt_up()
+                                except Exception:
+                                    pass
+        except Exception:
+            pass
+        return user32.CallNextHookEx(None, n_code, w_param, l_param)
+
+    def _mouse_proc_fn(self, n_code, w_param, l_param):
+        try:
+            if n_code >= 0:
+                info = ctypes.cast(l_param, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
+                injected = bool(info.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED))
+                if not injected and w_param in (
+                    WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
+                    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_XBUTTONDOWN, WM_XBUTTONUP,
+                ):
+                    self.last_activity_ts = time.time()
+                    if self.on_activity is not None:
+                        try:
+                            self.on_activity()
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+        return user32.CallNextHookEx(None, n_code, w_param, l_param)
+
+
+class NullMonitor:
+    """No-op monitor for headless/tests."""
+
+    hooked = False
+    last_activity_ts = 0.0
+
+    def __init__(self, combo: str = "ctrl+alt+space"):
+        self.combo = combo
+        self.on_ptt_down = None
+        self.on_ptt_up = None
+        self.on_kill = None
+        self.on_activity = None
+
+    def start(self) -> bool:
+        return False
+
+    def stop(self) -> None:
+        pass
+
+    def physical_activity_since(self, ts: float) -> bool:
+        return False
+
+    def mark_agent_action(self) -> float:
+        return time.time()
