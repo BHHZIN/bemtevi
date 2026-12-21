@@ -13,8 +13,13 @@ bemtevi setup opencode --write             # global: ~/.config/opencode/skills +
 bemtevi setup opencode --write --project   # projeto atual: .opencode/skills + ./opencode.json
 ```
 
-O `--write` faz backup do `opencode.json` antes de mesclar a entrada (se o arquivo for JSON puro; `.jsonc` com
-comentários é deixado intacto e o trecho é mostrado para colar).
+O `--write` faz backup do `opencode.json(c)` antes de mesclar a entrada. **Os dois formatos são suportados e
+detectados automaticamente**: o OpenCode 1.19.x usa entradas planas em `mcp.<nome>` (como
+`"mcp": { "bemtevi": { "type": "local", "command": ["bemtevi", "mcp"], "enabled": true } }`), enquanto a
+documentação V2 usa `mcp.servers.<nome>`. Comentários e o restante do JSONC são preservados; se o arquivo
+não for JSON/JSONC válido, nada é alterado e o trecho é mostrado para colar.
+
+Exemplo no formato V2:
 
 ```jsonc
 {
