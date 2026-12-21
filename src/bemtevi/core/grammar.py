@@ -341,7 +341,7 @@ class InstantGrammar:
 
         # Scroll.
         m = re.match(r"^(rolar|rola|role|scroll|descer|desce|desca|subir|sobe|suba|pagina|page)\b(.*)$", s)
-        if m:
+        if m and not _has_clause(s):
             rest = m.group(2)
             down = any(w in s for w in ("baixo", "down", "desce", "desca", "descendo", "para baixo"))
             up = any(w in s for w in ("cima", "up", "sobe", "suba", "subindo", "para cima"))
@@ -383,11 +383,11 @@ class InstantGrammar:
             return [Command("press", {"keys": "ctrl+0"}, raw)]
 
         m = re.match(r"^(pressionar|pressione|press|apertar|aperte|tecle|teclar)\s+(.+)$", s)
-        if m:
+        if m and not _has_clause(s):
             words = [w for w in m.group(2).split() if w]
             words = ["ctrl" if w == "control" else w for w in words]
             combo = "+".join(words)
-            if re.fullmatch(r"[a-z0-9_+\-=]+", combo) and len(combo) <= 40:
+            if len(words) <= 4 and re.fullmatch(r"[a-z0-9_+\-=]+", combo) and len(combo) <= 40:
                 return [Command("press", {"keys": combo}, raw)]
 
         if s in ("clicar", "click", "clique", "click aqui", "clicar aqui"):
@@ -412,7 +412,7 @@ class InstantGrammar:
             body = (raw_m.group(2) if raw_m else m.group(2)).strip()
             if len(body) >= 2 and body[0] == body[-1] and body[0] in "\"'":
                 body = body[1:-1]
-            if body and len(body) <= MAX_TYPE_CHARS:
+            if body and len(body) <= MAX_TYPE_CHARS and not _has_followup_action(s):
                 return [Command("type", {"text": body}, raw)]
 
         m = re.match(r"^(abrir|abra|open|iniciar|inicie|inicia)\s+(.+)$", s)
@@ -422,7 +422,27 @@ class InstantGrammar:
             )
             target = (raw_m.group(2) if raw_m else m.group(2)).strip()
             target = target.strip("\"'").rstrip(".!").strip()
-            if target and len(target) <= 300:
+            # Only short, single-purpose targets are instant; sentences like
+            # "abra o bloco de notas e escreva ..." must go to the planner.
+            if (
+                target
+                and len(target) <= 60
+                and len(target.split()) <= 6
+                and not _has_clause(s)
+                and not re.search(r"\b(escrev|digit|clic|pression|tecl|procur|pesquis|salv|fech|renome|apag|delet|envie|enviar|baix|maximiz|minimiz|esper|aguard)\w*", s)
+            ):
                 return [Command("open", {"target": target}, raw)]
 
         return None
+
+
+_CLAUSE_RE = re.compile(r"(?:^|\s)(e|and|then|depois|entao|tambem|also|mas|but)(?:\s|$)")
+_FOLLOWUP_RE = re.compile(r"\b(e|and|depois|then)\s+(abra|abrir|open|clique|click|pressione|press|feche|fechar|salve|salvar|digite|escreva)\b")
+
+
+def _has_clause(s: str) -> bool:
+    return bool(_CLAUSE_RE.search(s)) or "," in s or ";" in s or "?" in s
+
+
+def _has_followup_action(s: str) -> bool:
+    return bool(_FOLLOWUP_RE.search(s))

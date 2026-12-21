@@ -149,6 +149,26 @@ def test_instant_type_and_open_preserve_raw_text():
     assert c.args["target"] == "https://example.com"
 
 
+def test_instant_rejects_full_sentences_for_planner():
+    g = InstantGrammar()
+    p = (100, 100)
+    for text in (
+        "Abra o Bloco de Notas e escreva a frase: olá, sou o bemtevi",
+        "abrir calculadora e digitar 7 vezes 6",
+        "open notepad and type hello",
+        "rolar para baixo e depois abrir o bloco de notas",
+        "pressionar ctrl t e depois fechar",
+        "digitar oi e abra a calculadora",
+        "abra a calculadora, por favor",
+    ):
+        assert g.match(text, pointer=p) is None, text
+    # short single-purpose commands still match instantly
+    assert g.match("abrir o bloco de notas", pointer=p)[0].kind == "open"
+    assert g.match("abrir calculadora", pointer=p)[0].args["target"] == "calculadora"
+    assert g.match("rolar para baixo", pointer=p)[0].kind == "scroll"
+    assert g.match("pressionar ctrl t", pointer=p)[0].args["keys"] == "ctrl+t"
+
+
 def test_instant_unknown_returns_none():
     g = InstantGrammar()
     for text in ("faça um resumo deste texto", "", "   ", "qual a previsão do tempo?", "me explique física quântica"):
