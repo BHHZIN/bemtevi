@@ -35,7 +35,7 @@
 | `src/bemtevi/core/desktop.py` | `WindowsDesktop`: `observe()` (captura do monitor da janela em foco + UIA da janela em foco, orçamento de tempo), `validate_element`, ações de baixo nível |
 | `src/bemtevi/core/{screen,uia,act,windows,winapi}.py` | Captura/JPEG com marcador de cursor, árvore UIA compacta, SendInput (mouse/teclado/unicode), janelas/foco/`open`, DPI/elevação |
 | `src/bemtevi/core/hooks.py` | Hooks globais de teclado/mouse: PTT, `Esc`×2, Enter/Esc da confirmação, timestamp de atividade física (ignora eventos injetados) |
-| `src/bemtevi/core/overlay.py` | `TkHUD`: pill de status/confirmação (botões + Enter/Esc), anotações (retângulos/setas), excluído da captura (`SetWindowDisplayAffinity`) |
+| `src/bemtevi/core/overlay.py` | `TkHUD`: pill de status no monitor da janela ativa, confirmação (botões + Enter/Esc), anotações via `AnnotationLayer` (`core/annotations.py`: balões `callout`, anéis, retângulos; coordenadas absolutas funcionam em monitores com x/y negativos), excluído da captura (`SetWindowDisplayAffinity`) |
 | `src/bemtevi/core/journal.py` | `events.jsonl` por run, métricas (`summarize_events`), `format_replay` |
 | `src/bemtevi/core/consent.py` | Consentimento por provedor/host (`consent.json`) |
 | `src/bemtevi/brain/loop.py` | `DiveRunner`: turnos, streaming de linhas, verificação de `done`, barge-in, guardas, limites |

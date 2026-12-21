@@ -193,13 +193,37 @@ class TkHUD(BaseHUD):
     def status(self, text: str, state: str = "info") -> None:
         self._put("status", str(text), state)
 
+    def _status_monitor(self) -> dict[str, Any] | None:
+        """Monitor where the status pill should live: the foreground app's screen (not our own HUD)."""
+        try:
+            import os
+
+            from .screen import list_monitors, monitor_for_rect
+            from .winapi import get_cursor_pos, window_pid
+            from .windows import foreground_window
+
+            mons = list_monitors()
+            fg = foreground_window()
+            if fg is not None and window_pid(fg.hwnd) != os.getpid():
+                return monitor_for_rect(fg.rect, mons)
+            cx, cy = get_cursor_pos()
+            return monitor_for_rect((cx, cy, cx + 1, cy + 1), mons)
+        except Exception:
+            return None
+
     def _place_pill(self, extra_width: int = 0) -> None:
         root = self._root
         root.update_idletasks()
         w = root.winfo_reqwidth()
-        sw = root.winfo_screenwidth()
-        x = max(10, (sw - w) // 2)
-        root.geometry(f"+{x}+18")
+        mon = self._status_monitor()
+        if mon:
+            x = int(mon["left"]) + max(10, (int(mon["width"]) - w) // 2)
+            y = int(mon["top"]) + 18
+        else:
+            sw = root.winfo_screenwidth()
+            x = max(10, (sw - w) // 2)
+            y = 18
+        root.geometry(f"+{x}+{y}")
 
     def _apply_status(self, text: str, state: str) -> None:
         if self._confirm_fut is not None and not self._confirm_fut.done():

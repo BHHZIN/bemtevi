@@ -36,6 +36,60 @@ def _exclude(win) -> None:
         pass
 
 
+def _monitor_bounds_for_point(x: int, y: int, fallback: tuple[int, int]) -> tuple[int, int, int, int]:
+    """Work-area bounds (left, top, width, height) of the monitor containing (x, y).
+
+    Handles multi-monitor virtual desktops with negative coordinates (secondary monitor left/above the
+    primary); falls back to the primary screen dimensions when Win32 is unavailable.
+    """
+    if IS_WINDOWS:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class POINT(ctypes.Structure):
+                _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+            class RECT(ctypes.Structure):
+                _fields_ = [
+                    ("left", wintypes.LONG), ("top", wintypes.LONG),
+                    ("right", wintypes.LONG), ("bottom", wintypes.LONG),
+                ]
+
+            class MONITORINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.DWORD), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", wintypes.DWORD),
+                ]
+
+            pt = POINT(int(x), int(y))
+            user32 = ctypes.windll.user32
+            hmon = user32.MonitorFromPoint(pt, 2)  # MONITOR_DEFAULTTONEAREST
+            mi = MONITORINFO()
+            mi.cbSize = ctypes.sizeof(MONITORINFO)
+            if hmon and user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                r = mi.rcWork
+                return int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)
+        except Exception:
+            pass
+    sw, sh = fallback
+    return 0, 0, int(sw), int(sh)
+
+
+def _callout_layout(
+    tx: int, ty: int, bw: int, bh: int, bounds: tuple[int, int, int, int], gap: int = 30
+) -> tuple[int, int, bool]:
+    """Bubble top-left + 'above' flag inside the target monitor's work area (never clipped at another screen)."""
+    ml, mt, mw, mh = bounds
+    above = ty - gap - bh - 12 >= mt + 4
+    if above:
+        bl, bt = tx - bw // 2, ty - gap - bh
+    else:
+        bl, bt = tx - bw // 2, ty + gap
+    bl = max(ml + 6, min(bl, ml + mw - bw - 6))
+    bt = max(mt + 6, min(bt, mt + mh - bh - 6))
+    return bl, bt, above
+
+
 class AnnotationLayer:
     def __init__(self, root, tk):
         self.root = root
@@ -210,14 +264,10 @@ class AnnotationLayer:
         bw, bh = tw + pad_x * 2, th + pad_y * 2
         gap = 30  # arrow length
 
-        # Prefer above the target; fall back to below; clamp horizontally/vertically.
-        above = ty - gap - bh - 12 >= 4
-        if above:
-            bl, bt = tx - bw // 2, ty - gap - bh
-        else:
-            bl, bt = tx - bw // 2, ty + gap
-        bl = max(6, min(bl, sw - bw - 6))
-        bt = max(6, min(bt, sh - bh - 6))
+        # Prefer above the target; fall back to below; clamp inside the monitor that contains the target
+        # (the bubble's arrow still points at the target even if the bubble has to shift).
+        bounds = _monitor_bounds_for_point(tx, ty, (sw, sh))
+        bl, bt, above = _callout_layout(tx, ty, bw, bh, bounds, gap)
         # Arrow origin at nearest horizontal edge of bubble, clamped inside it.
         ax = max(bl + 18, min(tx, bl + bw - 18))
         ay = bt + bh if above else bt

@@ -42,12 +42,13 @@ Confira dentro do OpenCode com `/mcps` (deve aparecer `bemtevi` conectado) ou `o
 O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands/` (e no diretório legado
 `command/`; no escopo `--project`, em `.opencode/commands/`):
 
-- **`/bemtevi <pedido>`** — o template tem um bloco de shell que roda `bemtevi popup --show --quiet`
-  (abre a pílula flutuante) e instrui o OpenCode a carregar a skill `bemtevi` e operar o desktop pelas
-  ferramentas `bemtevi_*`.
-- **`/bemtevi-guia [pedido]`** — **só escreve na tela**: manda o OpenCode chamar `bemtevi_set_mode("guide")`,
-  observar e desenhar 1–3 `callout #N "frase"` (balões verdes numerados ancorados nos elementos) e, no fim,
-  restaurar `bemtevi_set_mode("review")`. Nenhum clique, digitação ou tecla é enviado.
+- **`/bemtevi <pedido>`** — entra no **modo bemtevi** no chat atual: instrui o OpenCode a carregar a skill
+  `bemtevi` e operar o desktop pelas ferramentas `bemtevi_*` (MCP). O bemtevi escreve na tela pelo próprio
+  overlay do servidor MCP: uma pílula de status no monitor da janela ativa e balões verdes numerados
+  (`callout #N "frase"`).
+- **`/bemtevi-guia [pedido]`** — **só escreve na tela**: chama `bemtevi_observe` e
+  `bemtevi_act(..., mode="guide")` com 1–3 `callout #N "frase"` (ou `callout X Y "frase"`). O modo `guide`
+  da política bloqueia click, type, press, drag, scroll e open — nenhum clique, digitação ou tecla é enviado.
 
 ```text
 /bemtevi abra o Bloco de Notas e escreva "oi do OpenCode"
@@ -55,8 +56,14 @@ O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands
 /bemtevi-guia onde fica o botão de salvar?
 ```
 
-- O pedido é submetido **no chat atual do OpenCode**; o popup aberto é o mesmo chat flutuante
-  (você pode continuar por lá com o motor `OpenCode`, `Hermes` ou `Dive`).
+- Os comandos rodam **no chat atual do OpenCode** e não abrem outra janela; o que aparece na tela vem do
+  overlay do servidor MCP (funciona em vários monitores: o balão fica no monitor do elemento apontado).
+- **Sem voz, sem spam de screenshots**: esses comandos não usam microfone nem TTS (voz só no popup
+  `bemtevi popup` ou no daemon `bemtevi voice`). Cada `bemtevi_observe` ou `bemtevi_act` devolve **um**
+  screenshot do monitor ativo (JPEG até 1280px); não há captura contínua. Não precisa chamar `observe` de novo
+  logo após `bemtevi_act` (ele já devolve a observação nova); `include_image=false` desliga a imagem.
+  Para deixar o popup mudo também: `bemtevi config set popup.speak false` e
+  `bemtevi config set voice.always_listen false` (ou `bemtevi popup --mute --no-listen`).
 - Se os comandos não aparecerem no menu `/`, confira `~/.config/opencode/commands/bemtevi*.md` e reinicie
   o OpenCode uma vez (ele recarrega comandos automaticamente ao salvar os arquivos).
 - `@bemtevi` em qualquer prompt do OpenCode carrega a skill sem comando.

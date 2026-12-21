@@ -174,7 +174,7 @@ class Executor:
         if kind in ("say", "done", "fail"):
             text = str(a.get("text", ""))
             if kind == "say" and text:
-                self.hud.status(text, "working")
+                self.hud.status(text, "info")
             return decision, ActionResult(ok=True, kind=kind, detail=text, ms=int((time.perf_counter() - t0) * 1000))
 
         if kind == "wait":

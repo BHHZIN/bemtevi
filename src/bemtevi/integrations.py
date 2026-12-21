@@ -85,16 +85,14 @@ def opencode_snippet() -> str:
 
 
 def opencode_command_text() -> str:
-    """Markdown template for the OpenCode `/bemtevi` command (opens the popup + enters bemtevi mode)."""
-    cmd, _ = mcp_command()
-    cmd_str = f'"{cmd}"' if " " in cmd else cmd
-    return f"""---
-description: Modo bemtevi — abre o popup de chat e opera o desktop com segurança
+    """Markdown template for the OpenCode `/bemtevi` command (enters bemtevi mode in the current chat)."""
+    return """---
+description: Modo bemtevi — opera o desktop com segurança e escreve na tela
 ---
-!`{cmd_str} popup --show --quiet`
 
-[MODO BEMTEVI ATIVADO] O popup flutuante do bemtevi foi aberto na sua tela. A partir de agora, carregue a skill `bemtevi` e siga-a para qualquer pedido que envolva operar o computador:
-- Use as ferramentas `bemtevi_observe`, `bemtevi_act` e `bemtevi_run_task` (MCP `bemtevi`) em vez de tentar adivinhar a tela.
+[MODO BEMTEVI ATIVADO] A partir de agora, carregue a skill `bemtevi` e siga-a para qualquer pedido que envolva operar o computador:
+- Use as ferramentas `bemtevi_observe`, `bemtevi_act` e `bemtevi_run_task` (MCP `bemtevi`) em vez de tentar adivinhar a tela. O `bemtevi_act` já devolve uma observação nova — não chame `observe` de novo sem motivo.
+- O bemtevi escreve na sua tela: a pílula mostra o status e `callout #N "frase curta"` (ou `callout X Y "frase"`) desenha balões verdes numerados com seta apontando para os elementos; use 1–3 callouts curtos para explicar o que está fazendo ou o que encontrou.
 - Ações de risco (enviar, excluir, pagar, confirmar…) mostram um pill de confirmação para o humano na tela (Enter = sim, Esc = não). Nunca tente burlar a política.
 - Se o pedido do usuário abaixo vier vazio, apenas confirme em uma frase que o modo bemtevi está ativo e pergunte o que ele quer fazer.
 
@@ -104,19 +102,14 @@ Pedido do usuário: $ARGUMENTS
 
 def opencode_guide_command_text() -> str:
     """Markdown template for the OpenCode `/bemtevi-guia` command: guide mode only writes callouts on screen."""
-    cmd, _ = mcp_command()
-    cmd_str = f'"{cmd}"' if " " in cmd else cmd
-    return f"""---
+    return """---
 description: Modo guia do bemtevi — só escreve balões na tela (não clica nem digita)
 ---
-!`{cmd_str} popup --show --quiet`
 
-[MODO GUIA DO BEMTEVI] O popup do bemtevi foi aberto. Siga este procedimento à risca:
-1. Chame `bemtevi_set_mode` com `{{"mode": "guide"}}` (modo guia: só aponta e explica, nunca age).
-2. Chame `bemtevi_observe` para ver a tela e os elementos `#N` da janela em foco.
-3. Chame `bemtevi_act` com 1 a 3 linhas `callout #N "frase curta"` (e, se quiser, uma linha `say "..."`) explicando e apontando o que o usuário pediu. Não use click, type, press, drag, scroll nem open.
-4. Ao terminar, chame `bemtevi_set_mode` com `{{"mode": "review"}}` para restaurar o modo padrão.
-5. Responda em texto com um resumo curto do que foi apontado.
+[MODO GUIA DO BEMTEVI] Siga este procedimento à risca:
+1. Chame `bemtevi_observe` para ver a tela e os elementos `#N` da janela em foco.
+2. Chame `bemtevi_act` com `mode="guide"` e 1 a 3 linhas `callout #N "frase curta"` (ou `callout X Y "frase"`), apontando e explicando o que o usuário pediu. O modo `guide` só permite anotações (`callout`, `point`, `circle`, `highlight`, `clear`, `say`): click, type, press, drag, scroll e open são bloqueados pela política. O `bemtevi_act` já devolve uma observação nova.
+3. Se o pedido envolver mais elementos, repita observe/act se precisar; depois responda em texto com um resumo curto do que foi apontado.
 Se o pedido do usuário abaixo estiver vazio, explique em 2 ou 3 callouts os elementos mais importantes da janela em foco.
 
 Pedido do usuário: $ARGUMENTS
@@ -529,7 +522,7 @@ def setup_opencode(*, write: bool = False, project_dir: str | None = None) -> di
     else:
         base = opencode_config_dir()
         skill_path = _write_skill(base / "skills" / "bemtevi")
-    # `/bemtevi` slash command (new style commands/ + legacy command/) — opens the popup and enters bemtevi mode.
+    # `/bemtevi` slash command (new style commands/ + legacy command/) — enters bemtevi mode in the chat.
     command_dirs = [base / ".opencode" / "commands", base / ".opencode" / "command"] if project_dir else [base / "commands", base / "command"]
     command_path = command_dirs[0] / "bemtevi.md"
     try:

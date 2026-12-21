@@ -229,13 +229,14 @@ def test_setup_opencode_writes_bemtevi_command(tmp_path, monkeypatch):
     assert cmd_new.exists() and cmd_legacy.exists()
     text = cmd_new.read_text(encoding="utf-8")
     assert text == opencode_command_text() == cmd_legacy.read_text(encoding="utf-8")
-    assert "popup --show --quiet" in text and "$ARGUMENTS" in text and "MODO BEMTEVI" in text
+    assert "$ARGUMENTS" in text and "MODO BEMTEVI" in text and "callout #N" in text
+    assert "popup --show" not in text  # runs in the OpenCode chat; writing on screen comes from the MCP overlay
     assert res["command"].endswith("bemtevi.md")
     guide = cmd_new.with_name("bemtevi-guia.md")
     gtext = guide.read_text(encoding="utf-8")
     assert guide.exists() and cmd_legacy.with_name("bemtevi-guia.md").exists()
-    assert "MODO GUIA" in gtext and '"mode": "guide"' in gtext and '"mode": "review"' in gtext
-    assert "callout #N" in gtext and "$ARGUMENTS" in gtext
+    assert "MODO GUIA" in gtext and 'mode="guide"' in gtext
+    assert "callout #N" in gtext and "$ARGUMENTS" in gtext and "popup --show" not in gtext
     st = integration_status()
     assert st["opencode_command"] is True
 
