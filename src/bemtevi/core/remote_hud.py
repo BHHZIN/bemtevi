@@ -1,6 +1,6 @@
 """RemoteHud: forwards status / annotations / confirmations from an MCP server process to the bemtevi app.
 
-When OpenCode, Hermes, Claude Code, Codex or any MCP client calls `bemtevi_*` tools, the visual layer is the
+When OpenCode, Hermes, Claude Code or another MCP client calls `bemtevi_*` tools, the visual layer is the
 floating bemtevi app (popup). If it is not running, RemoteHud lazily opens it (`ensure_popup`), so the harness
 keeps the brain (and the chosen model) while bemtevi is the on-screen companion. If the app cannot be reached,
 RemoteHud falls back to the in-process TkHUD overlay so tools never go blind.

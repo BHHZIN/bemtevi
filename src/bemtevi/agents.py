@@ -1,30 +1,21 @@
-"""External coding-agent CLIs that bemtevi can drive (voice routing and shared setup helpers)."""
+"""External coding-agent CLI that bemtevi can drive (Claude Code voice routing)."""
 
 from __future__ import annotations
 
 import shutil
 
-AGENT_TARGETS = ("claude-code", "codex", "cursor")
+AGENT_TARGETS = ("claude-code",)
 AGENT_ALIASES = {
     "claude": "claude-code",
     "claude_code": "claude-code",
     "claude-code": "claude-code",
-    "codex": "codex",
-    "codex-cli": "codex",
-    "cursor": "cursor",
-    "cursor-agent": "cursor",
-    "agent": "cursor",
 }
-AGENT_LABELS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor"}
-AGENT_BINARIES = {
-    "claude-code": ("claude",),
-    "codex": ("codex",),
-    "cursor": ("cursor-agent", "agent"),
-}
+AGENT_LABELS = {"claude-code": "Claude Code"}
+AGENT_BINARIES = {"claude-code": ("claude",)}
 
 
 def normalize_target(name: str | None) -> str | None:
-    """Map aliases (claude, claude_code, cursor-agent...) to the canonical target name."""
+    """Map aliases (claude, claude_code) to the canonical target name."""
     raw = str(name or "").strip().lower()
     if not raw:
         return None
@@ -57,18 +48,7 @@ def build_agent_command(
         fresh = base + [text]
         primary = base + (["--continue"] if continue_latest else []) + [text]
         return primary, (fresh if continue_latest else None)
-    if t == "codex":
-        # Codex CLI: `codex exec "<prompt>"`, resuming with `codex exec resume --last "<prompt>"`.
-        fresh = [exe, "exec", text]
-        primary = [exe, "exec", "resume", "--last", text] if continue_latest else fresh
-        return primary, (fresh if continue_latest else None)
-    if t == "cursor":
-        # Cursor CLI headless: `cursor-agent -p [--continue] "<prompt>"`.
-        base = [exe, "-p"]
-        fresh = base + [text]
-        primary = base + (["--continue"] if continue_latest else []) + [text]
-        return primary, (fresh if continue_latest else None)
-    raise ValueError(f"agente desconhecido: {target!r} (use claude-code, codex ou cursor)")
+    raise ValueError(f"agente desconhecido: {target!r} (use claude-code)")
 
 
 __all__ = [

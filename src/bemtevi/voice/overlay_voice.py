@@ -1,6 +1,6 @@
 """Voice for the MCP/TkHUD overlay: same wake word, steering and voice confirmations as the popup.
 
-Used by `bemtevi mcp` (OpenCode / Hermes / any MCP client): the agent draws the status pill and callouts
+Used by `bemtevi mcp` (OpenCode / Hermes / Claude Code): the agent draws the status pill and callouts
 on screen; the human can talk back without opening the Dive Bar popup:
   - "sim" / "pode" / "confirmo" / "enter" answers a pending confirmation; "não" / "cancela" denies it;
   - "parar" stops the active Dive task (and denies a pending confirmation);

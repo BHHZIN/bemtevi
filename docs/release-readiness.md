@@ -44,7 +44,7 @@
       **sucesso X/Y, 1ª ação p50/p95, duração, custo/tarefa e as falhas**. Números honestos + limitações = credibilidade (o iCode Dive publica tabela de benchmark; o Freefall publica latência).
 - [ ] **Privacidade/telemetria explícita**: "zero telemetria; screenshots só sob demanda; journal sem imagens; dados só vão para o provedor escolhido; modo local 100% offline".
 - [ ] **Revisão de segurança**: testes de política (senha, cofre, elevação, confirmação em `review`, `guide`/`dry-run`/`private`, `Esc`×2, prompt injection na tela) e threat model em `docs/safety.md`.
-- [ ] **Compatibilidade ampliada**: além de Hermes/OpenCode, templates de 1 minuto para **Claude Code, Codex e Cursor** (qualquer cliente MCP).
+- [ ] **Compatibilidade com Claude Code**: além de Hermes/OpenCode, template de 1 minuto para **Claude Code** (escopo fechado em OpenCode, Hermes e Claude Code).
       O iCode Dive ganha alcance listando 12 agentes; aqui já existe o servidor MCP genérico, falta o "como plugar em X".
 - [ ] **Modo local validado ponta a ponta** (Ollama/qwen4) e **modo guia** em 2 monitores — documentar com exemplo real.
 

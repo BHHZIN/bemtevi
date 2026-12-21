@@ -231,9 +231,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     st = integration_status()
     add("OK" if st["hermes_skill"] and st["hermes_config"] else "WARN", "Hermes Agent", f"skill={'ok' if st['hermes_skill'] else 'ausente'}, mcp={'ok' if st['hermes_config'] else 'ausente'} — `bemtevi setup hermes --write`")
     add("OK" if st["opencode_skill"] and st["opencode_config"] else "WARN", "OpenCode", f"skill={'ok' if st['opencode_skill'] else 'ausente'}, mcp={'ok' if st['opencode_config'] else 'ausente'} — `bemtevi setup opencode --write`")
-    add("OK" if st["claude_skill"] and st["claude_config"] else "WARN", "Claude Code (opcional)", f"skill={'ok' if st['claude_skill'] else 'ausente'}, mcp={'ok' if st['claude_config'] else 'ausente'} — `bemtevi setup claude-code --write`")
-    add("OK" if st["codex_skill"] and st["codex_config"] else "WARN", "Codex (opcional)", f"skill={'ok' if st['codex_skill'] else 'ausente'}, mcp={'ok' if st['codex_config'] else 'ausente'} — `bemtevi setup codex --write`")
-    add("OK" if st["cursor_skill"] and st["cursor_config"] else "WARN", "Cursor (opcional)", f"skill={'ok' if st['cursor_skill'] else 'ausente'}, mcp={'ok' if st['cursor_config'] else 'ausente'} — `bemtevi setup cursor --write`")
+    add("OK" if st["claude_skill"] and st["claude_config"] else "WARN", "Claude Code", f"skill={'ok' if st['claude_skill'] else 'ausente'}, mcp={'ok' if st['claude_config'] else 'ausente'} — `bemtevi setup claude-code --write`")
 
     ping_result: dict[str, Any] | None = None
     if args.ping:
@@ -815,10 +813,6 @@ def cmd_setup(args: argparse.Namespace) -> int:
         res = integ.setup_opencode(write=bool(args.write), project_dir=args.project if args.project else None)
     elif target == "claude-code":
         res = integ.setup_claude_code(write=bool(args.write))
-    elif target == "codex":
-        res = integ.setup_codex(write=bool(args.write))
-    elif target == "cursor":
-        res = integ.setup_cursor(write=bool(args.write))
     else:
         _err(f"alvo desconhecido: {args.target}")
         return 2
@@ -893,7 +887,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="bemtevi",
-        description="bemtevi — computer use com voz, aberto, para Hermes Agent e OpenCode (Windows).",
+        description="bemtevi — computer use com voz, aberto, para OpenCode, Hermes Agent e Claude Code (Windows).",
     )
     p.add_argument("--version", action="version", version=f"bemtevi {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -975,17 +969,17 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_run(r)
     r.set_defaults(func=cmd_run, no_instant=False)
 
-    v = sub.add_parser("voice", help="daemon de voz: push-to-talk → STT → Dive/OpenCode/Hermes/Claude Code/Codex/Cursor/clipboard")
+    v = sub.add_parser("voice", help="daemon de voz: push-to-talk → STT → Dive/OpenCode/Hermes/Claude Code/clipboard")
     v.add_argument(
         "--target",
-        choices=["dive", "opencode", "hermes", "claude-code", "claude", "codex", "cursor", "clipboard"],
-        help="para onde mandar a fala (padrão: config voice.target = dive; claude-code/codex/cursor usam o CLI headless do agente)",
+        choices=["dive", "opencode", "hermes", "claude-code", "claude", "clipboard"],
+        help="para onde mandar a fala (padrão: config voice.target = dive; claude-code usa o CLI headless do agente)",
     )
     v.add_argument("--dir", help="diretório de trabalho para opencode/hermes")
     add_common_run(v)
     v.set_defaults(func=cmd_voice)
 
-    mc = sub.add_parser("mcp", help="inicia o servidor MCP (stdio) para Hermes Agent / OpenCode / outros clientes")
+    mc = sub.add_parser("mcp", help="inicia o servidor MCP (stdio) para OpenCode / Hermes Agent / Claude Code")
     mc.add_argument("--fake", action="store_true")
     mc.add_argument("--no-hud", action="store_true")
     mc.add_argument("--headless", action="store_true")
@@ -1023,8 +1017,8 @@ def build_parser() -> argparse.ArgumentParser:
     dm.add_argument("--mode", default="review")
     dm.set_defaults(func=cmd_demo)
 
-    s = sub.add_parser("setup", help="instala a skill e mostra/grava o MCP no Hermes, OpenCode, Claude Code, Codex ou Cursor")
-    s.add_argument("target", choices=["hermes", "opencode", "claude-code", "claude", "codex", "cursor"])
+    s = sub.add_parser("setup", help="instala a skill e mostra/grava o MCP no OpenCode, Hermes ou Claude Code")
+    s.add_argument("target", choices=["hermes", "opencode", "claude-code", "claude"])
     s.add_argument("--write", action="store_true", help="grava o trecho MCP no config (com backup) quando possível")
     s.add_argument("--project", help="para opencode: instala no projeto neste diretório em vez de global")
     s.set_defaults(func=cmd_setup)

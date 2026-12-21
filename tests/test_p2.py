@@ -17,10 +17,12 @@ from bemtevi.core.overlay import NullHUD
 from bemtevi.core.remote_hud import RemoteHud, _dec
 from bemtevi.core.secrets import apply_secrets_to_env, load_secrets, save_secret, secrets_path
 from bemtevi.onboard import (
+    INTEGRATION_TARGETS,
     apply_onboarding,
     compose_planner,
     env_key_status,
     integration_detected,
+    integration_status_prefix,
     preset_for_spec,
 )
 from bemtevi.popup import _state_file
@@ -167,7 +169,13 @@ def test_onboard_helpers(monkeypatch):
     monkeypatch.delenv("MY_TEST_KEY")
     assert env_key_status("MY_TEST_KEY")[0] in ("missing", "secret")
     assert env_key_status("")[0] == "not_needed"
-    assert isinstance(integration_detected("cursor"), bool)
+    assert INTEGRATION_TARGETS == ("opencode", "hermes", "claude-code")
+    assert integration_status_prefix("claude-code") == "claude"
+    assert integration_status_prefix("claude") == "claude"
+    for target in INTEGRATION_TARGETS:
+        assert isinstance(integration_detected(target), bool)
+    assert integration_detected("codex") is False
+    assert integration_detected("cursor") is False
 
 
 def test_apply_onboarding_saves_config_and_integrates(monkeypatch, tmp_path):
@@ -198,6 +206,19 @@ def test_apply_onboarding_saves_config_and_integrates(monkeypatch, tmp_path):
     # invalid/empty planner is rejected
     with pytest.raises(ValueError):
         apply_onboarding(Config(), planner_spec="  ")
+
+
+def test_apply_onboarding_only_supports_three_harnesses(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    monkeypatch.setenv("CURSOR_CONFIG_DIR", str(tmp_path / ".cursor"))
+    res = apply_onboarding(Config(), planner_spec="fake:demo", integrations=["codex", "cursor"])
+    assert res["installed"] == {}
+    assert not (tmp_path / ".codex").exists()
+    assert not (tmp_path / ".cursor").exists()
+    assert not (tmp_path / ".agents").exists()
 
 
 def test_cli_has_onboard_settings_and_orb():

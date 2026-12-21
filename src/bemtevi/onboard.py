@@ -52,15 +52,14 @@ REALTIME_SUGGESTIONS = [
     "qwen:qwen3.8-omni-flash-realtime",
     "fake:demo",
 ]
-INTEGRATION_TARGETS = ("opencode", "hermes", "claude-code", "codex", "cursor")
+INTEGRATION_TARGETS = ("opencode", "hermes", "claude-code")
 INTEGRATION_LABELS = {
     "opencode": "OpenCode", "hermes": "Hermes Agent", "claude-code": "Claude Code",
-    "codex": "Codex CLI", "cursor": "Cursor",
 }
 INTEGRATION_BINS = {
     "opencode": ("opencode",), "hermes": ("hermes",), "claude-code": ("claude",),
-    "codex": ("codex",), "cursor": ("cursor-agent", "agent"),
 }
+INTEGRATION_STATUS_KEYS = {"opencode": "opencode", "hermes": "hermes", "claude-code": "claude"}
 
 SAFETY_DESCRIPTIONS = {
     "review": "Recomendado: ações de risco pedem confirmação física (Enter/Esc, botão ou voz).",
@@ -109,6 +108,14 @@ def detection_summary() -> dict[str, Any]:
     }
 
 
+def integration_status_prefix(target: str) -> str:
+    """Map a wizard integration target to its key prefix in integrations.integration_status()."""
+    t = str(target or "").strip().lower().replace("_", "-")
+    if t == "claude":
+        t = "claude-code"
+    return INTEGRATION_STATUS_KEYS.get(t, t)
+
+
 def integration_detected(target: str) -> bool:
     cfg_dir = Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / "opencode"
     if target == "opencode":
@@ -117,10 +124,6 @@ def integration_detected(target: str) -> bool:
         return Path(os.environ.get("HERMES_HOME", "~/.hermes")).expanduser().exists() or bool(shutil.which("hermes"))
     if target == "claude-code":
         return (Path.home() / ".claude").exists() or bool(shutil.which("claude"))
-    if target == "codex":
-        return (Path.home() / ".codex").exists() or bool(shutil.which("codex"))
-    if target == "cursor":
-        return (Path.home() / ".cursor").exists() or any(shutil.which(b) for b in ("cursor-agent", "agent"))
     return False
 
 
@@ -176,8 +179,6 @@ def apply_onboarding(
         "opencode": lambda: integ.setup_opencode(write=True),
         "hermes": lambda: integ.setup_hermes(write=True),
         "claude-code": lambda: integ.setup_claude_code(write=True),
-        "codex": lambda: integ.setup_codex(write=True),
-        "cursor": lambda: integ.setup_cursor(write=True),
     }
     for target in integrations:
         t = str(target).strip().lower().replace("_", "-")
@@ -323,7 +324,7 @@ class SetupApp:
         box.pack(fill="x")
         tk.Label(box, text="Ambiente detectado", bg=c("PANEL2"), fg=c("ACCENT"), font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
         lines = [f"Python {info['python']} · {info['platform']} · tema {self.theme_name}"]
-        ready = [INTEGRATION_LABELS[t] for t in INTEGRATION_TARGETS if info["integrations"].get(t.replace("-", "_") + "_skill")]
+        ready = [INTEGRATION_LABELS[t] for t in INTEGRATION_TARGETS if info["integrations"].get(integration_status_prefix(t) + "_skill")]
         lines.append("Integrações prontas: " + (", ".join(ready) if ready else "nenhuma ainda — instale no passo Integrações"))
         lines.append("Consentimentos registrados: " + (", ".join(info["consents"]) if info["consents"] else "nenhum ainda"))
         tk.Label(box, text="\n".join(lines), bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 9), justify="left", anchor="w").pack(fill="x", pady=(4, 0))
@@ -485,7 +486,7 @@ class SetupApp:
         self._heading(f, tr("integrations.head"), tr("integrations.note"))
         st = integ.integration_status()
         for target in INTEGRATION_TARGETS:
-            key = target.replace("-", "_")
+            key = integration_status_prefix(target)
             ok_skill, ok_cfg = bool(st.get(f"{key}_skill")), bool(st.get(f"{key}_config"))
             row = tk.Frame(f, bg=c("PANEL2"), padx=12, pady=8)
             row.pack(fill="x", pady=4)
@@ -601,7 +602,7 @@ class SetupApp:
                     lines.append(f"✓ {INTEGRATION_LABELS.get(target, target)}: {out.get('note', 'instalado')}")
             for n in res.get("notes", []):
                 lines.append("• " + n)
-            lines.append("Dica: feche e reabra o agente (OpenCode/Hermes/Claude Code/Codex) para ele recarregar o MCP/skill.")
+            lines.append("Dica: feche e reabra o agente (OpenCode/Hermes/Claude Code) para ele recarregar o MCP/skill.")
             state = "ok"
             text = "\n".join(lines)
         except Exception as exc:
@@ -674,5 +675,5 @@ def run_setup_app(*, mode: str = "onboard", config: Config | None = None, initia
 
 __all__ = [
     "PRESETS", "SetupApp", "apply_onboarding", "compose_planner", "preset_for_spec", "env_key_status",
-    "detection_summary", "integration_detected", "run_setup_app",
+    "detection_summary", "integration_detected", "integration_status_prefix", "run_setup_app",
 ]

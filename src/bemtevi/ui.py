@@ -52,21 +52,21 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "welcome.body": {
         "pt": (
-            "• Funciona dentro do OpenCode, Hermes, Claude Code, Codex ou Cursor (MCP + skill).\n"
+            "• Funciona dentro do OpenCode, Hermes e Claude Code (MCP + skill).\n"
             "• Você escolhe o modelo — OpenCode Go, Ollama local, OpenAI-compatible ou demo offline.\n"
             "• O app flutuante (pílula ou orbe + bandeja) mostra status, balões verdes e confirmações.\n"
             "• Modo review: ações de risco pedem o seu OK físico (Enter/Esc, botão ou voz).\n"
             "• Nada é enviado ao provedor sem o seu consentimento."
         ),
         "en": (
-            "• Runs inside OpenCode, Hermes, Claude Code, Codex or Cursor (MCP + skill).\n"
+            "• Runs inside OpenCode, Hermes and Claude Code (MCP + skill).\n"
             "• You pick the model — OpenCode Go, local Ollama, OpenAI-compatible or offline demo.\n"
             "• The floating app (pill or orb + tray) shows status, green callouts and confirmations.\n"
             "• Review mode: risky actions ask for your physical OK (Enter/Esc, button or voice).\n"
             "• Nothing is sent to a provider without your consent."
         ),
         "es": (
-            "• Funciona dentro de OpenCode, Hermes, Claude Code, Codex o Cursor (MCP + skill).\n"
+            "• Funciona dentro de OpenCode, Hermes y Claude Code (MCP + skill).\n"
             "• Tú eliges el modelo — OpenCode Go, Ollama local, OpenAI-compatible o demo offline.\n"
             "• La app flotante (píldora u orbe + bandeja) muestra estado, globos verdes y confirmaciones.\n"
             "• Modo review: acciones de riesgo piden tu OK físico (Enter/Esc, botón o voz).\n"

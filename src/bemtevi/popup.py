@@ -244,7 +244,7 @@ class PopupChat(BaseHUD):
         self._live_pending_text = ""
         self._live_user_buf = ""
         self._live_stream_open = False
-        # Remote HUD bridge (MCP servers of OpenCode/Hermes/Claude Code/Codex -> this app)
+        # Remote HUD bridge (MCP servers of OpenCode/Hermes/Claude Code -> this app)
         self._remote_status_seq = 0
         self._remote_reset_job = None
         # Orb compact style / tray state
@@ -1204,7 +1204,7 @@ class PopupChat(BaseHUD):
             self._finish_busy()
 
     def _on_remote_status(self, text: str, state: str = "info") -> None:
-        """Status sent by an MCP server (OpenCode/Hermes/Claude Code/Codex) bridged through RemoteHud."""
+        """Status sent by an MCP server (OpenCode/Hermes/Claude Code) bridged through RemoteHud."""
         if self.busy:
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():

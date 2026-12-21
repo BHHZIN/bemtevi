@@ -1,4 +1,4 @@
-"""MCP server (stdio) exposing bemtevi's desktop tools to Hermes Agent, OpenCode and any MCP client."""
+"""MCP server (stdio) exposing bemtevi's desktop tools to OpenCode, Hermes Agent and Claude Code."""
 
 from __future__ import annotations
 

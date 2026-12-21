@@ -89,10 +89,10 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 - **Console e background mode**: `bemtevi console` abre o histórico pesquisável com replay e prévia esquemática (não
   executa nada; `--list`/`--print`/`--json` sem janela). `background=true` age sem mover o cursor quando o app aceita
   UIA/mensagens de janela.
-- **Outros agentes**: `bemtevi setup claude-code|codex|cursor --write` instala skill, `/bemtevi` + `/bemtevi-guia` e
-  MCP; `bemtevi voice --target claude-code|codex|cursor` roteia a fala para o CLI headless do agente.
+- **Claude Code**: `bemtevi setup claude-code --write` instala skill, `/bemtevi` + `/bemtevi-guia` e MCP;
+  `bemtevi voice --target claude-code` roteia a fala para o CLI headless do agente.
 - **App bemtevi (P2)**: `bemtevi popup` é o app flutuante (pílula ou orbe `--orb`, ícone na bandeja). Servidores MCP de
-  OpenCode/Hermes/Claude Code/Codex/Cursor espelham status/callouts/confirmações nele via `RemoteHud` (abre sozinho no
+  OpenCode/Hermes/Claude Code espelham status/callouts/confirmações nele via `RemoteHud` (abre sozinho no
   primeiro uso; `hud.remote_popup=false` desliga). `bemtevi onboard`/`bemtevi settings` configuram modelo/provedor (chave
   via DPAPI), consentimento, segurança, tema/idioma (pt/en/es), estilo compacto e integrações. Atalhos: `Ctrl+Shift+Space`
   liga/desliga escuta (ou Live), `Ctrl+Alt+B` mostra/esconde, `Ctrl+Alt+Espaço` PTT. Confirmação v2 tem anel de contagem

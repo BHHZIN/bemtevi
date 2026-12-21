@@ -54,9 +54,9 @@
 | `src/bemtevi/engines.py` | `HermesStreamParser` (`hermes chat -Q --format stream-json`, `--resume`), `OpenCodeStreamParser` (`opencode run --format json`, `--session/--continue`), builders de comando, `EngineRun` (subprocesso + eventos) |
 | `src/bemtevi/realtime/{protocol,backends,audio,session}.py` | Motor Live: protocolos WebSocket (Gemini Live, OpenAI Realtime, Qwen-Omni), backend fake, áudio PCM (sounddevice), frames ~1 fps e ferramentas `observe_screen`/`act` via Executor/política |
 | `src/bemtevi/voice/*` | `Recorder`, `stt` (local/nuvem), `tts` (SAPI), `VoiceDaemon` (PTT → STT → roteador multi-agente), `OverlayVoice` (voz no MCP/TkHUD: wake word, sim/não, steer, parar), `intents` (respostas de confirmação compartilhadas) |
-| `src/bemtevi/agents.py` | Builders dos CLIs headless (Claude Code `claude -p --continue`, Codex `codex exec resume --last`, Cursor `cursor-agent -p --continue`) para o roteamento de voz |
-| `src/bemtevi/integrations.py` | `setup hermes|opencode|claude-code|codex|cursor`, snippets MCP, status/doctor |
-| `skills/bemtevi/SKILL.md` | Skill (Hermes/OpenCode/Claude Code/Codex/Cursor): regras, ferramentas, linguagem de comandos, segurança |
+| `src/bemtevi/agents.py` | Builder do CLI headless do Claude Code (`claude -p --continue`) para o roteamento de voz |
+| `src/bemtevi/integrations.py` | `setup hermes|opencode|claude-code`, snippets MCP, status/doctor |
+| `skills/bemtevi/SKILL.md` | Skill (OpenCode/Hermes/Claude Code): regras, ferramentas, linguagem de comandos, segurança |
 
 ## O Dive loop em detalhe
 

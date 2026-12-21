@@ -1,22 +1,22 @@
 # bemtevi
 
-> **The bird that sees and speaks.** Open-source, voice-first computer use for **Hermes Agent** and **OpenCode** on Windows.
+> **The bird that sees and speaks.** Open-source, voice-first computer use for **OpenCode**, **Hermes Agent** and **Claude Code** on Windows.
 
 bemtevi (Brazilian great kiskadee — *bem-te-vi* literally means "I saw you well") is a computer-use companion
 inspired by OpenAI's Skydive and by Freefall. It gives agents **eyes** (screen capture + Windows UI Automation),
 **hands** (clicks, typing, scrolling, shortcuts), **voice** (global push-to-talk with local faster-whisper STT)
-and a **safety gate** with a physical confirmation pill — packaged as a **skill + MCP server** so Hermes Agent,
-OpenCode and any MCP client can drive your desktop with **any model you pick** (OpenCode Go, local Ollama/Qwen 4,
+and a **safety gate** with a physical confirmation pill — packaged as a **skill + MCP server** so OpenCode,
+Hermes Agent and Claude Code can drive your desktop with **any model you pick** (OpenCode Go, local Ollama/Qwen 4,
 any OpenAI-compatible endpoint).
 
 > Independent MIT project. **Not affiliated** with OpenAI, OpenCode, Nous Research or Freefall.
 
 ## Features
 
-- **One core, two agents**: `bemtevi mcp` + `skills/bemtevi/SKILL.md` for Hermes Agent and OpenCode (no extra desktop app).
+- **One core, three agents**: `bemtevi mcp` + `skills/bemtevi/SKILL.md` for OpenCode, Hermes Agent and Claude Code.
 - **Model per role** (`provider:model`): `planner` (default `opencode-go:deepseek-v4.1-flash`), `decider` (`local` or a fast Go model) and `stt` (`local:faster-whisper:small`). Run `ollama:qwen4` fully offline or any other provider. See [`docs/models.md`](docs/models.md).
 - **Freefall-inspired loop**: planner + decider, streaming line commands executed as the model writes, instant model-free commands ("scroll down", "next tab", "zoom in", "open notepad", "again"), modes `dry-run` / `review` / `auto` / `guide`, consent before the first frame, private mode (focused window only), offline demo (`fake:demo`), per-stage clocks in JSONL, `replay`, `bench`, `doctor --ping`.
-- **Voice**: hold `Ctrl+Alt+Espaço`, speak (local faster-whisper, PT-BR/EN), release → routed to the Dive loop, OpenCode (`opencode run --continue`), Hermes CLI or clipboard. Barge-in while a task runs, optional spoken replies (Windows SAPI). Hermes' own native voice mode (`Ctrl+B`) works alongside.
+- **Voice**: hold `Ctrl+Alt+Espaço`, speak (local faster-whisper, PT-BR/EN), release → routed to the Dive loop, OpenCode (`opencode run --continue`), Hermes CLI, Claude Code CLI (`claude -p --continue`) or clipboard. Barge-in while a task runs, optional spoken replies (Windows SAPI). Hermes' own native voice mode (`Ctrl+B`) works alongside.
 - **Safety**: confirmation pill answered by physical Enter/Esc through global hooks (works without window focus), double-Esc kill switch, physical mouse/keyboard takeover pauses the agent, password fields and password managers blocked, elevated windows (UIPI) blocked, repeated-click guard, no frames saved to disk by default, prompt-injection resistant prompt.
 - **Windows-first**: multi-monitor aware (captures the monitor of the focused window), per-monitor DPI aware, Unicode typing via `SendInput` (accents/emoji).
 
@@ -43,7 +43,7 @@ bemtevi setup hermes --write       # skill + MCP snippet for Hermes Agent
 bemtevi setup opencode --write     # skill + MCP entry for OpenCode
 ```
 
-## Popup chat (Dive Bar), hands-free voice and buttons inside OpenCode / Hermes
+## Popup chat (Dive Bar), hands-free voice and buttons inside OpenCode / Hermes / Claude Code
 
 `bemtevi popup` (or just `bemtevi`) opens a **compact always-on-top pill** (like Skydive's "Control computer" bar): `🐦 bemtevi ● <status> 🎤 ▾ ✕`. It expands into the full chat on demand.
 
@@ -61,14 +61,14 @@ bemtevi setup opencode --write     # skill + MCP entry for OpenCode
 - **Console + replay**: `bemtevi console` opens a searchable history with readable steps, a schematic per-step preview (monitor card + target rect/ring/line + callout bubble; no images stored) and read-only playback controls. Headless: `--list`, `--print [run]`, `--json [run]`.
 - **Live engine**: `bemtevi popup --engine live --model fake:demo --fake` works offline; real providers need a key (`GEMINI_API_KEY` / `OPENAI_API_KEY` / `DASHSCOPE_API_KEY`) and `bemtevi consent --yes --spec "<provider:model>"`. Protocol adapters are unit-tested and validated against a local WebSocket server, not yet against live provider keys. See [`docs/realtime.md`](docs/realtime.md).
 - OpenCode: `setup opencode` installs `/bemtevi` (opens the floating bemtevi pill via a `!`… popup --show --quiet`` shell block and switches the current chat into bemtevi mode; the MCP overlay draws status, callouts and anchored confirmations above your apps) and `/bemtevi-guia` (also opens the pill; guide mode writes callouts only, never clicks or types).
-- Claude Code / Codex / Cursor: `bemtevi setup claude-code|codex|cursor --write` installs the skill, `/bemtevi` + `/bemtevi-guia` and the MCP entry (with backups). Voice also routes to them: `bemtevi voice --target claude-code|codex|cursor` calls the agent's headless CLI (`claude -p --continue`, `codex exec resume --last`, `cursor-agent -p --continue`, each retrying as a fresh session).
+- Claude Code: `bemtevi setup claude-code --write` installs the skill, `/bemtevi` + `/bemtevi-guia` and the MCP entry in `~/.claude` + `~/.claude.json` (with backup). Voice also routes to it: `bemtevi voice --target claude-code` calls `claude -p --continue`, retrying as a fresh session.
 - Hermes: `setup hermes` installs the `/bemtevi-popup` slash command (plugin) and the `bemtevi` skill (`/bemtevi <request>`).
 - Control: `bemtevi popup --show --quiet`, `--hide`, `--toggle`, `--ask "text"`, `--transcript`, `--quit`, `--expanded`, `--no-listen`, `--mute`, `--engine live`, `--background`.
 
 ## P2 (v0.6.0): the bemtevi app and polish
 
-- **One floating app for any harness**: `bemtevi popup` is the bemtevi app — pill on top or **corner orb** (`bemtevi popup --orb` / `popup.compact_style = orb`), with a **system tray icon**. When OpenCode, Hermes, Claude Code, Codex or Cursor call the MCP tools, status, callouts, confirmations and action chips are mirrored into this app (`RemoteHud` over the authenticated local control channel). If the app is not open yet, it **opens automatically on first use** (`hud.remote_popup = true`; disable with `BEMTEVI_REMOTE_HUD=0` / `BEMTEVI_NO_POPUP=1`). The brain and chosen model stay in your harness; `bemtevi popup --engine dive|live` also runs its own loop inside the app.
-- **First-run wizard & Settings**: `bemtevi onboard` (Welcome → Model → Safety & look → Integrations → Done) and `bemtevi settings`: pick provider/model (OpenCode Go, local Ollama, OpenAI-compatible, offline demo), paste an API key (**stored with Windows DPAPI** in `%APPDATA%\bemtevi\secrets.dat` and loaded into the env), grant consent, choose safety mode, theme, language, pill/orb, background mode, hands-free and which agents to configure (OpenCode, Hermes, Claude Code, Codex, Cursor). Includes an offline demo test.
+- **One floating app for OpenCode, Hermes and Claude Code**: `bemtevi popup` is the bemtevi app — pill on top or **corner orb** (`bemtevi popup --orb` / `popup.compact_style = orb`), with a **system tray icon**. When OpenCode, Hermes or Claude Code call the MCP tools, status, callouts, confirmations and action chips are mirrored into this app (`RemoteHud` over the authenticated local control channel). If the app is not open yet, it **opens automatically on first use** (`hud.remote_popup = true`; disable with `BEMTEVI_REMOTE_HUD=0` / `BEMTEVI_NO_POPUP=1`). The brain and chosen model stay in your harness; `bemtevi popup --engine dive|live` also runs its own loop inside the app.
+- **First-run wizard & Settings**: `bemtevi onboard` (Welcome → Model → Safety & look → Integrations → Done) and `bemtevi settings`: pick provider/model (OpenCode Go, local Ollama, OpenAI-compatible, offline demo), paste an API key (**stored with Windows DPAPI** in `%APPDATA%\bemtevi\secrets.dat` and loaded into the env), grant consent, choose safety mode, theme, language, pill/orb, background mode, hands-free and which agents to configure (OpenCode, Hermes, Claude Code). Includes an offline demo test.
 - **Themes, languages, polish**: `ui.theme = midnight | aurora | daylight`, `ui.language = pt | en | es` (wizard, tray, orb, Console chrome), Windows 11 rounded corners/dark title bar; engine chips moved out of the header into the body.
 - **Global shortcuts + tray**: `Ctrl+Shift+Space` toggles listening (or starts/stops the Live engine when selected; `voice.listen_hotkey`), `Ctrl+Alt+B` shows/hides, `Ctrl+Alt+Space` push-to-talk. Tray (`popup.tray=true`): Show/hide, Listen, Console, Settings, First run, Stop everything, Quit.
 - **Confirm Pill v2**: countdown **ring**, **hover-to-pause** on both TkHUD and the popup capsule, readable action summary, Enter/Esc/buttons/voice.

@@ -155,11 +155,11 @@ class VoiceDaemon:
             return
         self._error(
             f"destino de voz desconhecido: {self.target} "
-            "(use dive, opencode, hermes, claude-code, codex, cursor ou clipboard)"
+            "(use dive, opencode, hermes, claude-code ou clipboard)"
         )
 
     def _send_agent(self, tool: str, text: str) -> None:
-        """Route a spoken prompt to Claude Code / Codex / Cursor CLI (headless, one-shot)."""
+        """Route a spoken prompt to the Claude Code CLI (headless, one-shot)."""
         exe, label = find_agent_exe(tool)
         if not exe:
             self._error(f"{label} não encontrado no PATH (instale o CLI ou use outro --target)")
