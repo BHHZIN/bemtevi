@@ -209,6 +209,7 @@ class Runtime:
         label: str | None = None,
         max_turns: int | None = None,
         on_event: Any = None,
+        context: list[str] | None = None,
     ) -> dict[str, Any]:
         goal = (goal or "").strip()
         if not goal:
@@ -272,6 +273,7 @@ class Runtime:
             private=private,
             instant_commands=instant_cmds,
             on_event=on_event,
+            context=context,
         )
         task = Task(
             id="task_" + uuid.uuid4().hex[:8],

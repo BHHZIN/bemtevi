@@ -71,9 +71,13 @@
   fala (“Oi bemtevi, …”); trechos de fala são transcritos **localmente** (`faster-whisper`; ou no provedor de STT que você
   escolher) e descartados se não houver palavra de ativação nem janela de continuação/steer. Áudio não é gravado em
   disco. O botão 🎤 (ou `--no-listen`) pausa a escuta; `Ctrl+Alt+Espaço` (push-to-talk) continua funcionando.
-  Enquanto o TTS fala, a escuta é pausada para não ouvir a própria voz.
-- **Execução durante a fala**: transcrições parciais só disparam comandos instantâneos (sem modelo) e “parar” —
-  nada é enviado ao modelo planejador antes de a fala terminar.
+- **Barge-in de voz sobre o TTS**: enquanto o agente fala, o limiar de energia do microfone sobe (`voice.barge_in_rms`);
+  se você falar por cima, a fala do agente é interrompida (`stop_speaking()`) e a escuta abre janela de continuação.
+  Em alto-falantes o eco pode exigir fones de ouvido ou `voice.barge_in = false` (o `Esc`/`■ parar` continuam).
+- **Execução durante a fala**: transcrições parciais disparam comandos instantâneos (sem modelo), “parar” e, com
+  `voice.early_start = true`, iniciam uma tarefa provisória no planejador — a fala final chega em seguida como
+  atualização (nunca é enviada ao planejador antes de existir fala transcrita de verdade; os parciais são descartados
+  em silêncio se não houver palavra de ativação/janela de continuação).
 - **Callouts** (`callout #N "texto"`): balões verdes numerados ancorados no alvo (até ~14 s), desenhados em janelas
   de overlay excluídas da captura (`WDA_EXCLUDEFROMCAPTURE`), como o popup e a cápsula de confirmação. Eles não
   recebem cliques (click-through) e não alteram o app.

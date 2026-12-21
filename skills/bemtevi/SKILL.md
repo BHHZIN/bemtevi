@@ -53,6 +53,10 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 - **Mãos livres**: o usuário pode dizer **“Oi bemtevi, …”** (palavras: bemtevi, bem te vi, hey bemtevi). Depois de uma
   resposta há ~8 s de continuação sem precisar repetir a palavra; durante uma tarefa, falar de novo redireciona e
   “parar”/“pare” interrompe. `Ctrl+Alt+Espaço` (segurar) continua sendo push-to-talk; `Ctrl+Alt+B` mostra/esconde.
+- **Tempo real**: a legenda sob a pílula mostra a transcrição parcial; comandos instantâneos e “parar” rodam antes de a
+  fala terminar; pedidos maiores já começam com a transcrição parcial e recebem o complemento como `USER UPDATE`;
+  falar por cima do TTS interrompe a fala do agente; o loop é **reativo** (após ação que muda a tela, o resto do plano é
+  cancelado e o planejador reobserva). O chat Dive guarda os últimos turnos como contexto (“agora salve”, “feche isso”).
 - **O agente escreve na tela**: `callout #N "frase curta"` (ou `callout X Y "frase"`) mostra um **balão verde numerado
   ancorado no elemento, com seta** (fica ~14 s) — use para explicar, ensinar ou apontar o próximo passo, em especial
   no modo `guide` (onde só se aponta, não se age). `say "..."` aparece na legenda sob a pílula e pode ser falado (TTS).

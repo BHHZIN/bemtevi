@@ -59,6 +59,29 @@ _KEY = "#010203"
 ENGINES = ("dive", "opencode", "hermes")
 ENGINE_LABEL = {"dive": "Dive", "opencode": "OpenCode", "hermes": "Hermes"}
 
+_REQUEST_VERBS = {
+    "abra", "abre", "abrir", "open", "clique", "clica", "clicar", "click", "feche", "fecha", "fechar", "close",
+    "digite", "digita", "digitar", "escreva", "escreve", "escrever", "type", "press", "pressione", "pressionar",
+    "role", "rolar", "scroll", "procure", "procurar", "pesquise", "pesquisar", "leia", "ler", "selecione",
+    "selecionar", "copie", "copiar", "cole", "colar", "mova", "mover", "arraste", "arrastar", "salve", "salvar",
+    "maximize", "minimize", "coloque", "ponha", "crie", "criar", "faca", "va", "entre", "instale", "baixe",
+    "envie", "responda", "toque", "aumente", "diminua", "volte", "continue", "desligue", "ligue", "renomeie",
+    "apague", "delete", "pause", "retome", "comece", "inicie",
+}
+_DANGLING = {
+    "e", "ou", "de", "do", "da", "dos", "das", "para", "pra", "com", "no", "na", "nos", "nas", "que", "the",
+    "and", "or", "to", "with", "of", "in", "a", "o", "um", "uma", "em",
+}
+
+
+def _looks_like_request(text: str) -> bool:
+    """Heuristic: partial transcript plausibly contains a command to start acting on before speech ends."""
+    words = fold(text).strip(" ,.!?;:-").split()
+    if len(words) < 4 or words[-1] in _DANGLING:
+        return False
+    toks = set(words)
+    return any(v in toks for v in _REQUEST_VERBS)
+
 
 # ---------------------------------------------------------------------------
 # single-instance control channel
@@ -162,6 +185,14 @@ class PopupChat(BaseHUD):
         self._subtitle_job = None
         self._last_engine_text = ""
         self._ann_layer = None
+        self._speaking_until = 0.0
+        self._early_started = False
+        self._early_text = ""
+        self._dive_memory: list[str] = []
+        self._dive_goal_text = ""
+        self._anim_job = None
+        self._anim_base = ""
+        self._anim_i = 0
 
         # Sessions (popup-owned conversations).
         self.hermes_session: str | None = None
@@ -549,8 +580,44 @@ class PopupChat(BaseHUD):
             return 'diga "oi bemtevi"'
         return "Ctrl+Alt+Espaço p/ falar"
 
+    def _start_listen_anim(self, base: str) -> None:
+        self._anim_base = base or "Ouvindo"
+        if getattr(self, "_anim_job", None) is None:
+            self._anim_i = 0
+            try:
+                self._anim_job = self.root.after(320, self._anim_tick)
+            except Exception:
+                self._anim_job = None
+
+    def _stop_listen_anim(self) -> None:
+        if getattr(self, "_anim_job", None) is not None:
+            try:
+                self.root.after_cancel(self._anim_job)
+            except Exception:
+                pass
+            self._anim_job = None
+        self._anim_base = ""
+
+    def _anim_tick(self) -> None:
+        self._anim_job = None
+        if not self._anim_base:
+            return
+        self._anim_i = (self._anim_i + 1) % 3
+        try:
+            self.pill_lbl.configure(text=f"{self._anim_base}{'.' * (self._anim_i + 1)}")
+        except Exception:
+            pass
+        try:
+            self._anim_job = self.root.after(320, self._anim_tick)
+        except Exception:
+            self._anim_job = None
+
     def _set_status(self, text: str, state: str = "info") -> None:
         color = {"info": DIM, "working": ACCENT, "listening": "#ff5d5d", "ok": OK, "error": ERR, "confirm": WARN}.get(state, DIM)
+        if state == "listening":
+            self._start_listen_anim(str(text).split("(")[0].strip().rstrip("… .") or "Ouvindo")
+        else:
+            self._stop_listen_anim()
         t = str(text)
         short = t
         for pre in ("bemtevi: ", "bemtevi está ", "bemtevi "):
@@ -666,6 +733,7 @@ class PopupChat(BaseHUD):
 
     # ------------------------------------------------------------------ dive engine
     def _start_dive(self, text: str) -> None:
+        self._dive_goal_text = text
         self._set_status("bemtevi pensando…", "working")
 
         def cb(ev: dict[str, Any]) -> None:
@@ -675,6 +743,7 @@ class PopupChat(BaseHUD):
             res = self.rt.run_goal(
                 text, background=True, mode=self.mode, planner=self.planner, decider=self.decider,
                 use_instant=True, interactive=False, on_event=cb, label=text[:40],
+                context=self._dive_memory[-6:],
             )
         except Exception as exc:
             self._finish_busy()
@@ -743,6 +812,12 @@ class PopupChat(BaseHUD):
                 self._add_chip(summary or "parado", "chip_warn")
                 self._set_status("parado", "info")
             self._last_say = ""
+            if status in ("done", "failed") and self._dive_goal_text:
+                goal_txt = self._dive_goal_text[:160].replace('"', "'")
+                summ = (summary or status)[:160].replace('"', "'")
+                self._dive_memory.append(f'- Usuário pediu: "{goal_txt}" → {status}: {summ}')
+                self._dive_memory = self._dive_memory[-6:]
+            self._dive_goal_text = ""
             self._arm_followup()
             self._finish_busy()
 
@@ -861,12 +936,18 @@ class PopupChat(BaseHUD):
         self._active_runner = None
         self._active_task_id = None
         self._turn_text = ""
+        self._early_started = False
+        self._early_text = ""
         self._sync_buttons()
         self._sync_listen_pause()
 
     def _stop_current(self, reason: str = "parado") -> None:
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._resolve_confirm(False)
+        self._interrupt_speech()
+        self._early_started = False
+        self._early_text = ""
+        self._hide_subtitle()
         if self._listening or self._transcribing:
             self.q.put(("cancel_record", None))
         if self._active_runner is not None:
@@ -888,6 +969,10 @@ class PopupChat(BaseHUD):
         self.hermes_session = None
         self.oc_session = None
         self.oc_continue = False
+        self._dive_memory = []
+        self._dive_goal_text = ""
+        self._early_started = False
+        self._early_text = ""
         self._clear_transcript()
         self._add_assistant("Nova conversa. O que você quer fazer?", tag="note")
         self._refresh_engine_ui()
@@ -1003,6 +1088,7 @@ class PopupChat(BaseHUD):
                 self._set_status(f"microfone indisponível: {exc}", "error")
                 return
         self._listening = True
+        self._interrupt_speech()
         self._sync_listen_pause()
         self._show(expand=False)
         self._set_status("Ouvindo… solte para enviar (Esc cancela)", "listening")
@@ -1181,7 +1267,10 @@ class PopupChat(BaseHUD):
         elif kind == "speech_start":
             self._partial_sent = False
             self._last_partial_text = ""
-            if time.time() >= self._tts_pause_until:
+            if self._interrupt_speech():
+                self._arm_followup()
+                self._set_status("Ouvindo… (interrompeu a fala)", "listening")
+            else:
                 self._set_status("Ouvindo…", "listening")
         elif kind == "continuous_text":
             self._on_continuous_text(str(payload or ""))
@@ -1264,15 +1353,33 @@ class PopupChat(BaseHUD):
         if not t:
             return
         try:
-            from .voice.tts import speak
+            from .voice.tts import estimate_duration, speak
 
             speak(t[:300], str(self.cfg.get("voice.tts_voice", "") or ""))
-            dur = min(9.0, max(1.4, len(t) * 0.07 + 0.8))
-            self._tts_pause_until = time.time() + dur
-            self._sync_listen_pause()
-            self.root.after(int(dur * 1000) + 150, self._sync_listen_pause)
+            dur = estimate_duration(t)
+            self._speaking_until = time.time() + dur
+            self._apply_listen_threshold()
+            self.root.after(int(dur * 1000) + 150, self._after_speech_timer)
         except Exception:
             pass
+
+    def _after_speech_timer(self) -> None:
+        if time.time() >= self._speaking_until:
+            self._speaking_until = 0.0
+            self._apply_listen_threshold()
+
+    def _interrupt_speech(self) -> bool:
+        """Stop TTS immediately (barge-in). Returns True if the agent was speaking."""
+        was = time.time() < getattr(self, "_speaking_until", 0.0)
+        try:
+            from .voice.tts import stop_speaking
+
+            stop_speaking()
+        except Exception:
+            pass
+        self._speaking_until = 0.0
+        self._apply_listen_threshold()
+        return was
 
     def _position_subtitle(self) -> None:
         win = getattr(self, "_subtitle_win", None)
@@ -1348,7 +1455,10 @@ class PopupChat(BaseHUD):
                     self.root.after_cancel(self._subtitle_job)
                 except Exception:
                     pass
-            self._subtitle_job = self.root.after(int(ttl_s * 1000), self._hide_subtitle)
+            if ttl_s and ttl_s > 0:
+                self._subtitle_job = self.root.after(int(ttl_s * 1000), self._hide_subtitle)
+            else:
+                self._subtitle_job = None
         except Exception:
             pass
 
@@ -1362,14 +1472,27 @@ class PopupChat(BaseHUD):
         self._sync_listen_pause()
         self._add_chip("mãos livres ligadas — diga 'oi bemtevi'" if self.listen_enabled else "mãos livres pausadas (use Ctrl+Alt+Espaço)", "chip")
 
+    def _apply_listen_threshold(self) -> None:
+        """Raise the RMS gate while the agent speaks so only a clear voice (barge-in) triggers it."""
+        if self.continuous is None:
+            return
+        base = float(self.cfg.get("voice.speech_rms", 0.014) or 0.014)
+        barge = float(self.cfg.get("voice.barge_in_rms", 0.035) or 0.035)
+        speaking = time.time() < getattr(self, "_speaking_until", 0.0)
+        try:
+            self.continuous.set_threshold(barge if (speaking and bool(self.cfg.get("voice.barge_in", True))) else base)
+        except Exception:
+            pass
+
     def _sync_listen_pause(self) -> None:
         if self.continuous is None:
             return
-        paused = (not self.listen_enabled) or (time.time() < self._tts_pause_until) or self._listening or self._transcribing
+        paused = (not self.listen_enabled) or self._listening or self._transcribing
         try:
             self.continuous.set_paused(bool(paused))
         except Exception:
             pass
+        self._apply_listen_threshold()
 
     def _arm_followup(self) -> None:
         try:
@@ -1417,7 +1540,7 @@ class PopupChat(BaseHUD):
             self.q.put(("continuous_text", text))
 
     def _continuous_partial(self, audio) -> None:
-        if not bool(self.cfg.get("voice.partial_commands", True)) or self._partial_sent:
+        if self._partial_sent:
             return
         try:
             text = self._stt_text(audio)
@@ -1431,6 +1554,9 @@ class PopupChat(BaseHUD):
         if not text:
             return
         if is_stop(text):
+            self._partial_sent = False
+            self._early_started = False
+            self._early_text = ""
             self._stop_current("Parado (voz)")
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
@@ -1445,16 +1571,48 @@ class PopupChat(BaseHUD):
         if has_wake:
             self._arm_followup()
             if not rest:
-                self._set_status('pode falar… (mãos livres ativas)', "listening")
+                self._set_status("pode falar…", "listening")
                 self._show_subtitle('Pode falar… ("oi bemtevi" ativado)', ttl_s=2.5)
                 return
             command = rest
-        elif now < self._followup_until or (self.busy and self.engine == "dive"):
+        elif now < self._followup_until or (self.busy and self.engine == "dive") or self._early_started:
             command = text
         else:
+            self._hide_subtitle()
             self._set_status('ignorado (diga "oi bemtevi")', "info")
             return
         self._followup_until = 0.0
+        self._hide_subtitle()
+        # Early-start coordination: a provisional Dive task was already launched from a partial transcript.
+        if self._early_started:
+            early = self._early_text
+            self._early_started = False
+            self._early_text = ""
+            self._partial_sent = False
+            self._last_partial_text = ""
+            if self.busy and self.engine == "dive" and self._active_runner is not None:
+                ff, ef = fold(command), fold(early)
+                if ff.startswith(ef) and len(ff) > len(ef):
+                    delta = command[len(early):].strip(" ,.!?;:-—")
+                    update = f'complemento da fala do usuário (ele continuou falando): "{delta}" — fala completa: "{command}"'
+                elif ff != ef:
+                    update = f'fala completa do usuário (completa/corrige o que você ouviu antes): "{command}"'
+                else:
+                    update = ""
+                if update:
+                    self._add_user(command)
+                    self._dive_goal_text = command
+                    try:
+                        self._active_runner.inject_user_update(update)
+                        self._add_chip("↪ complemento enviado ao planejador", "chip_warn")
+                    except Exception:
+                        pass
+                return
+            if fold(command) == fold(early):
+                return
+            self._add_chip("tarefa provisória terminou; enviando a fala completa", "chip")
+            self._send(command)
+            return
         if self._partial_sent and fold(command).strip(" .!?") == self._last_partial_text:
             self._partial_sent = False
             self._last_partial_text = ""
@@ -1467,24 +1625,48 @@ class PopupChat(BaseHUD):
         text = (text or "").strip()
         if not text or self._partial_sent:
             return
+        # Live dictation caption under the pill while the user is still talking.
+        tail = text if len(text) <= 110 else "…" + text[-108:]
+        self._show_subtitle("🎤 " + tail, ttl_s=0)
         if is_stop(text):
             if self.busy or self._listening or self._transcribing:
                 self._stop_current("Parado (voz)")
             return
         has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
-        cand = (rest if has_wake else (text if time.time() < self._followup_until else "")).strip(" ,.!?")
-        if len(cand) < 4 or self.busy or self.rt is None:
+        in_followup = time.time() < self._followup_until
+        cand = (rest if has_wake else (text if in_followup else "")).strip(" ,.!?")
+        if len(cand) < 4 or self.rt is None:
             return
-        try:
-            cmds = self.rt.grammar.match(cand, pointer=self.rt.desktop.cursor_pos(), screen_size=self.rt.desktop.mon_rect()[2:4])
-        except Exception:
+        if not self.busy:
             cmds = None
-        if cmds:
-            self._partial_sent = True
-            self._last_partial_text = fold(cand).strip(" .!?")
-            self._followup_until = 0.0
-            self._add_chip("⚡ executei enquanto você ainda falava", "chip_ok")
-            self._send(cand)
+            if bool(self.cfg.get("voice.partial_commands", True)):
+                try:
+                    cmds = self.rt.grammar.match(cand, pointer=self.rt.desktop.cursor_pos(), screen_size=self.rt.desktop.mon_rect()[2:4])
+                except Exception:
+                    cmds = None
+            if cmds:
+                self._partial_sent = True
+                self._last_partial_text = fold(cand).strip(" .!?")
+                self._followup_until = 0.0
+                self._hide_subtitle()
+                self._add_chip("⚡ executei enquanto você ainda falava", "chip_ok")
+                self._send(cand)
+                return
+            # "Starts working while you are still talking": launch the planner on a plausible partial request.
+            if (
+                bool(self.cfg.get("voice.early_start", True))
+                and len(cand.split()) >= 4
+                and _looks_like_request(cand)
+                and not self._early_started
+                and self.engine == "dive"
+            ):
+                self._early_started = True
+                self._early_text = cand
+                self._last_partial_text = fold(cand).strip(" .!?")
+                self._followup_until = 0.0
+                self._hide_subtitle()
+                self._add_chip("⚡ comecei a agir enquanto você fala — pode continuar", "chip_ok")
+                self._send(cand)
 
     # ------------------------------------------------------------------ lifecycle
     def _quit(self) -> None:

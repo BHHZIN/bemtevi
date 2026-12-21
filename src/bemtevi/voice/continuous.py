@@ -260,6 +260,13 @@ class ContinuousListener:
         else:
             self._paused.clear()
 
+    def set_threshold(self, rms: float) -> None:
+        """Adjust the speech RMS gate (e.g. higher while the agent is speaking, to avoid self-triggering)."""
+        try:
+            self.cfg.speech_rms = max(0.003, float(rms))
+        except Exception:
+            pass
+
     def stop(self) -> None:
         self._stop.set()
         if self._stream is not None:

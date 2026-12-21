@@ -71,6 +71,8 @@ class AnnotationLayer:
             try:
                 if kind == "callout":
                     w = self._make_callout(it)
+                elif kind == "ring":
+                    w = self._make_ring(it)
                 elif kind == "point":
                     w = self._make_point(it)
                 else:
@@ -100,6 +102,30 @@ class AnnotationLayer:
         self.jobs.append(job)
 
     # ------------------------------------------------------------------ primitives
+    def _make_ring(self, it: dict[str, Any]):
+        """Small transient ring showing where the agent is clicking/typing (visual feedback)."""
+        tk = self.tk
+        x, y = int(it["x"]), int(it["y"])
+        r = int(it.get("r", 15))
+        color = str(it.get("color", BOX_COLOR))
+        pad = r + 7
+        size = pad * 2
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-transparentcolor", TRANSPARENT_KEY)
+        except Exception:
+            pass
+        win.configure(bg=TRANSPARENT_KEY)
+        win.geometry(f"{size}x{size}+{x - pad}+{y - pad}")
+        cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
+        cv.pack(fill="both", expand=True)
+        cv.create_oval(pad - r, pad - r, pad + r, pad + r, outline=color, width=3)
+        cv.create_oval(pad - 3, pad - 3, pad + 3, pad + 3, fill=color, outline=color)
+        _exclude(win)
+        return win
+
     def _make_rect(self, it: dict[str, Any]):
         tk = self.tk
         l, t, r, b = it["l"], it["t"], it["r"], it["b"]

@@ -44,6 +44,53 @@ def human_command(cmd: Command, obs: Observation | None = None) -> str:
     return format_command(cmd)
 
 
+def progress_text(cmd: Command, obs: Observation | None = None) -> str:
+    """Short human progress phrase for the HUD ('digitando "olá" em "Editor de texto"')."""
+    a = cmd.args
+    k = cmd.kind
+
+    def tgt() -> str:
+        if "ref" in a and obs is not None:
+            el = obs.element(int(a["ref"]))
+            if el is not None and el.name:
+                return f'"{el.name[:34]}"'
+        return ""
+
+    if k == "click":
+        t = tgt()
+        return f"clicando em {t}" if t else f"clicando em ({a.get('x')},{a.get('y')})"
+    if k == "double":
+        t = tgt()
+        return f"clicando 2x em {t}" if t else "clicando duas vezes"
+    if k == "right":
+        t = tgt()
+        return f"clique direito em {t}" if t else "clique direito"
+    if k == "type":
+        txt = str(a.get("text", ""))
+        short = (txt[:24] + "…") if len(txt) > 24 else txt
+        t = tgt()
+        return f'digitando "{short}"' + (f" em {t}" if t else "")
+    if k == "press":
+        return f"teclando {a.get('keys', '')}"
+    if k == "open":
+        return f"abrindo {str(a.get('target', ''))[:30]}"
+    if k == "focus":
+        return f"focando {tgt() or ('\"' + str(a.get('title', ''))[:30] + '\"')}"
+    if k == "drag":
+        return "arrastando"
+    if k == "scroll":
+        return "rolando a tela"
+    if k == "wait":
+        return f"aguardando {int(a.get('ms', 0))} ms"
+    if k == "callout":
+        return "apontando na tela"
+    if k in ("point", "circle", "highlight"):
+        return "destacando na tela"
+    if k == "say":
+        return f'falando: {str(a.get("text", ""))[:40]}'
+    return k
+
+
 class Executor:
     def __init__(
         self,
@@ -152,6 +199,7 @@ class Executor:
 
         started = time.perf_counter()
         abort = self._abort_check(started)
+        ring_at: tuple[int, int] | None = None
         try:
             ok, detail = True, ""
             if kind == "move":
@@ -167,6 +215,7 @@ class Executor:
                 button = a.get("button", "right" if kind == "right" else "left")
                 count = int(a.get("count", 2 if kind == "double" else 1))
                 ok = self.desktop.click(sx, sy, button, count, self._smooth_ms(), abort)
+                ring_at = (sx, sy)
             elif kind == "drag":
                 x1, y1 = self._resolve(obs, a, "x1", "y1")
                 x2, y2 = self._resolve(obs, a, "x2", "y2")
@@ -182,6 +231,7 @@ class Executor:
                     if el is None or not self.desktop.validate_element(hwnd, el):
                         return decision, ActionResult(ok=False, kind=kind, detail=f"elemento #{a['ref']} mudou antes de agir", ms=0)
                     self.desktop.click(el.center[0], el.center[1], "left", 1, self._smooth_ms(), abort)
+                    ring_at = el.center
                 text = str(a.get("text", ""))
                 self.desktop.type_text(text)
                 detail = f"{len(text)} caracteres"
@@ -213,6 +263,11 @@ class Executor:
         except Exception as exc:
             ok, detail = False, f"erro ao executar {kind}: {exc}"
         ms = int((time.perf_counter() - t0) * 1000)
+        if ok and ring_at is not None:
+            try:
+                self.hud.annotate([{"kind": "ring", "x": ring_at[0], "y": ring_at[1]}], ttl_s=1.4)
+            except Exception:
+                pass
         return decision, ActionResult(ok=bool(ok), kind=kind, detail=detail, ms=ms)
 
     def _annotation_item(self, cmd: Command, obs: Observation | None) -> dict[str, Any] | None:

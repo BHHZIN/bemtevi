@@ -174,16 +174,21 @@ prefira `#N`. O elemento é revalidado antes de agir (`elemento mudou antes de a
 
 - **Pílula compacta por padrão** (arraste pelo cabeçalho): `🐦 bemtevi ● <estado>  🎤 ▾ ✕` — ex.: `diga "oi bemtevi"`, `Ouvindo…`, `pensando…`, `concluído`. Clique no texto ou em `▾` para expandir o chat (histórico, digitar, trocar de motor, `＋ nova`, `■ parar`, `🔊/🔇`).
 - **Mãos livres com palavra de ativação**: diga **“Oi bemtevi, …”** (também `bemtevi`, `bem-te-vi`, `hey bemtevi`). Depois que o agente responde, você tem ~8 s para continuar falando sem repetir a palavra de ativação; durante uma tarefa, falar de novo **redireciona** (barge-in) e “parar”/“pare” interrompe na hora. O microfone pode ser pausado no 🎤 (ou `--no-listen`); `Ctrl+Alt+Espaço` (segurar para falar) continua funcionando sempre.
+- **Legenda ao vivo + começa a agir enquanto você fala**: enquanto a fala está em andamento, a legenda sob a pílula mostra `🎤 …` com a transcrição parcial. Comandos instantâneos completos e “parar” são executados na hora; para pedidos maiores, o planejador **já começa com a transcrição parcial** (“⚡ comecei a agir enquanto você fala”) e, quando você termina, o complemento entra como atualização prioritária — ele adapta sem refazer o que já deu certo.
+- **Interrompe o agente falando por cima**: enquanto o TTS fala, o limiar do microfone sobe; se você falar mais alto/por perto, a fala do agente para na hora (`SAPI purge`) e você já está no comando, sem palavra de ativação.
+- **Loop reativo (age → olha → replaneja)**: depois de cada ação que muda a tela (abre janela, menu, diálogo, envia), o restante do plano escrito é **cancelado** e o planejador reobserva antes de continuar; ação negada/falha também dispara replanejamento imediato. Cada clique/digitação em `#N` mostra um **anel de feedback** no ponto exato e o status em português na pílula (`clicando em "Salvar"…`, `digitando "olá"…`, `abrindo notepad…`).
+- **Memória do chat (motor Dive)**: os últimos turnos (pedido → resultado) vão como `CONVERSA RECENTE` para o planejador, então “agora salve”, “feche isso”, “faça de novo” funcionam na sequência. `＋ nova` limpa a memória.
 - **O agente escreve na tela**: além do chat, ele responde com **balões verdes numerados ancorados no elemento certo, com seta** (`callout #N "frase"`, estilo Skydive: *“1. Quick Selection (W) está na barra lateral…”*), um **legenda flutuante** logo abaixo da pílula com a última fala (`say`), e destaca alvos/retângulos (`circle`, `highlight`, `point`). Em modo `guide` ele só explica e aponta, sem clicar.
 - **Fala as respostas** (TTS SAPI offline, ligado por padrão; `--mute` ou botão 🔊 desliga) e pausa a escuta enquanto fala.
-- **“Começa a agir enquanto você ainda fala”**: enquanto a fala está em andamento, comandos instantâneos completos (ex.: “rolar para baixo”, “próxima aba”, “abrir calculadora”) e “parar” são detectados em transcrições parciais e executados **antes** de você terminar a frase.
+- **“Começa a agir enquanto você ainda fala”**: veja acima (parciais + tarefa provisória + complemento).
 - **Confirmação sem sair da pílula**: ações de risco abrem uma **cápsula de confirmação** flutuante (Sim/Enter · Não/Esc) — funciona com a pílula recolhida; Enter/Esc físicos chegam pelos hooks globais.
 - **Três motores no mesmo chat**: `Dive` (loop próprio, planejador configurável), `OpenCode` (CLI `opencode run --format json`, retomando com `--session`) e `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, retomando com `--resume`). `＋ nova` recomeça a conversa. O popup e os balões ficam **excluídos da captura de tela** para não aparecerem nas observações do próprio agente.
 - **Atalhos globais**: `Ctrl+Alt+Espaço` (segure e fale — grava, transcreve e envia mesmo com o popup escondido), `Ctrl+Alt+B` (mostra/esconde a pílula), `Esc` cancela gravação/para/esconde, `Esc`×2 para tudo.
 - **Controle por linha de comando**: `bemtevi popup --show --quiet` (mostra a pílula; usado pelos botões dos agentes), `--hide`, `--toggle`, `--ask "texto"` (manda uma mensagem ao popup), `--transcript`, `--quit`.
 - **Botão no OpenCode**: `bemtevi setup opencode --write` instala o comando `/bemtevi` (`~/.config/opencode/commands/bemtevi.md`) — ele abre a pílula via shell e injeta o “modo bemtevi” + seu pedido no chat atual (`/bemtevi abra o bloco de notas e escreva oi`).
 - **Botão no Hermes**: `bemtevi setup hermes --write` instala o plugin `/bemtevi-popup` (comando de barra que abre/esconde a pílula) além da skill; `/bemtevi <pedido>` já entra em modo bemtevi carregando a skill (e `/voice on` + `Ctrl+B` continua valendo para falar).
-- **Modelos de voz**: `voice.always_listen` (padrão `true`), `voice.followup_s` (8), `voice.partial_commands` (true), `voice.speech_rms` (0.014), `popup.speak` (true).
+- **Modelos de voz**: `voice.always_listen` (padrão `true`), `voice.followup_s` (8), `voice.partial_commands` (true), `voice.early_start` (true), `voice.barge_in` (true), `voice.speech_rms` (0.014), `voice.barge_in_rms` (0.035), `popup.speak` (true), `planner.reactive` (true), `planner.change_threshold` (0.03).
+- **Latência / modelo rápido**: medi o primeiro token (com screenshot) no OpenCode Go: `deepseek-v4.1-flash` ~1,6 s, **`deepseek-v4.1-flash-fast` ~1,0 s** (mesmo plano correto; cota mensal Go de US$ 20), `glm-5.3-flash` ~2,0 s, `qwen3.8-flash` ~2,3 s, `mimo-v2.6-flash` ~2,3 s, `hy4-flash` ~4,0 s. Para o “modo turbo”: `bemtevi config set roles.planner "opencode-go:deepseek-v4.1-flash-fast"`.
 
 ```powershell
 bemtevi popup                                   # abre a pílula (motor Dive, mãos livres)
@@ -198,6 +203,17 @@ bemtevi popup --quit                            # fecha
 ```
 
 ## Voz
+
+```powershell
+bemtevi popup                                   # pílula + mãos livres ("oi bemtevi") + TTS + barge-in
+bemtevi popup --engine hermes                   # mesmo chat com o motor Hermes Agent
+bemtevi popup --engine opencode --cwd C:\proj   # mesmo chat com o motor OpenCode
+bemtevi popup --show --quiet                    # mostra a pílula existente (ou abre)
+bemtevi popup --ask "rolar para baixo"          # manda uma mensagem ao popup
+bemtevi popup --quit                            # fecha
+```
+
+## Voz (daemon separado, opcional)
 
 ```powershell
 bemtevi voice                                  # destino padrão: config voice.target (dive)

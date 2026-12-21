@@ -101,9 +101,21 @@ bemtevi popup [--engine dive|opencode|hermes] [--expanded] [--no-listen] [--mute
 
 - Single instance: `popup_control` fala com a instância em execução; `ensure_popup` espera a nova instância responder
   antes de retornar (evita spawn duplo). O popup também recusa iniciar se já existir outro respondendo.
+- **Loop reativo**: no motor Dive, depois de cada ação que muda a tela (abrir janela/menu/diálogo, enviar, trocar de
+  app) o harness cancela o resto do plano e reobserva antes do próximo turno (`planner.reactive`, `planner.change_threshold`);
+  ações negadas/falhas também disparam replanejamento imediato. Por isso o prompt do planejador pede: aja primeiro,
+  encerre o turno logo após ações que mudam a tela, não empilhe `wait` + cliques às cegas.
+- **Feedback na tela**: cada clique/digitação em `#N` desenha um anel transitório no ponto (`ring`) e a pílula mostra o
+  status em português (`clicando em "Salvar"…`).
+- **Início antecipado (popup, mãos livres)**: parciais de fala disparam comandos instantâneos ou “parar” na hora e podem
+  iniciar uma tarefa provisória no planejador (`voice.early_start`); a fala final chega como atualização
+  (“complemento da fala…” / “fala completa…”). `speech_start` durante o TTS interrompe a fala do agente (barge-in) e
+  eleva o limiar do microfone (`voice.barge_in`, `voice.barge_in_rms`) enquanto o agente fala.
+- **Memória do chat Dive**: o popup passa os últimos 6 turnos (`CONVERSA RECENTE`) ao planejador e limpa em `＋ nova`.
 - O popup é o HUD do motor Dive: `ask_confirm` mostra a cápsula flutuante; `Enter/Esc` físicos chegam pelos hooks;
   `annotate` desenha os balões/destaques no `AnnotationLayer`.
-- TTS (SAPI) pausa a escuta contínua enquanto fala (evita auto-escutar); PTT e botões ficam disponíveis. `--mute` desliga.
+- TTS (SAPI em thread própria, com `stop_speaking()` para barge-in) e escuta contínua usam o mesmo worker de STT com
+  lock; `--mute` desliga a fala.
 
 ## Decisões de design
 

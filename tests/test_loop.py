@@ -107,13 +107,16 @@ def test_max_turns_guard(tmp_path):
 
 def test_repeat_click_guard(tmp_path):
     rt, _desk, _hud = _runtime(tmp_path)
-    res = rt.run_goal("loop", planner="fake:loop", max_turns=1, interactive=False)
+    res = rt.run_goal("loop", planner="fake:loop", max_turns=2, interactive=False)
     ev = _events(res)
     blocked = [e for e in ev if e["type"] == "command" and "repetição bloqueada" in (e["action"].get("detail") or "")]
     clicks = [e for e in ev if e["type"] == "command" and e["kind"] == "click"]
     allowed = [e for e in clicks if e["action"].get("ok")]
-    assert len(allowed) == 3, "only 3 identical clicks may execute"
-    assert len(blocked) == len(clicks) - 3 and len(blocked) >= 4
+    # Only 3 identical clicks may execute per task; the 4th is denied and the reactive loop re-plans
+    # immediately (so each new turn gets blocked at most once).
+    assert len(allowed) == 3
+    assert len(blocked) == 2 and res["turns"] == 2
+    assert all(not e["action"].get("ok") for e in clicks if e not in allowed)
 
 
 def test_instant_commands_do_not_need_a_model(tmp_path):

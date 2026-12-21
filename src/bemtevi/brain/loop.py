@@ -8,9 +8,11 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from ..config import Config
-from ..core.executor import Executor
+from ..core.executor import Executor, progress_text
 from ..core.grammar import InstantGrammar, parse_line
 from ..core.journal import RunJournal
+from ..core.policy import ANNOTATION_KINDS
+from ..core.screen import image_diff_score
 from ..core.types import (
     ActionResult,
     Command,
@@ -26,6 +28,7 @@ from .prompts import build_turn_messages
 from .providers.base import ChatProvider, ProviderError
 
 GUARDED_KINDS = {"click", "double", "right"}
+REACTIVE_KINDS = {"click", "double", "right", "type", "press", "drag", "open", "focus"}
 
 
 def iter_stream_lines(chunks: Iterable[str]) -> Iterator[str]:
@@ -65,10 +68,15 @@ class DiveRunner:
         instant_grammar: InstantGrammar | None = None,
         instant_commands: list[Command] | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
+        context: list[str] | None = None,
+        reactive: bool | None = None,
     ):
         self.goal = (goal or "").strip()
         self.instant_commands = instant_commands
         self.on_event = on_event
+        self.context = list(context or [])
+        self.reactive = bool(config.get("planner.reactive", True)) if reactive is None else bool(reactive)
+        self._change_threshold = float(config.get("planner.change_threshold", 0.03) or 0.03)
         self.desktop = desktop
         self.executor = executor
         self.config = config
@@ -175,6 +183,13 @@ class DiveRunner:
                 dec = PolicyDecision(Verdict.DENY, f"repetição bloqueada ({limit}x o mesmo clique); tente outro caminho", "medium")
                 return dec, ActionResult(ok=False, kind=cmd.kind, detail=dec.reason, denied=True, ms=0)
         return self.executor.execute(cmd, obs, self.mode, allow_confirm=True)
+
+    def _quick_observe(self):
+        """Cheap low-res capture for screen-change detection (no UIA, no full-size JPEG)."""
+        try:
+            return self.desktop.observe(private=self.private, include_image=True, include_elements=False, max_width=480)
+        except Exception:
+            return None
 
     def _emit(self, event_type: str, **fields: Any) -> None:
         """Best-effort UI callback (popup chat). Never breaks the loop."""
@@ -283,7 +298,8 @@ class DiveRunner:
             if updates:
                 self._wake.clear()
             messages = build_turn_messages(
-                self.goal, turn, self.max_turns, self.mode.value, obs, self.history, updates, self.max_lines
+                self.goal, turn, self.max_turns, self.mode.value, obs, self.history, updates, self.max_lines,
+                context=self.context,
             )
             max_tokens = int(self.config.get("planner.max_tokens", 1200) or 1200)
             eff = self.config.get("planner.reasoning_effort", "") or None
@@ -293,6 +309,7 @@ class DiveRunner:
             first_action_ms: int | None = None
             lines_count = 0
             usage: dict[str, Any] = {}
+            baseline_img = obs.image
             stream = None
             try:
                 stream = self.provider.stream_chat(
@@ -322,8 +339,8 @@ class DiveRunner:
                         continue
                     if cmd.kind not in ("say", "wait") and first_action_ms is None:
                         first_action_ms = int((time.perf_counter() - t_req) * 1000)
-                    if self.hud and cmd.kind not in ("say", "done", "fail", "wait"):
-                        self.hud.status(f"bemtevi: {line[:56]}", "working")
+                    if self.hud and cmd.kind not in ("say", "done", "fail", "wait", "point", "circle", "highlight", "callout", "clear"):
+                        self.hud.status(f"bemtevi: {progress_text(cmd, obs)[:70]}", "working")
                     decision, result = self._execute(cmd, obs, turn)
                     self.command_count += 1
                     self.history.append(self._history_line(line, cmd, decision, result))
@@ -360,6 +377,27 @@ class DiveRunner:
                         self.summary = str(cmd.args.get("text", "")) or "tarefa falhou"
                         completed = True
                         break
+                    # Reactive loop: stop the rest of this plan when an action failed/was denied or when
+                    # the screen visibly changed (re-observe happens before the next turn).
+                    if self.provider is not None and self.reactive and not result.dry_run:
+                        if (result.denied or not result.ok) and cmd.kind not in ANNOTATION_KINDS:
+                            self.history.append(f"- [replanejando: '{cmd.kind}' não foi executado ({result.detail[:80]})]")
+                            break
+                        if cmd.kind in REACTIVE_KINDS and result.ok and baseline_img and not self._wake.is_set():
+                            quick = self._quick_observe()
+                            if quick is not None and quick.image:
+                                try:
+                                    score = image_diff_score(baseline_img, quick.image)
+                                except Exception:
+                                    score = 0.0
+                                baseline_img = quick.image
+                                if score >= self._change_threshold:
+                                    self.history.append(
+                                        f"- [a tela mudou após '{line[:60]}' (Δ={score:.2f}); resto do plano cancelado — replanejando com a nova observação]"
+                                    )
+                                    if self.journal:
+                                        self.journal.add("replan", turn=turn, reason="screen_changed", after=line[:120], score=score)
+                                    break
                     if self._wake.is_set() and self._updates:
                         break  # barge-in: leave the stream and pick up the update next turn
             except ProviderError as exc:

@@ -56,6 +56,8 @@ DEFAULTS: dict[str, Any] = {
         "max_tokens": 1200,
         "timeout_s": 90,
         "temperature": None,
+        "reactive": True,
+        "change_threshold": 0.03,
     },
     "providers": {
         "opencode_go": {
@@ -96,6 +98,9 @@ DEFAULTS: dict[str, Any] = {
         "followup_s": 8,
         "partial_commands": True,
         "speech_rms": 0.014,
+        "barge_in": True,
+        "barge_in_rms": 0.035,
+        "early_start": True,
     },
     "hud": {"enabled": True},
     "popup": {

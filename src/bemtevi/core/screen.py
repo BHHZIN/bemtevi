@@ -17,6 +17,29 @@ def _mss_ctor():
     return getattr(mss, "MSS", None) or mss.mss
 
 
+def image_diff_score(jpeg_a: bytes | None, jpeg_b: bytes | None, size: tuple[int, int] = (96, 54)) -> float:
+    """Fraction of pixels that changed noticeably between two screenshots (0..1).
+
+    Small localized changes (blinking caret, the cursor marker, a single typed character) stay below the
+    default reactive threshold (~0.03); opening a window/menu, switching apps or completing a dialog
+    changes a much larger fraction.
+    """
+    if not jpeg_a or not jpeg_b:
+        return 1.0
+    try:
+        from PIL import Image, ImageChops
+
+        ia = Image.open(io.BytesIO(jpeg_a)).convert("L").resize(size)
+        ib = Image.open(io.BytesIO(jpeg_b)).convert("L").resize(size)
+        diff = ImageChops.difference(ia, ib)
+        hist = diff.histogram()
+        total = sum(hist) or 1
+        changed = sum(hist[30:]) / total  # pixel delta >= 30/255 (~12%)
+        return float(round(changed, 4))
+    except Exception:
+        return 1.0
+
+
 def list_monitors() -> list[dict]:
     """All physical monitors as dicts with left/top/width/height/primary (primary first)."""
     ctor = _mss_ctor()
