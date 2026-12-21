@@ -31,7 +31,14 @@ def skill_text() -> str:
 
 
 def mcp_command() -> tuple[str, list[str]]:
-    """Console command that starts the MCP server (falls back to python -m when not on PATH)."""
+    """Console command that starts the MCP server.
+
+    Prefers the stable `uv tool` install (~/.local/bin/bemtevi) so generated configs keep working even
+    when setup was run from a source checkout's virtualenv (whose path may move).
+    """
+    local = Path.home() / ".local" / "bin" / ("bemtevi.exe" if sys.platform == "win32" else "bemtevi")
+    if local.exists():
+        return str(local), ["mcp"]
     exe = shutil.which("bemtevi")
     if exe:
         return exe, ["mcp"]
@@ -90,6 +97,27 @@ description: Modo bemtevi — abre o popup de chat e opera o desktop com seguran
 - Use as ferramentas `bemtevi_observe`, `bemtevi_act` e `bemtevi_run_task` (MCP `bemtevi`) em vez de tentar adivinhar a tela.
 - Ações de risco (enviar, excluir, pagar, confirmar…) mostram um pill de confirmação para o humano na tela (Enter = sim, Esc = não). Nunca tente burlar a política.
 - Se o pedido do usuário abaixo vier vazio, apenas confirme em uma frase que o modo bemtevi está ativo e pergunte o que ele quer fazer.
+
+Pedido do usuário: $ARGUMENTS
+"""
+
+
+def opencode_guide_command_text() -> str:
+    """Markdown template for the OpenCode `/bemtevi-guia` command: guide mode only writes callouts on screen."""
+    cmd, _ = mcp_command()
+    cmd_str = f'"{cmd}"' if " " in cmd else cmd
+    return f"""---
+description: Modo guia do bemtevi — só escreve balões na tela (não clica nem digita)
+---
+!`{cmd_str} popup --show --quiet`
+
+[MODO GUIA DO BEMTEVI] O popup do bemtevi foi aberto. Siga este procedimento à risca:
+1. Chame `bemtevi_set_mode` com `{{"mode": "guide"}}` (modo guia: só aponta e explica, nunca age).
+2. Chame `bemtevi_observe` para ver a tela e os elementos `#N` da janela em foco.
+3. Chame `bemtevi_act` com 1 a 3 linhas `callout #N "frase curta"` (e, se quiser, uma linha `say "..."`) explicando e apontando o que o usuário pediu. Não use click, type, press, drag, scroll nem open.
+4. Ao terminar, chame `bemtevi_set_mode` com `{{"mode": "review"}}` para restaurar o modo padrão.
+5. Responda em texto com um resumo curto do que foi apontado.
+Se o pedido do usuário abaixo estiver vazio, explique em 2 ou 3 callouts os elementos mais importantes da janela em foco.
 
 Pedido do usuário: $ARGUMENTS
 """
@@ -506,9 +534,11 @@ def setup_opencode(*, write: bool = False, project_dir: str | None = None) -> di
     command_path = command_dirs[0] / "bemtevi.md"
     try:
         text_cmd = opencode_command_text()
+        guide_cmd = opencode_guide_command_text()
         for d in command_dirs:
             d.mkdir(parents=True, exist_ok=True)
             (d / "bemtevi.md").write_text(text_cmd, encoding="utf-8")
+            (d / "bemtevi-guia.md").write_text(guide_cmd, encoding="utf-8")
     except Exception:
         pass
     existing = _find_opencode_file(base, ("opencode.jsonc", "opencode.json"))

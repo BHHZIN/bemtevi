@@ -65,7 +65,8 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 - Se o usuário pedir para abrir o bemtevi/popup/modo bemtevi, rode (terminal): `bemtevi popup --show --quiet`.
   Para mandar uma mensagem direto ao popup: `bemtevi popup --ask "..."`. Para ver a conversa: `bemtevi popup --transcript`.
 - No Hermes, `/bemtevi <pedido>` carrega esta skill e entra em modo bemtevi; `/bemtevi-popup` (plugin instalado por
-  `bemtevi setup hermes`) abre a pílula. No OpenCode, `/bemtevi <pedido>` abre a pílula e instrui o modo bemtevi.
+  `bemtevi setup hermes`) abre a pílula. No OpenCode, `/bemtevi <pedido>` abre a pílula e instrui o modo bemtevi, e
+  `/bemtevi-guia [pedido]` usa o modo `guide` (só balões `callout` na tela, sem clicar/digitar, e volta para `review`).
 
 ## Ferramentas
 
