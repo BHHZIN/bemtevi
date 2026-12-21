@@ -244,6 +244,10 @@ def test_setup_opencode_writes_bemtevi_command(tmp_path, monkeypatch):
     assert "MODO GUIA" in gtext and 'mode="guide"' in gtext
     assert "callout #N" in gtext and "$ARGUMENTS" in gtext
     assert "!`" not in gtext and "popup --show --quiet" not in gtext
+    app_cmd = cmd_new.with_name("bemtevi-app.md")
+    assert app_cmd.exists() and cmd_legacy.with_name("bemtevi-app.md").exists()
+    atext = app_cmd.read_text(encoding="utf-8")
+    assert "bemtevi_app" in atext and "MCP App" in atext and "$ARGUMENTS" in atext
     st = integration_status()
     assert st["opencode_command"] is True
 

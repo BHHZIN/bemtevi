@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 import time
 import tomllib
@@ -22,11 +23,17 @@ from .core.types import Mode
 # ---------------------------------------------------------------------------
 
 def _out(text: str = "") -> None:
-    print(text)
+    try:
+        print(text)
+    except Exception:
+        pass
 
 
 def _err(text: str) -> None:
-    print(text, file=sys.stderr)
+    try:
+        print(text, file=sys.stderr)
+    except Exception:
+        pass
 
 
 def _parse_value(raw: str) -> Any:
@@ -653,6 +660,63 @@ def cmd_popup(args: argparse.Namespace) -> int:
     return popup.run()
 
 
+def cmd_shortcut(args: argparse.Namespace) -> int:
+    """Create a Start Menu (and optionally Desktop) shortcut that launches the graphic bemtevi app."""
+    if sys.platform != "win32":
+        _err("shortcut disponível apenas no Windows")
+        return 2
+    from .bar_ui import app_icon
+    from .config import Config, data_dir
+    from .ui import palette
+
+    cfg = Config.load()
+    pal = palette(str(cfg.get("ui.theme", "midnight") or "midnight"))
+    ico = data_dir() / "bemtevi.ico"
+    try:
+        ico.parent.mkdir(parents=True, exist_ok=True)
+        app_icon(256, pal).save(
+            str(ico), format="ICO",
+            sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+        )
+    except Exception as exc:
+        _err(f"não consegui gerar o ícone do app: {exc}")
+        return 1
+    target = shutil.which("bemteviw") or shutil.which("bemteviw.exe")
+    if target:
+        arguments = "popup --show"
+    else:
+        from .popup import _gui_python
+
+        target = _gui_python()
+        arguments = "-m bemtevi popup --show"
+    try:
+        import win32com.client
+
+        shell = win32com.client.Dispatch("WScript.Shell")
+        links: list[Path] = []
+        programs = shell.SpecialFolders("Programs")
+        if programs:
+            links.append(Path(programs) / "bemtevi.lnk")
+        if getattr(args, "desktop", False):
+            desktop = shell.SpecialFolders("Desktop")
+            if desktop:
+                links.append(Path(desktop) / "bemtevi.lnk")
+        for link_path in links:
+            link_path.parent.mkdir(parents=True, exist_ok=True)
+            lnk = shell.CreateShortcut(str(link_path))
+            lnk.TargetPath = target
+            lnk.Arguments = arguments
+            lnk.WorkingDirectory = str(Path.home())
+            lnk.IconLocation = f"{ico},0"
+            lnk.Description = "bemtevi — copiloto de desktop (OpenCode / Hermes / Claude Code)"
+            lnk.Save()
+            _out(f"atalho criado em: {link_path}")
+    except Exception as exc:
+        _err(f"não consegui criar o atalho: {exc}")
+        return 1
+    return 0
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     from .config import Config
     from .mcp_server import run_mcp
@@ -1023,6 +1087,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--write", action="store_true", help="grava o trecho MCP no config (com backup) quando possível")
     s.add_argument("--project", help="para opencode: instala no projeto neste diretório em vez de global")
     s.set_defaults(func=cmd_setup)
+
+    sc = sub.add_parser("shortcut", help="cria atalho do app bemtevi no Menu Iniciar (use --desktop para criar também na Área de Trabalho)")
+    sc.add_argument("--desktop", action="store_true", help="também cria o atalho na Área de Trabalho")
+    sc.set_defaults(func=cmd_shortcut)
 
     st = sub.add_parser("selftest", help="testes rápidos; --input abre uma janela própria e testa digitação real")
     st.add_argument("--input", action="store_true")

@@ -117,6 +117,16 @@ Pedido do usuário: $ARGUMENTS
 """
 
 
+def opencode_app_command_text() -> str:
+    """Markdown template for `/bemtevi-app`: asks the model to render the bemtevi MCP App button in Desktop."""
+    return """---
+description: Botão do bemtevi no Desktop (MCP App) — abre a barra flutuante
+---
+
+[BOTÃO DO BEMTEVI] Chame agora a ferramenta MCP `bemtevi_app` (sem argumentos) para exibir o cartão/botão do bemtevi nesta conversa do OpenCode Desktop (MCP Apps). Depois responda em uma frase curta confirmando que o botão está disponível e que ele abre a barra flutuante do bemtevi. Se houver um pedido em $ARGUMENTS, use-o como contexto.
+"""
+
+
 def hermes_plugin_files() -> dict[str, str]:
     """Files of the tiny Hermes plugin that adds the /bemtevi-popup slash command."""
     manifest = (
@@ -529,10 +539,12 @@ def setup_opencode(*, write: bool = False, project_dir: str | None = None) -> di
     try:
         text_cmd = opencode_command_text()
         guide_cmd = opencode_guide_command_text()
+        app_cmd = opencode_app_command_text()
         for d in command_dirs:
             d.mkdir(parents=True, exist_ok=True)
             (d / "bemtevi.md").write_text(text_cmd, encoding="utf-8")
             (d / "bemtevi-guia.md").write_text(guide_cmd, encoding="utf-8")
+            (d / "bemtevi-app.md").write_text(app_cmd, encoding="utf-8")
     except Exception:
         pass
     existing = _find_opencode_file(base, ("opencode.jsonc", "opencode.json"))

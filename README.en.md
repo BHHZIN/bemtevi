@@ -60,10 +60,24 @@ bemtevi setup opencode --write     # skill + MCP entry for OpenCode
 - **Background mode**: `--background` (or `desktop.background=true`, `bemtevi_act(..., background=true)`, `bemtevi_run_task(..., background_mode=true)`) acts through UI Automation patterns (Invoke/Toggle/SelectionItem/ExpandCollapse/Legacy/ValuePattern) and window messages (WM_CHAR, WM_LBUTTON*, WM_MOUSEWHEEL, WM_KEY*) without moving the physical cursor. Best-effort per app; `desktop.background_fallback=true` retries in foreground mode. See [`docs/background.md`](docs/background.md).
 - **Console + replay**: `bemtevi console` opens a searchable history with readable steps, a schematic per-step preview (monitor card + target rect/ring/line + callout bubble; no images stored) and read-only playback controls. Headless: `--list`, `--print [run]`, `--json [run]`.
 - **Live engine**: `bemtevi popup --engine live --model fake:demo --fake` works offline; real providers need a key (`GEMINI_API_KEY` / `OPENAI_API_KEY` / `DASHSCOPE_API_KEY`) and `bemtevi consent --yes --spec "<provider:model>"`. Protocol adapters are unit-tested and validated against a local WebSocket server, not yet against live provider keys. See [`docs/realtime.md`](docs/realtime.md).
-- OpenCode: `setup opencode` installs `/bemtevi` (switches the current chat into bemtevi mode with **no shell block and no terminal**; the floating bar starts with the MCP server and mirrors status, callouts and anchored confirmations above your apps) and `/bemtevi-guia` (guide mode writes callouts only, never clicks or types).
+- OpenCode: `setup opencode` installs `/bemtevi`, `/bemtevi-guia` and `/bemtevi-app` (shows the bemtevi MCP App button card in Desktop; requires `experimental.mcp_apps: true`). `/bemtevi` switches the current chat into bemtevi mode with **no shell block and no terminal**; the floating bar starts with the MCP server and mirrors status, callouts and anchored confirmations above your apps) and `/bemtevi-guia` (guide mode writes callouts only, never clicks or types).
 - Claude Code: `bemtevi setup claude-code --write` installs the skill, `/bemtevi` + `/bemtevi-guia` and the MCP entry in `~/.claude` + `~/.claude.json` (with backup). Voice also routes to it: `bemtevi voice --target claude-code` calls `claude -p --continue`, retrying as a fresh session.
 - Hermes: `setup hermes` installs the `/bemtevi-popup` slash command (plugin) and the `bemtevi` skill (`/bemtevi <request>`).
 - Control: `bemtevi popup` (floating bar), `--orb`, `--show`, `--hide`, `--toggle`, `--ask "text"`, `--transcript`, `--quit`, `--expanded`, `--no-listen`, `--mute`, `--engine live|claude-code`, `--background`.
+
+## v0.8.0: no terminal, real app shortcut and a button inside OpenCode Desktop
+
+- **No more terminals**: the floating app now spawns through `pythonw`/`bemteviw` (Windows GUI subsystem), so the popup process **never opens a console/Windows Terminal window** or a terminal icon in the taskbar. The amber bemtevi icon in the taskbar/tray is the app; `--pure` for the OpenCode engine still bypasses the broken goal plugin.
+- **A real app shortcut**: `bemteviw` is the GUI launcher and `bemtevi shortcut [--desktop]` creates a **bemtevi** shortcut in the Start Menu (and optionally on the Desktop) with the orb icon, launching the floating bar without a console.
+- **A button inside OpenCode Desktop (MCP Apps)**: the MCP server now exposes an official **MCP App** (`ui://bemtevi/app.html`, `text/html;profile=mcp-app`): the `bemtevi_app` tool renders a bemtevi card inside OpenCode Desktop replies (with `experimental.mcp_apps: true`) with **Open bemtevi bar** and **New chat** buttons that call `bemtevi_popup` through the Desktop host. The `/bemtevi-app` command (installed by `setup opencode`) asks the agent to show that button; `bemtevi_app` also opens the bar.
+
+```powershell
+bemtevi shortcut                 # Start Menu shortcut "bemtevi" (orb icon, no terminal)
+bemtevi shortcut --desktop       # also create it on the Desktop
+bemteviw popup --show            # GUI launcher (no console)
+# in OpenCode Desktop:
+/bemtevi-app                     # show the bemtevi card/button in the chat (MCP App)
+```
 
 ## v0.7.0: the Skydive-style floating bar
 
@@ -94,7 +108,7 @@ bemtevi popup --orb              # compact corner orb (optional)
 
 `bemtevi_observe`, `bemtevi_act` (optional `background=true` acts without moving the cursor),
 `bemtevi_run_task` (optional `background_mode=true`), `bemtevi_task_status`, `bemtevi_stop`,
-`bemtevi_set_mode`, `bemtevi_models`, `bemtevi_confirm`, `bemtevi_popup` (show/hide/toggle/new/ask/status for the floating bar).
+`bemtevi_set_mode`, `bemtevi_models`, `bemtevi_confirm`, `bemtevi_popup` (show/hide/toggle/new/ask/status for the floating bar), `bemtevi_app` (MCP App card/button rendered inside OpenCode Desktop; it also opens the bar).
 
 Command lines (one per line):
 

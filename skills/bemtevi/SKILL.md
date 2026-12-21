@@ -50,7 +50,7 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 
 ## Popup flutuante (Dive Bar), mãos livres e botões
 
-- `bemtevi popup` abre a **barra flutuante estilo Skydive** no rodapé (motores **Dive**, **OpenCode**, **Hermes**,
+- `bemtevi popup` (iniciado por `pythonw`/`bemteviw`, sem janela de terminal; atalho com `bemtevi shortcut`) abre a **barra flutuante estilo Skydive** no rodapé (motores **Dive**, **OpenCode**, **Hermes**,
   **Claude Code** ou **Live**): campo de mensagem que cresce até 4 linhas (`Enter` envia, `Shift+Enter` quebra linha),
   botões de microfone e enviar/parar, seletor de motor, botão **Conversa** (abre o histórico acima da barra com bolhas,
   chips `› click #12 · ok 225ms`, `Recolher`, `＋ Nova`, `■ Parar` e voz) e ícone próprio na barra de tarefas/bandeja.
@@ -67,6 +67,10 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
   no modo `guide` (onde só se aponta, não se age). `say "..."` aparece na legenda acima da barra e pode ser falado (TTS).
   `clear` apaga balões/anotações.
 - Confirmações de risco aparecem numa **cápsula flutuante** (Enter = sim, Esc = não) mesmo com a barra recolhida.
+- Se o usuário pedir o **botão/app dentro do OpenCode Desktop** (ou usar `/bemtevi-app`), chame a ferramenta MCP
+  `bemtevi_app` (MCP App `ui://bemtevi/app.html`): ela desenha um cartão do bemtevi na conversa com os botões
+  **Abrir barra do bemtevi** e **Nova conversa** e já abre a barra flutuante. Requer `experimental.mcp_apps: true` no
+  OpenCode Desktop; em clientes sem MCP Apps a ferramenta só abre a barra e devolve texto.
 - Se o usuário pedir para mostrar/ocultar o app flutuante, prefira a ferramenta MCP `bemtevi_popup` (`action="show"`,
   `"hide"`, `"toggle"`, `"new"`, `"ask"` com `message` ou `"status"`). Sem MCP, use `bemtevi popup --show --quiet`;
   para mandar uma mensagem direto ao app: `bemtevi popup --ask "..."`; para ver a conversa: `bemtevi popup --transcript`.
@@ -116,6 +120,7 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 | `bemtevi_models()` | Mostra papéis configurados (planner/decider/stt) e modelos de visão disponíveis |
 | `bemtevi_confirm(question)` | Pede uma confirmação ao humano pelo pill na tela (retorna yes/no) |
 | `bemtevi_popup(action?, message?)` | Controla a barra flutuante: `show`, `hide`, `toggle`, `new`, `ask` (com `message`) ou `status` |
+| `bemtevi_app()` | MCP App: desenha o cartão/botão do bemtevi dentro do OpenCode Desktop (botões Abrir barra/Nova conversa) e abre a barra |
 
 ## Linguagem de comandos (uma linha por comando)
 

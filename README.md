@@ -36,10 +36,24 @@ qualquer endpoint OpenAI-compatível).
 - **Background mode (sem mexer o cursor)**: `--background` em `run`/`act`/`popup`/`voice`, `desktop.background = true` ou `bemtevi_act(..., background=true)` / `bemtevi_run_task(..., background_mode=true)`. Usa **UI Automation** (Invoke/Toggle/SelectionItem/ExpandCollapse/Legacy/ValuePattern) e cai para **mensagens de janela** (WM_CHAR, WM_LBUTTON*, WM_MOUSEWHEEL, WM_KEY*, sempre best-effort). `desktop.background_fallback = true` permite repetir no modo clássico se o app ignorar o background. Veja [`docs/background.md`](docs/background.md).
 - **Claude Code**: `bemtevi setup claude-code --write` instala skill, comandos `/bemtevi` + `/bemtevi-guia` e a entrada MCP (com backup). A voz também roteia para ele: `bemtevi voice --target claude-code` chama o CLI headless (`claude -p --continue`), com retry em sessão nova.
 
+## Novidades do app (v0.8.0): sem terminal, atalho próprio e botão no OpenCode Desktop
+
+- **Nunca mais terminal**: o app flutuante agora é iniciado por `pythonw`/`bemteviw` (subsistema gráfico do Windows), então o processo do popup **não abre nenhuma janela de terminal** — nem console preto, nem ícone de terminal na barra de tarefas. O ícone âmbar do bemtevi na barra de tarefas/bandeja é o app; o `--pure` no motor OpenCode continua evitando o plugin quebrado.
+- **Atalho de app de verdade**: `bemteviw` é o launcher gráfico e `bemtevi shortcut [--desktop]` cria um atalho **bemtevi** no Menu Iniciar (e opcionalmente na Área de Trabalho) com o ícone do orbe, apontando direto para a barra flutuante — sem console.
+- **Botão dentro do OpenCode Desktop (MCP Apps)**: o servidor MCP agora expõe um **MCP App** oficial (`ui://bemtevi/app.html`, `text/html;profile=mcp-app`): a ferramenta `bemtevi_app` desenha um cartão do bemtevi dentro da resposta do OpenCode Desktop (com `experimental.mcp_apps: true`, já ativo no seu config) com os botões **Abrir barra do bemtevi** e **Nova conversa**, que chamam `bemtevi_popup` pelo próprio Desktop. O comando `/bemtevi-app` (instalado pelo `setup opencode`) pede ao agente para mostrar esse botão; `bemtevi_app` também abre a barra.
+
+```powershell
+bemtevi shortcut                 # atalho "bemtevi" no Menu Iniciar (ícone do orbe, sem terminal)
+bemtevi shortcut --desktop       # cria também na Área de Trabalho
+bemteviw popup --show            # launcher gráfico (sem console)
+# no OpenCode Desktop:
+/bemtevi-app                     # mostra o cartão/botão do bemtevi na conversa (MCP App)
+```
+
 ## Novidades do app flutuante (v0.7.0): barra estilo Skydive
 
 - **Barra de mensagem flutuante (não é terminal!)**: `bemtevi popup` agora abre uma **barra estilo Skydive** no rodapé central — visual arredondado, orbe do bemtevi, status ao vivo, campo de mensagem que cresce até 4 linhas (`Enter` envia, `Shift+Enter` quebra linha), botões redondos de microfone e enviar/parar, seletor de motor (`Dive`, `OpenCode`, `Hermes`, `Claude Code`, `Live`) e botão **Conversa**. Ao enviar, a conversa abre **acima da barra** com bolhas, streaming e chips de ação; `Recolher` devolve só a barra. Arraste pela barra para mover; o app tem **ícone próprio na barra de tarefas e na bandeja**.
-- **Sem terminal e sem `/bemtevi` obrigatório**: o app **sobe sozinho quando o MCP inicia** (`popup.autostart=true`, sem roubar o foco; desligue com `BEMTEVI_NO_AUTOSTART=1` ou `popup.autostart=false`). O `/bemtevi` do OpenCode não usa mais bloco de shell `!`: ele só ativa o modo bemtevi no chat atual, sem abrir janela de terminal. A nova ferramenta MCP `bemtevi_popup(action, message?)` mostra/oculta/alterna a barra, abre nova conversa, envia mensagem ao app ou consulta o status.
+- **Sem terminal e sem `/bemtevi` obrigatório**: o app **sobe sozinho quando o MCP inicia** (via `pythonw`/`bemteviw`, sem janela de console) (`popup.autostart=true`, sem roubar o foco; desligue com `BEMTEVI_NO_AUTOSTART=1` ou `popup.autostart=false`). O `/bemtevi` do OpenCode não usa mais bloco de shell `!`: ele só ativa o modo bemtevi no chat atual, sem abrir janela de terminal. A nova ferramenta MCP `bemtevi_popup(action, message?)` mostra/oculta/alterna a barra, abre nova conversa, envia mensagem ao app ou consulta o status.
 - **Motor OpenCode à prova de plugin**: o motor `OpenCode` da barra roda `opencode run --pure --format json` (padrão `popup.opencode_pure=true`), ignorando plugins externos do OpenCode — era um plugin de goal quebrado que causava `Unexpected server error`. As ferramentas MCP do `opencode.jsonc` continuam carregando.
 - **Motor Claude Code no app**: além de `Dive`, `OpenCode`, `Hermes` e `Live`, a barra fala com o **Claude Code** (`claude -p --output-format json`, continuando com `--continue` e caindo para sessão nova quando necessário). O motor escolhido na barra fica salvo em `popup.engine`.
 - **Aparência configurável**: `popup.compact_style = bar` (padrão, barra flutuante) ou `orb` (`bemtevi popup --orb`, orbe compacto no canto). Temas `midnight`/`aurora`/`daylight` e idiomas `pt`/`en`/`es` valem para a barra, o drawer, a bandeja, o wizard e o Console.
@@ -198,6 +212,7 @@ chama `hermes chat -q`. Mais em [`docs/opencode-setup.md`](docs/opencode-setup.m
 | `bemtevi_models()` | Papéis configurados + modelos de visão disponíveis (cache) |
 | `bemtevi_confirm(question)` | Pill de confirmação para o humano (Enter = sim, Esc = não) |
 | `bemtevi_popup(action?, message?)` | Mostra/oculta/alterna a barra flutuante, abre nova conversa (`new`), envia mensagem (`ask`) ou consulta `status` |
+| `bemtevi_app()` | MCP App: desenha o cartão/botão do bemtevi dentro do OpenCode Desktop (botões Abrir barra/Nova conversa) e abre a barra |
 
 ### Linguagem de comandos (uma linha por comando)
 
@@ -219,7 +234,7 @@ prefira `#N`. O elemento é revalidado antes de agir (`elemento mudou antes de a
 
 ## Popup flutuante estilo Skydive (Dive Bar) e botões no OpenCode/Hermes
 
-`bemtevi popup` (ou só `bemtevi`) abre o **app flutuante do bemtevi**: uma barra de mensagem estilo Skydive no rodapé, sempre-no-topo, com conversa expansível acima — fora do caminho enquanto você usa os seus apps — e que fala, ouve e escreve **em cima da tela**.
+`bemtevi popup` (ou só `bemtevi`; iniciado por `pythonw`/`bemteviw`, sem janela de terminal) abre o **app flutuante do bemtevi**: uma barra de mensagem estilo Skydive no rodapé, sempre-no-topo, com conversa expansível acima — fora do caminho enquanto você usa os seus apps — e que fala, ouve e escreve **em cima da tela**.
 
 - **Barra flutuante por padrão** (arraste pela barra): orbe + `bemtevi` + status ao vivo + seletor de motor (`Dive ▾`) + botão `Conversa ⌃`; abaixo, o campo de mensagem (cresce até 4 linhas; `Enter` envia, `Shift+Enter` quebra linha) e os botões de microfone e enviar/parar. Enviar abre a conversa acima da barra (histórico, bolhas, chips, `＋ Nova`, `■ Parar`, `🔊/🔇`); `Recolher` volta à barra. `bemtevi popup --orb` usa o orbe compacto no canto.
 - **Mãos livres com palavra de ativação**: diga **“Oi bemtevi, …”** (também `bemtevi`, `bem-te-vi`, `hey bemtevi`). Depois que o agente responde, você tem ~8 s para continuar falando sem repetir a palavra de ativação; durante uma tarefa, falar de novo **redireciona** (barge-in) e “parar”/“pare” interrompe na hora. O microfone pode ser pausado no 🎤 (ou `--no-listen`); `Ctrl+Alt+Espaço` (segurar para falar) continua funcionando sempre.
@@ -236,7 +251,7 @@ prefira `#N`. O elemento é revalidado antes de agir (`elemento mudou antes de a
 - **Cinco motores no mesmo chat**: `Dive` (loop próprio, planejador configurável), `OpenCode` (CLI `opencode run --format json`, retomando com `--session`), `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, retomando com `--resume`), **`Claude Code`** (`claude -p --output-format json`, retomando com `--continue`, com fallback para sessão nova) e **`Live`** (realtime: Gemini Live / OpenAI Realtime / Qwen-Omni / `fake:`, áudio contínuo + frames ~1 fps + `observe_screen`/`act`; `--engine live`). `＋ nova` recomeça a conversa. O popup e os balões ficam **excluídos da captura de tela** para não aparecerem nas observações do próprio agente (em debug, `BEMTEVI_CAPTURE_DEBUG=1` inclui os overlays nas capturas).
 - **Atalhos globais**: `Ctrl+Alt+Espaço` (segure e fale — grava, transcreve e envia mesmo com o popup escondido), `Ctrl+Alt+B` (mostra/esconde a barra), `Esc` cancela gravação/para/esconde, `Esc`×2 para tudo.
 - **Controle por linha de comando**: `bemtevi popup --show --quiet` (mostra a barra), `--hide`, `--toggle`, `--ask "texto"` (manda uma mensagem ao popup), `--transcript`, `--quit`.
-- **Botão no OpenCode**: `bemtevi setup opencode --write` instala dois comandos: `/bemtevi` (`~/.config/opencode/commands/bemtevi.md`) — **injeta o “modo bemtevi” + seu pedido no chat atual sem bloco de shell e sem abrir terminal** (`/bemtevi abra o bloco de notas e escreva oi`); o servidor MCP desenha status, `callout` e confirmações ancoradas por cima dos apps; e `/bemtevi-guia` (`bemtevi-guia.md`) — só **escreve balões na tela** (`bemtevi_act` com `mode="guide"`): explica/aponta a janela em foco sem clicar nem digitar (a política bloqueia ações). Também dá para mencionar `@bemtevi` em qualquer prompt para carregar a skill.
+- **Botão no OpenCode**: `bemtevi setup opencode --write` instala três comandos: `/bemtevi` (`~/.config/opencode/commands/bemtevi.md`) — **injeta o “modo bemtevi” + seu pedido no chat atual sem bloco de shell e sem abrir terminal** (`/bemtevi abra o bloco de notas e escreva oi`); o servidor MCP desenha status, `callout` e confirmações ancoradas por cima dos apps; e `/bemtevi-guia` (`bemtevi-guia.md`) — só **escreve balões na tela** (`bemtevi_act` com `mode="guide"`): explica/aponta a janela em foco sem clicar nem digitar (a política bloqueia ações). `/bemtevi-app` (`bemtevi-app.md`) chama a ferramenta MCP `bemtevi_app` para desenhar o cartão/botão do bemtevi (MCP App) dentro do OpenCode Desktop com `experimental.mcp_apps: true`, com botões que abrem a barra flutuante. Também dá para mencionar `@bemtevi` em qualquer prompt para carregar a skill.
 - **Claude Code**: `bemtevi setup claude-code --write` instala skill + comandos + MCP (em `~/.claude` + `~/.claude.json`, com backup). `bemtevi voice --target claude-code` roteia a fala para o CLI headless correspondente.
 - **Botão no Hermes**: `bemtevi setup hermes --write` instala o plugin `/bemtevi-popup` (comando de barra que abre/esconde a barra flutuante) além da skill; `/bemtevi <pedido>` já entra em modo bemtevi carregando a skill (e `/voice on` + `Ctrl+B` continua valendo para falar).
 - **Modelos de voz**: `voice.always_listen` (padrão `true`), `voice.overlay` (`true` — voz no overlay do MCP quando o popup não está aberto), `voice.followup_s` (8), `voice.partial_commands` (true), `voice.early_start` (true), `voice.barge_in` (true), `voice.speech_rms` (0.014), `voice.barge_in_rms` (0.035), `popup.speak` (true), `planner.reactive` (true), `planner.change_threshold` (0.03), `desktop.background` (false), `desktop.background_fallback` (false), `realtime.model`, `realtime.voice`, `realtime.send_screen` (true), `realtime.screen_fps` (1.0), `realtime.screen_width` (768).
@@ -340,6 +355,7 @@ bemtevi replay [RUN_DIR] [--json]                   tabela de ações e métrica
 bemtevi bench [-n 5]                                latência local de captura e UIA
 bemtevi demo [--type demo|enviar|annotate|password] demo offline no desktop falso
 bemtevi setup hermes|opencode|claude-code [--write] [--project]
+bemtevi shortcut [--desktop]                      cria atalho do app no Menu Iniciar (e opcionalmente na Área de Trabalho)
 bemtevi selftest --input                            testa clique + digitação reais numa janela própria
 ```
 
@@ -381,6 +397,7 @@ Ideias, bugs e PRs são bem-vindos. Se for adicionar provider, siga o padrão de
 Checklist de release e plano de lançamento para 1k★: [`docs/release-readiness.md`](docs/release-readiness.md).
 
 - MVP **Windows-first** (inclui multi-monitor: captura o monitor da janela em foco; overlays e confirmação ancorados no monitor do alvo, inclusive coordenadas negativas). macOS/Linux: só `--fake` por enquanto.
+- **Botão no OpenCode Desktop** depende do suporte experimental a **MCP Apps** (`experimental.mcp_apps: true` no `opencode.jsonc`) e de o modelo chamar `bemtevi_app`; em clientes sem MCP Apps, a ferramenta só abre a barra e responde em texto (sem cartão).
 - **Visual é Tk + Pillow** (barra arredondada, orbe, ícones e ícone próprio na barra de tarefas/bandeja), não um shell web/nativo; não há i18n completo de todas as strings internas da barra (wizard/bandeja/barra/Console-chrome e mensagens principais estão em pt/en/es).
 - **Frames do Console** são opt-in e locais (`console.store_frames`); nada é gravado por padrão.
 - **Bandeja** usa `pystray` (dependência instalada); em ambientes sem bandeja (SSH/CI) ela é ignorada silenciosamente.

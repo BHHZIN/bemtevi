@@ -10,6 +10,7 @@ from typing import Any
 
 from mcp import types as mcp_types
 
+from .app_ui import APP_URI, BEMTEVI_APP_HTML
 from .core.executor import progress_text
 from .core.grammar import parse_line
 from .core.policy import mode_from_str
@@ -20,7 +21,9 @@ MCP_INSTRUCTIONS = (
     "bemtevi gives you eyes and hands on a Windows desktop: screen captures, UI Automation elements, "
     "click/type/scroll with a safety gate (risky actions show a confirmation pill to the human). "
     "Load the `bemtevi` skill for the workflow. Always call bemtevi_observe before bemtevi_act, prefer element "
-    "references (#N) over pixel coordinates, keep batches short and re-observe after actions that change the screen."
+    "references (#N) over pixel coordinates, keep batches short and re-observe after actions that change the screen. "
+    "When the user wants the bemtevi button/app inside an MCP-Apps Desktop (OpenCode Desktop), call bemtevi_app: "
+    "it renders an interactive card with buttons that control the floating bemtevi bar."
 )
 
 
@@ -117,6 +120,41 @@ def _maybe_autostart_popup(cfg, *, fake: bool = False, headless: bool = False) -
         return False
 
 
+def build_apps_extension():
+    """MCP Apps extension (io.modelcontextprotocol/ui): interactive bemtevi card rendered inside OpenCode Desktop."""
+    try:
+        from mcp.server.apps import Apps
+    except Exception:
+        return None
+    apps = Apps()
+
+    @apps.tool(
+        name="bemtevi_app",
+        resource_uri=APP_URI,
+        description=(
+            "Show the bemtevi button/card inside an MCP Apps-capable harness Desktop (OpenCode Desktop) and open "
+            "the floating bemtevi bar. Use when the user asks for the bemtevi app/button inside Desktop."
+        ),
+    )
+    def bemtevi_app() -> str:
+        try:
+            res = json.loads(popup_tool_action("show"))
+        except Exception as exc:
+            return f"Cartão do bemtevi exibido, mas não consegui abrir a barra: {exc}"
+        if res.get("ok"):
+            return "Botão do bemtevi exibido no Desktop. A barra flutuante está aberta — use o botão para focar o app."
+        return "Botão do bemtevi exibido, mas não consegui abrir a barra: " + str(res.get("detail", ""))[:160]
+
+    try:
+        apps.add_html_resource(
+            APP_URI, BEMTEVI_APP_HTML, name="bemtevi", title="bemtevi",
+            description="Botão e status do app flutuante do bemtevi", prefers_border=True,
+        )
+    except Exception:
+        return None
+    return apps
+
+
 def build_server(runtime: Runtime):
     try:
         from mcp.server.mcpserver import MCPServer  # mcp >= 2
@@ -124,7 +162,14 @@ def build_server(runtime: Runtime):
         from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
 
     cfg = runtime.config
-    srv = MCPServer("bemtevi", instructions=MCP_INSTRUCTIONS)
+    apps_ext = build_apps_extension()
+    if apps_ext is not None:
+        try:
+            srv = MCPServer("bemtevi", instructions=MCP_INSTRUCTIONS, extensions=[apps_ext])
+        except Exception:
+            srv = MCPServer("bemtevi", instructions=MCP_INSTRUCTIONS)
+    else:
+        srv = MCPServer("bemtevi", instructions=MCP_INSTRUCTIONS)
 
     def _mode(mode: str | None) -> Mode:
         return mode_from_str(mode or getattr(runtime, "mode_override", None) or cfg.get("safety.mode"), Mode.REVIEW)

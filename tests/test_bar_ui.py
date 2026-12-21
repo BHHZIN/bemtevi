@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import sys
+from pathlib import Path
 
 from bemtevi import bar_ui
 from bemtevi.config import Config
+from bemtevi.core.fake import FakeDesktop
+from bemtevi.core.overlay import NullHUD
 from bemtevi.engines import ClaudeCodeStreamParser, build_claude_code_command
-from bemtevi.mcp_server import _maybe_autostart_popup, popup_tool_action
+from bemtevi.mcp_server import _maybe_autostart_popup, build_server, popup_tool_action
 from bemtevi.popup import ENGINE_LABEL, ENGINES, PopupChat
+from bemtevi.runtime import Runtime
 from bemtevi.ui import PALETTES, palette
 
 # ---------------------------------------------------------------------------
@@ -187,3 +193,42 @@ def test_cli_and_defaults_for_floating_bar():
     assert cfg.get("popup.bar_width") == 780 and cfg.get("popup.bar_height") == 640
     assert cfg.get("popup.autostart") is True
     assert cfg.get("popup.opencode_pure") is True
+
+
+def test_mcp_app_bemtevi_button_resource():
+    from bemtevi.app_ui import APP_URI, BEMTEVI_APP_HTML
+
+    rt = Runtime(Config(), desktop=FakeDesktop(), hud=NullHUD(), headless=True, no_hooks=True, fake=True)
+    srv = build_server(rt)
+    tools = asyncio.run(srv.list_tools())
+    app_tool = next(t for t in tools if t.name == "bemtevi_app")
+    assert app_tool.meta == {"ui": {"resourceUri": APP_URI}}
+    res = asyncio.run(srv.read_resource(APP_URI))
+    assert res and res[0].mime_type == "text/html;profile=mcp-app"
+    assert res[0].content == BEMTEVI_APP_HTML
+    # The HTML card is a self-contained MCP App view with an Open button calling bemtevi_popup via the host bridge.
+    assert "Abrir barra do bemtevi" in BEMTEVI_APP_HTML
+    assert 'id="open"' in BEMTEVI_APP_HTML and 'id="new"' in BEMTEVI_APP_HTML
+    assert "ui/initialize" in BEMTEVI_APP_HTML and "tools/call" in BEMTEVI_APP_HTML
+    assert "bemtevi_popup" in BEMTEVI_APP_HTML and "action: \"show\"" in BEMTEVI_APP_HTML
+
+
+def test_gui_python_prefers_pythonw():
+    from bemtevi.popup import _gui_python
+
+    exe = Path(_gui_python())
+    assert exe.name.lower() in ("pythonw.exe", "python.exe")
+    if sys.platform == "win32" and Path(sys.executable).with_name("pythonw.exe").exists():
+        assert exe.name.lower() == "pythonw.exe"
+
+
+def test_cli_shortcut_and_app_command():
+    from bemtevi.cli import build_parser
+    from bemtevi.integrations import opencode_app_command_text
+
+    p = build_parser()
+    assert p.parse_args(["shortcut"]).func.__name__ == "cmd_shortcut"
+    assert p.parse_args(["shortcut", "--desktop"]).desktop is True
+    assert p.parse_args(["shortcut"]).desktop is False
+    cmd = opencode_app_command_text()
+    assert "bemtevi_app" in cmd and "MCP App" in cmd and "$ARGUMENTS" in cmd

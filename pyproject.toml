@@ -1,6 +1,6 @@
 [project]
 name = "bemtevi"
-version = "0.7.1"
+version = "0.8.0"
 description = "Voice-first, open-source computer-use companion for Hermes Agent and OpenCode (Windows-first)."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -45,6 +45,9 @@ dev = [
 
 [project.scripts]
 bemtevi = "bemtevi.cli:main"
+
+[project.gui-scripts]
+bemteviw = "bemtevi.cli:main"
 
 [build-system]
 requires = ["hatchling"]

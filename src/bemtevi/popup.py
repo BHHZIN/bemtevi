@@ -127,13 +127,26 @@ def popup_control(command: str, timeout: float = 2.0) -> tuple[bool, str]:
         return False, f"sem resposta ({type(exc).__name__})"
 
 
+def _gui_python() -> str:
+    """Prefer ``pythonw.exe`` so spawning the Tk app never opens a console / Windows Terminal window."""
+    exe = Path(sys.executable)
+    if IS_WINDOWS:
+        try:
+            cand = exe.with_name("pythonw.exe")
+            if cand.exists():
+                return str(cand)
+        except Exception:
+            pass
+    return str(exe)
+
+
 def ensure_popup(show: bool = True, quiet: bool = False, extra_args: list[str] | None = None) -> tuple[bool, str]:
-    """Show a running popup or spawn a detached one (used by /bemtevi commands)."""
+    """Show a running popup or spawn a detached, console-less one (pythonw)."""
     ok, reply = popup_control("show" if show else "toggle")
     if ok:
         msg = "bemtevi: popup aberto"
         return True, msg
-    cmd = [sys.executable, "-m", "bemtevi", "popup", *(extra_args or [])]
+    cmd = [_gui_python(), "-m", "bemtevi", "popup", *(extra_args or [])]
     try:
         subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -1151,7 +1164,7 @@ class PopupChat(BaseHUD):
     def _spawn_cli(self, *args: str) -> None:
         try:
             subprocess.Popen(
-                [sys.executable, "-m", "bemtevi", *args],
+                [_gui_python(), "-m", "bemtevi", *args],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 close_fds=True, creationflags=(_DETACHED | _NEW_GROUP | _CREATE_NO_WINDOW) if IS_WINDOWS else 0,
             )

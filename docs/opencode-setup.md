@@ -47,6 +47,7 @@ O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands
   não abre terminal nem janela extra. O app flutuante do bemtevi (barra estilo Skydive no rodapé, onde você
   digita) sobe junto com o servidor MCP (`popup.autostart=true`); o status e os balões verdes numerados
   (`callout #N "frase"`) aparecem na tela pelo overlay/app.
+- **`/bemtevi-app [pedido]`** — pede ao agente para chamar a ferramenta MCP `bemtevi_app`, que desenha um **cartão/botão do bemtevi (MCP App `ui://bemtevi/app.html`)** dentro da resposta no OpenCode Desktop (requer `"experimental": {"mcp_apps": true}` no `opencode.jsonc`). Os botões **Abrir barra do bemtevi** e **Nova conversa** chamam `bemtevi_popup` pelo próprio Desktop; a ferramenta também abre a barra flutuante. Em clientes sem MCP Apps, ela só abre a barra e responde em texto.
 - **`/bemtevi-guia [pedido]`** — **só escreve na tela**: chama `bemtevi_observe` e
   `bemtevi_act(..., mode="guide")` com 1–3 `callout #N "frase"` (ou `callout X Y "frase"`). O modo `guide`
   da política bloqueia click, type, press, drag, scroll e open — nenhum clique, digitação ou tecla é enviado.
@@ -72,6 +73,7 @@ O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands
 - Se os comandos não aparecerem no menu `/`, confira `~/.config/opencode/commands/bemtevi*.md` e reinicie
   o OpenCode uma vez (ele recarrega comandos automaticamente ao salvar os arquivos).
 - `@bemtevi` em qualquer prompt do OpenCode carrega a skill sem comando.
+- O app inicia por `pythonw`/`bemteviw` — **sem janela de terminal**; `bemtevi shortcut [--desktop]` cria um atalho no Menu Iniciar/Área de Trabalho com o ícone do orbe.
 - O app também tem motores próprios: `bemtevi popup --engine opencode` chama `opencode run --pure --format json
   --session/--continue` (o `--pure` ignora plugins externos do OpenCode — um plugin de goal quebrado causava
   `Unexpected server error`; desligue com `popup.opencode_pure=false`) e mostra a resposta em streaming na barra;
