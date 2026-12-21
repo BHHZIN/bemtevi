@@ -28,7 +28,7 @@ from .prompts import build_turn_messages
 from .providers.base import ChatProvider, ProviderError
 
 GUARDED_KINDS = {"click", "double", "right"}
-REACTIVE_KINDS = {"click", "double", "right", "type", "press", "drag", "open", "focus"}
+REACTIVE_KINDS = {"click", "double", "right", "drag", "open", "focus"}
 
 
 def iter_stream_lines(chunks: Iterable[str]) -> Iterator[str]:

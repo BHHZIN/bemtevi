@@ -328,8 +328,12 @@ def press_combo(combo: str, hold_ms: int = 25) -> None:
         raise
 
 
-def type_text(text: str, interval_s: float = 0.004) -> None:
-    """Type arbitrary unicode text via KEYEVENTF_UNICODE (accents, emoji, CJK OK)."""
+def type_text(text: str, interval_s: float = 0.015) -> None:
+    """Type arbitrary unicode text via KEYEVENTF_UNICODE (accents, emoji, CJK OK).
+
+    The default 15 ms gap matters: some apps (e.g. Windows 11 Notepad / RichEdit) drop or corrupt
+    characters when unicode key packets arrive faster than ~60-70 chars/s (observed 4 ms → dropped digits).
+    """
     if not text:
         return
     for ch in text:
