@@ -152,3 +152,33 @@ bemtevi popup [--engine dive|opencode|hermes|live] [--background] [--expanded] [
 - **Hooks para o que o Tk não garante**: Windows pode negar `SetForegroundWindow` para um processo em segundo plano; por isso Enter/Esc da confirmação, PTT e `Esc`×2 vêm dos hooks globais. Os botões do pill funcionam com clique físico sempre.
 - **Sem SDKs de vendor**: todos os provedores são HTTP fino via `httpx` (fácil de auditar e trocar).
 - **Injeção marcada**: todo input do agente usa `SendInput` (flag de injetado); o monitor de input ignora eventos injetados para detectar atividade física.
+
+## v0.9.0 — núcleo nativo, stream ao vivo, takeover e cursor
+
+```
+┌─────────────────────────────── Python (mesmo cérebro) ───────────────────────────────┐
+│ brain/loop.py  DiveRunner ── pause()/resume(), MOTION STRIP (extra_images), limites   │
+│ realtime/session.py  RealtimeSession ── _stream_loop (pacing adaptativo), pause/resume│
+│ runtime.py  Runtime ── human_paused, request_takeover()/resume(), monitor.on_activity  │
+│ core/executor.py ── policy → pause_check/abort_check → ação → cursor/feedback          │
+│ core/stream.py ── FrameRing (RAM) · LiveFrameSource · compose_strip · glide_positions  │
+│ core/native.py ── NativeCore (singleton por processo, auto-restart, listeners)         │
+└───────────────▲──────────────────────────────────────────────▲────────────────────────┘
+                │ JSON-lines (stdin)                            │ frames [u32 total][u32 hlen][JSON][blob]
+┌───────────────┴────────────── bemtevi-core.exe (Rust) ───────┴────────────────────────┐
+│ capture.rs  GDI BitBlt→DIB · downscale área (BGRA→BGR) · cursor · JPEG (jpeg-encoder)  │
+│             thumb 96×54 · diff · jpeg_diff (zune-jpeg)                                 │
+│ uia.rs      IUIAutomation FindAll(Subtree) + GetCurrentPropertyValue lazy + validate   │
+│ windows.rs  monitores (EnumDisplayMonitors) · foreground/z-order · foco · elevação     │
+│ stream.rs   thread de captura: fps 0.2–30, mode all|changes, threshold, private follow │
+│ server.rs   ping/info/capture/uia/validate/focus/jpeg_diff/stream_start|stop/bench      │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Fallback**: sem o binário (ou `BEMTEVI_NATIVE=0`) `screen.py`/`uia.py`/`windows.py` usam `mss`/Pillow/`uiautomation`/pywin32 e `LiveFrameSource` captura em Python; os testes unitários rodam sempre no caminho Python (`tests/conftest.py` força `BEMTEVI_NATIVE=0`; `tests/test_native.py` liga o núcleo explicitamente).
+- **Pacing do Live**: `realtime.screen_mode=adaptive` (padrão) — keyframes em repouso (`screen_fps`, padrão 1 fps), rajadas quando `FrameRing.motion()` está ativo (`screen_active_fps`, limitado por `max_video_fps` do protocolo), keyframe forçado a cada `screen_keyframe_s`; `fixed` mantém taxa constante. O `FakeRealtimeBackend` aceita vídeo (`max_video_fps=30`) e grava `video`/`cancels` para testes offline.
+- **Motion strip**: depois de uma ação reativa que muda a tela, `DiveRunner` compõe `compose_strip([antes, agora])` e envia como segunda imagem (`extra_images`) no próximo turno, com nota `MOTION STRIP anexado…` no texto do usuário.
+- **Takeover**: `hooks.on_activity` (entrada física; injetados são filtrados) → `Runtime.request_takeover()` → pausa `DiveRunner` (para entre linhas, cancela o resto do plano, reobserva ao retomar com `USER UPDATE`), pausa `RealtimeSession` (para frames/áudio, limpa `obs`/refs `#N`, `send_cancel()` → `response.cancel` em OpenAI/Qwen) e notifica listeners (popup mostra chips). `Executor.pause_check` aborta ações em voo. `Runtime.resume()` retoma; `voice.intents.resume_intent` reconhece “continuar/retoma/segue/resume”.
+- **Cursor do agente**: `Executor._cursor_item()` emite `{"kind":"cursor", x, y, from_x, from_y, ms, label}` (janela Tk transparente, click-through, `WDA_EXCLUDEFROMCAPTURE`, animada por `glide_positions`) em anotações (`point`/`callout`/…), em ações `background` e com `overlay.cursor=always`. `overlay.cursor=off` desliga.
+- **Guardrails**: `PolicyEngine` ganhou `secret_patterns`/`shell_patterns` (bloqueio duro na digitação, sem ecoar o segredo), quebra de linha (confirma), Enter/Ctrl+Enter/Alt+S após rajada de `type` no mesmo foco (`Executor._typed_burst`, `safety.send_text_min_chars`), `shift+delete`/Delete no Explorer, drag para lixeira/alvo de risco, `open_deny`/extensões perigosas/esquemas, `PolicyDecision.excerpt` na cápsula; `DiveRunner._limit_reason()` aplica `safety.max_actions`/`max_runtime_s`.
+- **Bench**: `bemtevi bench -n N --compare [--stream] [--json]` → Python puro vs núcleo; `docs/benchmarks.md` publica os números com método e ressalvas.

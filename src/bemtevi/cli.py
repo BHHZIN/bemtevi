@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -191,6 +192,20 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         except Exception as exc:
             add("WARN", f"opcional {mod}", f"ausente ({str(exc)[:40]}) — instale o extra [voice] para {what}")
     add("OK", "motor Live (modelo)", str(cfg.get("realtime.model", "")) + " · `bemtevi popup --engine live`")
+    native_info: dict[str, Any] = {}
+    try:
+        from .core.native import native_status
+
+        native_info = native_status()
+        if native_info.get("available"):
+            add(
+                "OK", "núcleo nativo (Rust)",
+                f"bemtevi-core v{native_info.get('version', '?')} — captura/JPEG/UIA/stream nativos ({native_info.get('path', '')})",
+            )
+        else:
+            add("WARN", "núcleo nativo (Rust)", f"{native_info.get('detail', 'indisponível')} — usando Python")
+    except Exception as exc:
+        add("WARN", "núcleo nativo (Rust)", str(exc)[:120])
 
     if sys.platform == "win32" and not args.offline:
         try:
@@ -264,7 +279,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             add("FAIL", "ping", f"{spec}: {str(exc)[:160]}")
 
     if args.json:
-        _out(json.dumps({"checks": [{"level": l, "title": t, "detail": d} for l, t, d in checks], "ping": ping_result}, ensure_ascii=False, indent=2))
+        _out(json.dumps({"checks": [{"level": l, "title": t, "detail": d} for l, t, d in checks], "ping": ping_result, "native": native_info}, ensure_ascii=False, indent=2))
     else:
         icon = {"OK": "[ok]  ", "WARN": "[aviso] ", "FAIL": "[falha] "}
         for level, title, detail in checks:
@@ -809,25 +824,153 @@ def cmd_settings(args: argparse.Namespace) -> int:
         return 1
 
 
-def cmd_bench(args: argparse.Namespace) -> int:
-    cfg = Config.load()
+def _bench_observe(fake: bool, n: int) -> dict[str, Any]:
     from .core.journal import percentile
     from .runtime import Runtime
 
-    rt = Runtime(cfg, fake=bool(args.fake), headless=True, no_hooks=True)
+    rt = Runtime(Config.load(), fake=fake, headless=True, no_hooks=True)
     caps: list[float] = []
     uias: list[float] = []
+    tots: list[float] = []
     try:
-        for _ in range(max(1, args.n)):
+        for _ in range(max(1, n)):
+            t0 = time.perf_counter()
             obs = rt.desktop.observe(include_image=True, include_elements=True)
+            tots.append((time.perf_counter() - t0) * 1000.0)
             caps.append(obs.capture_ms)
             uias.append(obs.uia_ms)
-        _out(f"observações: {len(caps)} (fake={bool(args.fake)})")
-        _out(f"captura: p50={percentile(caps, 0.5):.0f} ms  p95={percentile(caps, 0.95):.0f} ms")
-        _out(f"UIA:     p50={percentile(uias, 0.5):.0f} ms  p95={percentile(uias, 0.95):.0f} ms")
-        return 0
+        return {
+            "n": len(caps), "fake": fake,
+            "capture_ms": {"p50": round(percentile(caps, 0.5), 1), "p95": round(percentile(caps, 0.95), 1)},
+            "uia_ms": {"p50": round(percentile(uias, 0.5), 1), "p95": round(percentile(uias, 0.95), 1)},
+            "total_ms": {"p50": round(percentile(tots, 0.5), 1), "p95": round(percentile(tots, 0.95), 1)},
+        }
     finally:
         rt.stop()
+
+
+def _bench_native_stream(core, seconds: float = 2.0, fps: float = 15.0) -> dict[str, Any]:
+    events: list[tuple[dict[str, Any], bytes]] = []
+    stopped = threading.Event()
+
+    def listener(header: dict[str, Any], blob: bytes) -> None:
+        if header.get("event") == "frame":
+            events.append((header, blob))
+        elif header.get("event") == "stream_stopped":
+            stopped.set()
+
+    core.add_listener(listener)
+    t0 = time.perf_counter()
+    try:
+        core.stream_start(
+            fps=fps, max_width=1280, quality=72, mode="all", threshold=0.0, keepalive_ms=0,
+            cursor=bool(Config.load().get("capture.cursor", True)),
+        )
+        time.sleep(seconds)
+        core.stream_stop()
+        stopped.wait(timeout=2.0)
+    finally:
+        core.remove_listener(listener)
+    elapsed = max(0.001, time.perf_counter() - t0)
+    tots = sorted(float(h.get("total_ms", 0.0) or 0.0) for h, _ in events)
+    caps = sorted(float(h.get("capture_ms", 0.0) or 0.0) for h, _ in events)
+    encs = sorted(float(h.get("encode_ms", 0.0) or 0.0) for h, _ in events)
+
+    def _pct(arr: list[float], p: float) -> float:
+        if not arr:
+            return 0.0
+        return round(arr[min(len(arr) - 1, int(round((len(arr) - 1) * p)))], 1)
+
+    return {
+        "target_fps": fps, "seconds": round(elapsed, 2), "frames": len(events),
+        "fps": round(len(events) / elapsed, 1),
+        "frame_total_ms": {"p50": _pct(tots, 0.5), "p95": _pct(tots, 0.95)},
+        "capture_ms": {"p50": _pct(caps, 0.5), "p95": _pct(caps, 0.95)},
+        "encode_ms": {"p50": _pct(encs, 0.5), "p95": _pct(encs, 0.95)},
+        "jpeg_bytes_avg": int(sum(len(b) for _, b in events) / max(1, len(events))),
+        "size": (events[0][0].get("image_w"), events[0][0].get("image_h")) if events else None,
+    }
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    import os
+
+    from .core import native
+
+    n = max(1, int(args.n))
+    engine = str(getattr(args, "engine", "auto") or "auto")
+    fake = bool(args.fake)
+    result: dict[str, Any] = {"engine": engine, "n": n, "fake": fake}
+    want_observe = engine in ("auto", "python") or bool(getattr(args, "compare", False))
+    if want_observe:
+        old_env = os.environ.get("BEMTEVI_NATIVE")
+        force_python = bool(getattr(args, "compare", False)) or engine == "python" or fake
+        if force_python:
+            os.environ["BEMTEVI_NATIVE"] = "0"
+            native.reset_native_for_tests()
+        try:
+            result["observe"] = _bench_observe(fake, n)
+            result["observe"]["backend"] = "python" if force_python else "auto"
+        finally:
+            if old_env is None:
+                os.environ.pop("BEMTEVI_NATIVE", None)
+            else:
+                os.environ["BEMTEVI_NATIVE"] = old_env
+            native.reset_native_for_tests()
+    core = None
+    if not fake and engine in ("auto", "native"):
+        try:
+            core = native.get_native()
+        except Exception as exc:
+            result["native"] = {"error": str(exc)[:160]}
+            core = None
+        if core is not None:
+            try:
+                nb = core.bench(n=n, max_width=1280, quality=72, uia=True)
+                result["native"] = {
+                    k: nb.get(k) for k in (
+                        "n", "image", "capture_ms", "encode_ms", "total_ms", "uia_ms",
+                        "uia_elements_avg", "jpeg_bytes_avg",
+                    )
+                }
+                if bool(getattr(args, "stream", False)) or bool(getattr(args, "compare", False)):
+                    result["stream"] = _bench_native_stream(
+                        core, seconds=float(getattr(args, "stream_seconds", 2.0) or 2.0)
+                    )
+            except Exception as exc:
+                result["native"] = {"error": f"{type(exc).__name__}: {exc}"[:160]}
+    if bool(getattr(args, "json", False)):
+        _out(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    ob = result.get("observe")
+    if ob:
+        _out(f"observações: {ob['n']} (fake={fake}, backend={ob.get('backend', 'auto')})")
+        _out(f"captura: p50={ob['capture_ms']['p50']:.0f} ms  p95={ob['capture_ms']['p95']:.0f} ms")
+        _out(f"UIA:     p50={ob['uia_ms']['p50']:.1f} ms  p95={ob['uia_ms']['p95']:.1f} ms")
+        _out(f"total:   p50={ob['total_ms']['p50']:.0f} ms  p95={ob['total_ms']['p95']:.0f} ms  (observe: captura + UIA + janelas)")
+    nat = result.get("native")
+    if nat:
+        if "error" in nat:
+            _out(f"núcleo nativo: indisponível ({nat['error']})")
+        else:
+            _out(
+                f"núcleo nativo (Rust) {nat.get('image')}: captura p50={nat['capture_ms']['p50']} ms  "
+                f"encode JPEG p50={nat['encode_ms']['p50']} ms  total p50={nat['total_ms']['p50']} ms  p95={nat['total_ms']['p95']} ms  "
+                f"({nat.get('jpeg_bytes_avg')} B)"
+            )
+            if nat.get("uia_ms"):
+                _out(
+                    f"núcleo nativo UIA: p50={nat['uia_ms']['p50']} ms  p95={nat['uia_ms']['p95']} ms  "
+                    f"(~{nat.get('uia_elements_avg')} elementos)"
+                )
+    st = result.get("stream")
+    if st:
+        _out(
+            f"stream nativo (alvo {st['target_fps']:.0f} fps, {st['seconds']}s): {st['fps']} fps reais  "
+            f"{st['frames']} quadros  frame p50={st['frame_total_ms']['p50']} ms  p95={st['frame_total_ms']['p95']} ms  "
+            f"captura p50={st['capture_ms']['p50']} ms  encode p50={st['encode_ms']['p50']} ms"
+        )
+    return 0
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
@@ -1072,9 +1215,14 @@ def build_parser() -> argparse.ArgumentParser:
     co.add_argument("--search", "-s", metavar="TEXTO", help="filtro inicial da busca")
     co.set_defaults(func=cmd_console)
 
-    b = sub.add_parser("bench", help="mede latência local de captura e UIA")
+    b = sub.add_parser("bench", help="mede latência local de captura, UIA, núcleo nativo e stream")
     b.add_argument("-n", type=int, default=5)
     b.add_argument("--fake", action="store_true")
+    b.add_argument("--engine", choices=["auto", "python", "native"], default="auto", help="backend do observe/bench")
+    b.add_argument("--compare", action="store_true", help="mede o caminho Python puro e o núcleo nativo lado a lado")
+    b.add_argument("--stream", action="store_true", help="mede também o stream nativo (fps real)")
+    b.add_argument("--stream-seconds", type=float, default=2.0)
+    b.add_argument("--json", action="store_true", help="saída JSON (para docs/benchmarks)")
     b.set_defaults(func=cmd_bench)
 
     dm = sub.add_parser("demo", help="demo offline no desktop falso (sem chave, sem rede)")

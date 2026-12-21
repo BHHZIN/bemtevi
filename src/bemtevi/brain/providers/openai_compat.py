@@ -136,7 +136,7 @@ class OpenAICompatProvider(ChatProvider):
             reasoning_effort = opts.get("reasoning_effort")
         if temperature is None:
             temperature = opts.get("temperature")
-        if temperature is not None:
+        if temperature is not None and str(temperature).strip() != "":
             body["temperature"] = float(temperature)
         if reasoning_effort:
             body["reasoning_effort"] = str(reasoning_effort)

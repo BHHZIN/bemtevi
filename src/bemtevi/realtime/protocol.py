@@ -101,6 +101,7 @@ class OpenAIProtocol:
     input_rate = 24000
     output_rate = 24000
     supports_video = False
+    max_video_fps = 0.0  # OpenAI Realtime here does not accept image frames
     uses_audio = True
     default_model = "gpt-realtime"
     default_voice = "marin"
@@ -159,6 +160,10 @@ class OpenAIProtocol:
 
     def encode_video(self, jpeg: bytes) -> list[dict[str, Any]]:
         return []
+
+    def encode_cancel(self) -> list[dict[str, Any]]:
+        '''Stop the in-flight response (used when the human takes over).'''
+        return [{"type": "response.cancel"}]
 
     def encode_text(self, text: str) -> list[dict[str, Any]]:
         return [
@@ -242,6 +247,7 @@ class QwenProtocol(OpenAIProtocol):
     input_rate = 16000
     output_rate = 24000
     supports_video = True
+    max_video_fps = 2.0  # DashScope input_image_buffer.append: at most ~2 frames/s
     default_model = "qwen3.8-omni-flash-realtime"
     default_voice = "Tina"
     api_key_envs = ("DASHSCOPE_API_KEY",)
@@ -271,6 +277,7 @@ class GeminiProtocol:
     input_rate = 16000
     output_rate = 24000
     supports_video = True
+    max_video_fps = 2.0  # Gemini Live video: idle keyframes + motion bursts, capped ~2 fps
     uses_audio = True
     default_model = "gemini-live-2.5-flash-native-audio"
     default_voice = "Zephyr"
@@ -322,6 +329,10 @@ class GeminiProtocol:
 
     def encode_video(self, jpeg: bytes) -> list[dict[str, Any]]:
         return [{"realtimeInput": {"video": {"mimeType": "image/jpeg", "data": _b64e(jpeg)}}}]
+
+    def encode_cancel(self) -> list[dict[str, Any]]:
+        # Gemini Live has no client-side response.cancel; dropping queued audio + frames is the pause.
+        return []
 
     def encode_text(self, text: str) -> list[dict[str, Any]]:
         return [{

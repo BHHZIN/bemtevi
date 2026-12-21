@@ -98,3 +98,17 @@ continua valendo integralmente para cada chamada `act`.
 - `qwen:` só aceita imagens depois de algum áudio ter sido enviado; `openai:` não recebe frames (use
   `observe_screen`).
 - O Live não substitui o Dive para tarefas longas com planejamento detalhado: ele é mais reativo e conversacional.
+
+## v0.9.0 — Stream de tela adaptativo (“Skydive mode”)
+
+- **Captura**: `LiveFrameSource` (`core/stream.py`) usa o núcleo Rust (`bemtevi-core stream_start`) quando
+  disponível — captura com detecção de mudança até 30 fps, diff por quadro em Rust — e cai para um thread Python
+  (`desktop.observe(..., include_elements=False)`) quando não há binário. Os quadros ficam num `FrameRing` em RAM
+  (`stream.ring_s`, padrão 2 s) e são descartados ao parar; nada é gravado em disco.
+- **Pacing (upstream)**: `realtime.screen_mode = adaptive` (padrão): keyframes em repouso a `realtime.screen_fps`
+  (padrão 1 fps), rajadas quando `FrameRing.motion()` está ativo a `realtime.screen_active_fps` (padrão 2 fps)
+  limitado por `max_video_fps` do provedor, keyframe forçado a cada `realtime.screen_keyframe_s` (2 s) e descarte
+  de quadros quando não é hora de enviar. `screen_mode = fixed` reenvia o quadro mais recente a `screen_fps` fixo.
+- **Limites por provedor (`max_video_fps`)**: Gemini Live 2 fps, Qwen-Omni 2 fps (e só depois do primeiro áudio), OpenAI Realtime 0 (não envia imagens; o modelo recebe texto/observação), `fake:` 30 fps (testes offline). Isto é captura local até 30 fps + envio adaptativo — **não** “30 fps para o modelo”.
+- **Ferramentas**: `observe_screen` e `act` devolvem `motion`: `{active, score, peak_recent, last_motion_ms_ago, sent_frames, source}` quando o vídeo está ativo. `pause_for_human()` para o envio de frames/áudio, limpa `obs` (refs `#N` inválidas) e manda `response.cancel` para OpenAI/Qwen; `resume()`/`send_text()` retomam.
+- **Testes offline**: `FakeRealtimeBackend` tem `supports_video=True`, `max_video_fps=30`, grava `video` e `cancels` (`video_stats()`), e aceita `on_transcript`/`feed_user_transcript` sem microfone. Veja `tests/test_stream.py`.

@@ -122,3 +122,37 @@
 | Modelo do agente (modo agente) | a imagem/resumo retornado por `bemtevi_observe` vai para o provedor do SEU agente (Hermes/OpenCode) | quando o agente chama a ferramenta |
 | Provedor realtime (motor `Live`) | áudio contínuo do microfone, frames da tela (~1 fps, redimensionados), transcrições e comandos | durante a sessão Live, após consentimento próprio |
 | STT local (`faster-whisper`) | nada sai | escuta contínua do popup/overlay (padrão) |
+
+## v0.9.0 — Takeover, guardrails de conteúdo e retenção
+
+- **Takeover físico**: entrada física (mouse/teclado) durante uma tarefa Dive ou sessão Live **pausa** o agente
+  (`Runtime.request_takeover`), aborta a ação em voo (`Executor.pause_check`), cancela o resto do plano, limpa
+  referências `#N` antigas e avisa o provedor (`response.cancel` em OpenAI/Qwen). A retomada acontece por
+  “continuar”/texto/▶ (`Runtime.resume`), que reobserva a tela e injeta um `USER UPDATE`. `Esc`×2 ou parar
+  encerram tudo e limpam a pausa. Configure com `safety.takeover_pause` (padrão true).
+- **Revisão de ações consequentes**: `Enter`/`Ctrl+Enter`/`Alt+S` depois de digitar um texto (≥ 25 caracteres,
+  mesma janela, até 3 min) viram `CONFIRM` com um trecho do texto na cápsula (`safety.send_text_min_chars`);
+  `shift+delete`, `Delete` no Explorer, arrastar para Lixeira/alvo de risco, `mailto:`/`tel:`/`file:` e
+  executáveis/scripts baixados pedem confirmação; `open` bloqueia shells/ferramentas de sistema
+  (`safety.open_deny`), esquemas perigosos e metacaracteres de shell.
+- **Guardrails de saída (determinísticos)**: digitar padrões de chave/token (`safety.secret_patterns`) ou comandos
+  de shell destrutivos (`safety.shell_patterns`) é **bloqueado** (hard deny, inclusive em `auto`); o motivo cita
+  apenas o padrão, nunca o segredo. Texto com quebra de linha pede confirmação (Enter pode enviar).
+- **Orçamento**: `safety.max_actions` (60) e `safety.max_runtime_s` (600) são aplicados pelo `DiveRunner`; ao
+  estourar, a tarefa termina como `failed` com o motivo e o journal registra `limit`.
+
+### Retenção (o que nunca fica guardado vs. o que fica)
+
+- **Nunca guardado por padrão**: screenshots, quadros de vídeo e áudio do microfone. Frames e áudio existem só em
+  RAM durante a sessão (Live: chunks PCM + anel `stream.ring_s` segundos de quadros; Dive: um screenshot por turno
+  do planejador + motion strip opcional). Nada vai para o disco sem opt-in (`console.store_frames = true` grava
+  miniaturas JPEG em `runs/<id>/frames/`).
+- **Guardado localmente**: metadados do run (`runs/<id>/events.jsonl`, `run.json`: comandos, decisões, tempos,
+  uso de tokens; trechos digitados não são gravados para comandos `type`). O journal registra decisões e trechos
+  de revisão (`excerpt`) para auditoria local; nada disso inclui imagens, áudio ou valores de segredos.
+- **O que sai do computador**: apenas o que o provedor escolhido recebe — screenshot/quadros JPEG (Live: frames em
+  repouso + rajadas de movimento; Dive: screenshot + motion strip), texto do objetivo/histórico e, no Live, áudio
+  PCM — somente para provedores consentidos (`bemtevi consent`). A política de retenção do provedor se aplica.
+- **Limpeza**: `runs/` fica em `%LOCALAPPDATA%\bemtevi\runs`; apague quando quiser (nada mais depende dele).
+  `history.retention_days`/`flagged_retention_days` existem na configuração como política-alvo; a limpeza
+  automática dedicada ainda não foi implementada nesta versão.

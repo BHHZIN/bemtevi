@@ -5,10 +5,19 @@ from __future__ import annotations
 import io
 import time
 
+from .native import get_native
 from .winapi import get_cursor_pos
 
 DEFAULT_MAX_WIDTH = 1280
 DEFAULT_JPEG_QUALITY = 72
+
+
+def _native_core():
+    """Native Rust core when available (auto mode); None on Python-only installs/tests."""
+    try:
+        return get_native()
+    except Exception:
+        return None
 
 
 def _mss_ctor():
@@ -26,6 +35,12 @@ def image_diff_score(jpeg_a: bytes | None, jpeg_b: bytes | None, size: tuple[int
     """
     if not jpeg_a or not jpeg_b:
         return 1.0
+    core = _native_core()
+    if core is not None:
+        try:
+            return float(core.jpeg_diff(jpeg_a, jpeg_b))
+        except Exception:
+            pass
     try:
         from PIL import Image, ImageChops
 
@@ -42,6 +57,18 @@ def image_diff_score(jpeg_a: bytes | None, jpeg_b: bytes | None, size: tuple[int
 
 def list_monitors() -> list[dict]:
     """All physical monitors as dicts with left/top/width/height/primary (primary first)."""
+    core = _native_core()
+    if core is not None:
+        try:
+            mons = core.monitors()
+            if mons:
+                for m in mons:
+                    m.setdefault("unique_id", "")
+                primaries = [m for m in mons if m.get("is_primary")]
+                rest = [m for m in mons if not m.get("is_primary")]
+                return primaries + rest
+        except Exception:
+            pass
     ctor = _mss_ctor()
     with ctor() as sct:
         mons = [dict(m) for m in sct.monitors[1:]]
@@ -83,6 +110,20 @@ def capture_screen(
     Returns (jpeg_bytes, (image_w, image_h), capture_rect) where capture_rect is the
     physical screen rectangle (l,t,w,h) represented by the image.
     """
+    core = _native_core()
+    if core is not None:
+        try:
+            res = core.capture(
+                monitor, crop, max_width=int(max_width), cursor=bool(cursor), quality=int(quality)
+            )
+            cap = res.get("capture") or [monitor["left"], monitor["top"], monitor["width"], monitor["height"]]
+            return (
+                res.get("image") or res.get("_blob") or b"",
+                (int(res["image_w"]), int(res["image_h"])),
+                (int(cap[0]), int(cap[1]), int(cap[2]), int(cap[3])),
+            )
+        except Exception:
+            pass
     from PIL import Image, ImageDraw
 
     ctor = _mss_ctor()

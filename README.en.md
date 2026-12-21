@@ -11,18 +11,29 @@ any OpenAI-compatible endpoint).
 
 > Independent MIT project. **Not affiliated** with OpenAI, OpenCode, Nous Research or Freefall.
 
+## v0.9.0 — “Skydive mode”: Rust speed core, live stream, hands-on takeover
+
+- **Native Rust core (`bemtevi-core`, 0.9 MB, bundled in the wheel)**: screen capture + downscale + JPEG, 96×54 frame diff, UI Automation tree, window/monitor info, focus and a change-gated stream — all in Rust, with automatic fallback to the Python path (`BEMTEVI_NATIVE=0` disables it). `bemtevi bench --compare` measures both sides on your machine: on our Windows 11 test box capture+JPEG at 1280×720 dropped from ~51 ms (Python) to **34 ms**, and the native stream sustains **30 fps at 768–960 px** ([numbers + method](docs/benchmarks.md)).
+- **Live perception instead of screenshot polling**: `core/stream.py` keeps a RAM-only frame ring (never written to disk), tracks motion with hysteresis and feeds two consumers: the **Live engine** (idle keyframes + motion bursts, capped per provider — Gemini 2 fps, Qwen 2 fps, OpenAI 0) and the **Dive planner**, which now receives a **MOTION STRIP** image after a screen-changing action — before/after frames side by side, so the model can see a progress bar fill instead of guessing from one stale screenshot.
+- **Your input always wins**: physical mouse/keyboard during a task now really **pauses** the agent (Dive and Live), cancels the rest of the plan, drops stale `#N` refs, tells the provider to cancel (OpenAI/Qwen `response.cancel`) and shows “pausado — você está no controle”. Say/type “continuar” (or send a new instruction) to resume; the runner re-observes and receives a `USER UPDATE` explaining what the human did. `Esc`×2 still stops everything.
+- **Visible agent cursor**: an optional click-through cursor sprite (classic arrow + amber dot + “bemtevi” tag, excluded from captures) glides to targets in `guide` mode, on `point`/`callout` annotations and for background actions (`overlay.cursor = auto | always | off`).
+- **Guardrails that actually guard**: Enter/Ctrl+Enter/Alt+S right after composing a text now asks for confirmation with an excerpt; `shift+delete`, `Delete` in Explorer and drags onto the trash/risky targets ask too; `open` blocks shells/system tools/shell metacharacters; typing API keys/tokens/private keys or destructive shell commands is hard-denied (the secret is never echoed); `safety.max_actions` and `safety.max_runtime_s` are enforced. Real elevation state is read from Windows (the old hard-coded `self_elevated=False` bug is fixed).
+- **Research**: [`docs/research/competitors-deep-dive.md`](docs/research/competitors-deep-dive.md) (how Freefall, DeskDive, iCode Dive and Opensky are built — ideas only, no code copied) and [`docs/research/skydive-video-breakdown.md`](docs/research/skydive-video-breakdown.md) (claim-by-claim teardown of the “OpenAI Skydive Explained in 10 Mins” video and what we shipped from it). See [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Features
 
 - **One core, three agents**: `bemtevi mcp` + `skills/bemtevi/SKILL.md` for OpenCode, Hermes Agent and Claude Code.
 - **Model per role** (`provider:model`): `planner` (default `opencode-go:deepseek-v4.1-flash`), `decider` (`local` or a fast Go model) and `stt` (`local:faster-whisper:small`). Run `ollama:qwen4` fully offline or any other provider. See [`docs/models.md`](docs/models.md).
 - **Freefall-inspired loop**: planner + decider, streaming line commands executed as the model writes, instant model-free commands ("scroll down", "next tab", "zoom in", "open notepad", "again"), modes `dry-run` / `review` / `auto` / `guide`, consent before the first frame, private mode (focused window only), offline demo (`fake:demo`), per-stage clocks in JSONL, `replay`, `bench`, `doctor --ping`.
 - **Voice**: hold `Ctrl+Alt+Espaço`, speak (local faster-whisper, PT-BR/EN), release → routed to the Dive loop, OpenCode (`opencode run --continue`), Hermes CLI, Claude Code CLI (`claude -p --continue`) or clipboard. Barge-in while a task runs, optional spoken replies (Windows SAPI). Hermes' own native voice mode (`Ctrl+B`) works alongside.
-- **Safety**: confirmation pill answered by physical Enter/Esc through global hooks (works without window focus), double-Esc kill switch, physical mouse/keyboard takeover pauses the agent, password fields and password managers blocked, elevated windows (UIPI) blocked, repeated-click guard, no frames saved to disk by default, prompt-injection resistant prompt.
+- **Safety**: confirmation pill answered by physical Enter/Esc through global hooks (works without window focus), double-Esc kill switch, physical mouse/keyboard takeover **pauses** the agent until you say “continuar”, password fields and password managers blocked, elevated windows (UIPI) blocked using the real process elevation, risky-target/Enter-after-composing/drag-to-trash review, secret and destructive-shell text blocked, action-count/runtime budgets enforced, repeated-click guard, no frames saved to disk by default, prompt-injection resistant prompt.
 - **Windows-first**: multi-monitor aware (captures the monitor of the focused window), per-monitor DPI aware, Unicode typing via `SendInput` (accents/emoji).
 
 ## Install
 
-Requires Windows 10 2004+ / 11 and Python 3.12 (via [uv](https://docs.astral.sh/uv/)).
+Requires Windows 10 2004+ / 11 and Python 3.12 (via [uv](https://docs.astral.sh/uv/)). The wheel bundles the native
+`bemtevi-core.exe` (Rust); to rebuild it from source use `scripts/build-native.ps1` (needs Rust + MSVC build tools).
+Without the binary, bemtevi automatically falls back to pure Python.
 
 ```powershell
 uv tool install "bemtevi[voice] @ git+https://github.com/BHHZIN/bemtevi"
@@ -31,7 +42,8 @@ uv tool install "bemtevi[voice] @ git+https://github.com/BHHZIN/bemtevi"
 ## Quick start
 
 ```powershell
-bemtevi doctor --ping              # environment, capture+UIA, provider access
+bemtevi doctor --ping              # environment, capture+UIA, native core, provider access
+bemtevi bench --compare            # local latency: pure Python vs Rust core + native stream fps
 bemtevi consent --yes              # accept sending screen/text to the planner provider
 bemtevi demo                       # offline demo on the fake desktop (no key, no network)
 bemtevi run "Open Notepad and write a short paragraph about the sea"
@@ -133,7 +145,11 @@ Hard blocks: password fields (typing), password-manager apps, elevated windows w
 
 ## Docs
 
-- [`docs/architecture.md`](docs/architecture.md) — components and the Dive loop
+- [`docs/benchmarks.md`](docs/benchmarks.md) — local latency numbers, method, raw JSON and caveats
+- [`docs/research/competitors-deep-dive.md`](docs/research/competitors-deep-dive.md) — how the OSS competitors work + adoption matrix
+- [`docs/research/skydive-video-breakdown.md`](docs/research/skydive-video-breakdown.md) — Skydive video teardown → features shipped
+- [`CHANGELOG.md`](CHANGELOG.md) — release notes (v0.9.0)
+- [`docs/architecture.md`](docs/architecture.md) — components, native core and the Dive loop
 - [`docs/models.md`](docs/models.md) — OpenCode Go catalog, local Qwen 4 via Ollama, roles, troubleshooting
 - [`docs/safety.md`](docs/safety.md) — policy, confirmation flow, privacy, what leaves your computer
 - [`docs/realtime.md`](docs/realtime.md) — Live engine (Gemini Live / OpenAI Realtime / Qwen-Omni / fake)

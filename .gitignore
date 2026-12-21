@@ -19,3 +19,6 @@ evals/results/*.jsonl
 Thumbs.db
 .idea/
 .vscode/
+
+# Rust build output (the packaged exe lives in src/bemtevi/resources/bin/)
+native/bemtevi-core/target/

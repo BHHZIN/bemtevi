@@ -210,6 +210,8 @@ class AnnotationLayer:
                     w = self._make_key(it)
                 elif kind == "type":
                     w = self._make_type_hud(it)
+                elif kind == "cursor":
+                    w = self._make_cursor(it)
                 else:
                     w = self._make_rect(it)
             except Exception:
@@ -305,6 +307,77 @@ class AnnotationLayer:
         win.update_idletasks()
         win.geometry(f"+{int(x + 14)}+{int(y + 10)}")
         _exclude(win)
+        return win
+
+    def _make_cursor(self, it: dict[str, Any]):
+        """Visible 'agent cursor' sprite that glides to (x, y) and pulses — Skydive-style pointer.
+
+        Click-through, topmost, excluded from capture. Used in guide mode, annotations and background
+        actions where the real pointer does not travel. Runs its own after() animation and is removed
+        by the regular annotation TTL.
+        """
+        from .stream import glide_positions
+
+        tk = self.tk
+        x, y = int(it.get("x", 0)), int(it.get("y", 0))
+        ms = max(0, int(it.get("ms", 160) or 0))
+        label = str(it.get("label", "") or "")[:24]
+        fx = it.get("from_x")
+        fy = it.get("from_y")
+        if fx is None or fy is None:
+            fx, fy = float(x - 70), float(y - 26)
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-transparentcolor", TRANSPARENT_KEY)
+        except Exception:
+            pass
+        win.configure(bg=TRANSPARENT_KEY)
+        cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0, width=150, height=64)
+        cv.pack()
+        # Classic arrow polygon (hot spot at 3,3) with dark outline + amber fill, plus a small "bemtevi" tag.
+        pts = [3, 3, 3, 33, 11, 25, 17, 39, 23, 36, 17, 23, 29, 23]
+        cv.create_polygon(pts, fill=CALL_OUT_BG, outline="#06281a", width=2)
+        cv.create_oval(6, 6, 12, 12, fill="#ffd166", outline="#06281a")
+        if label:
+            cv.create_text(34, 30, text=label, anchor="w", fill=CALL_OUT_BG, font=("Segoe UI", 9, "bold"))
+        _exclude(win)
+
+        path = glide_positions((float(fx), float(fy)), (float(x), float(y)), duration_ms=ms, fps=60)
+        step_ms = max(8, int(round(ms / max(1, len(path))))) if ms else 0
+
+        def _place(px: int, py: int) -> None:
+            try:
+                win.geometry(f"+{int(px) - 3}+{int(py) - 3}")
+            except Exception:
+                pass
+
+        if not path or step_ms <= 0:
+            _place(int(x), int(y))
+        else:
+            _place(*path[0])
+            state = {"i": 1}
+
+            def _step() -> None:
+                try:
+                    if not win.winfo_exists():
+                        return
+                except Exception:
+                    return
+                i = state["i"]
+                if i < len(path):
+                    _place(*path[i])
+                    state["i"] = i + 1
+                    try:
+                        self.jobs.append(self.root.after(step_ms, _step))
+                    except Exception:
+                        pass
+
+            try:
+                self.jobs.append(self.root.after(step_ms, _step))
+            except Exception:
+                _place(int(x), int(y))
         return win
 
     def _make_callout(self, it: dict[str, Any]):

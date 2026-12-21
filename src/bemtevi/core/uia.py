@@ -4,8 +4,40 @@ from __future__ import annotations
 
 import time
 
+from .native import get_native
 from .types import ElementInfo
 from .winapi import IS_WINDOWS
+
+
+def _native_core():
+    try:
+        return get_native()
+    except Exception:
+        return None
+
+
+def _elements_from_native(raw: list[dict]) -> list[ElementInfo]:
+    out: list[ElementInfo] = []
+    for e in raw:
+        try:
+            r = e.get("rect") or (0, 0, 0, 0)
+            out.append(
+                ElementInfo(
+                    id=int(e.get("id", len(out) + 1)),
+                    role=str(e.get("role", "")),
+                    name=str(e.get("name", "")),
+                    rect=(int(r[0]), int(r[1]), int(r[2]), int(r[3])),
+                    focused=bool(e.get("focused", False)),
+                    password=bool(e.get("password", False)),
+                    enabled=bool(e.get("enabled", True)),
+                    automation_id=str(e.get("automation_id", "")),
+                    runtime_id=str(e.get("runtime_id", "")),
+                    depth=int(e.get("depth", 0)),
+                )
+            )
+        except Exception:
+            continue
+    return out
 
 UIA_BUDGET_S = 1.1
 MAX_DEPTH = 8
@@ -52,6 +84,15 @@ def enumerate_window_elements(
     """Breadth-ish DFS over the UIA tree of a top-level window, with a time budget."""
     if not IS_WINDOWS or not hwnd:
         return []
+    core = _native_core()
+    if core is not None:
+        try:
+            raw = core.uia(
+                int(hwnd), max_elements=int(max_elements), budget_ms=int(budget_s * 1000), max_depth=int(max_depth)
+            )
+            return _elements_from_native(raw)
+        except Exception:
+            pass
     try:
         import uiautomation as auto
     except Exception:
@@ -151,6 +192,20 @@ def validate_element(hwnd: int, el: ElementInfo, *, budget_s: float = 0.7) -> bo
     """True when an element with the same role/name and ~same rect still exists in hwnd."""
     if not IS_WINDOWS or not hwnd:
         return False
+    core = _native_core()
+    if core is not None:
+        try:
+            return bool(
+                core.validate(
+                    int(hwnd),
+                    {
+                        "role": el.role, "name": el.name, "runtime_id": el.runtime_id, "rect": list(el.rect),
+                    },
+                    budget_ms=int(budget_s * 1000),
+                )
+            )
+        except Exception:
+            pass
     try:
         current = enumerate_window_elements(hwnd, max_elements=220, budget_s=budget_s)
     except Exception:

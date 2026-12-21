@@ -1473,6 +1473,21 @@ class PopupChat(BaseHUD):
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._add_chip("responda a confirmação primeiro (Enter = sim, Esc = não)", "chip_warn")
             return
+        rt = getattr(self, "rt", None)
+        if rt is not None and rt.human_paused.is_set():
+            try:
+                from .voice.intents import resume_intent
+
+                if not self.expanded:
+                    self._set_expanded(True)
+                # "continuar" (or a new instruction) gives control back to the agent; the text itself
+                # is then routed normally (steering update if a Dive task is running).
+                rt.resume()
+                if resume_intent(text) and self.busy:
+                    self._add_user(text)
+                    return
+            except Exception:
+                pass
         if not self.expanded:
             self._set_expanded(True)
         if self.engine == "live":
@@ -1892,6 +1907,36 @@ class PopupChat(BaseHUD):
         else:
             self._sync_buttons()
 
+    def _on_takeover_event(self, paused: bool, reason: str = "") -> None:
+        """Called from hook/worker threads: marshal takeover state changes to the Tk thread."""
+        try:
+            self.q.put(("takeover", (bool(paused), str(reason or ""))))
+        except Exception:
+            pass
+
+    def _on_takeover(self, paused: bool, reason: str = "") -> None:
+        if paused:
+            sess = self._live
+            if sess is not None and getattr(sess, "_started", False):
+                try:
+                    sess.pause_for_human(reason or "physical_input")
+                except Exception:
+                    pass
+            self._add_chip("✋ você assumiu o controle — agente pausado (diga “continuar” ou ▶ para retomar)", "chip_warn")
+            self._set_status("pausado — você está no controle (diga “continuar” ou ▶)", "confirm")
+        else:
+            if reason == "stopped":
+                return
+            self._add_chip("▶ retomando…", "chip_ok")
+            if self._live is not None and getattr(self._live, "_started", False):
+                self._set_status("ao vivo — fale ou digite (■ parar encerra)", "working")
+            else:
+                self._set_status("retomando…", "working")
+        try:
+            self._sync_buttons()
+        except Exception:
+            pass
+
     def _on_live_event(self, ev: dict[str, Any]) -> None:
         if not isinstance(ev, dict):
             return
@@ -2012,6 +2057,12 @@ class PopupChat(BaseHUD):
         self._sync_listen_pause()
 
     def _stop_current(self, reason: str = "parado") -> None:
+        rt = getattr(self, "rt", None)
+        if rt is not None:
+            try:
+                rt.clear_takeover()
+            except Exception:
+                pass
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._resolve_confirm(False)
         self._interrupt_speech()
@@ -2486,6 +2537,8 @@ class PopupChat(BaseHUD):
             self._on_engine_event(eng, ev)
         elif kind == "live_event":
             self._on_live_event(payload)
+        elif kind == "takeover":
+            self._on_takeover(*payload)
         elif kind == "listen_toggle":
             self._on_listen_hotkey()
         elif kind == "tray_console":
@@ -2903,6 +2956,18 @@ class PopupChat(BaseHUD):
         has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
         in_followup = time.time() < self._followup_until
         cand = (rest if has_wake else (text if in_followup else "")).strip(" ,.!?")
+        if self.rt is not None and self.rt.human_paused.is_set():
+            try:
+                from .voice.intents import resume_intent
+
+                if (has_wake or in_followup) and resume_intent(cand or text):
+                    self._partial_sent = True
+                    self._last_partial_text = fold(cand or text)
+                    self.rt.resume()
+                    self._add_chip("▶ retomando (voz)…", "chip_ok")
+                    return
+            except Exception:
+                pass
         if len(cand) < 4 or self.rt is None:
             return
         if not self.busy:
@@ -3035,6 +3100,11 @@ class PopupChat(BaseHUD):
             self.cfg, hud=self, fake=self.fake, headless=False, no_hooks=self.no_hooks, assume_yes=self.assume_yes,
             background=self.background_override,
         )
+        try:
+            self.rt.takeover_listeners.append(self._on_takeover_event)
+            self.rt.takeover_watch = lambda: bool(self._live is not None and getattr(self._live, "_started", False))
+        except Exception:
+            pass
         mon = self.rt.monitor
         self.monitor = mon
         try:

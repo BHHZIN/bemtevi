@@ -1,0 +1,67 @@
+{
+  "engine": "auto",
+  "n": 12,
+  "fake": false,
+  "observe": {
+    "n": 12,
+    "fake": false,
+    "capture_ms": {
+      "p50": 51.0,
+      "p95": 70.9
+    },
+    "uia_ms": {
+      "p50": 35.0,
+      "p95": 81.5
+    },
+    "total_ms": {
+      "p50": 88.9,
+      "p95": 181.6
+    },
+    "backend": "python"
+  },
+  "native": {
+    "n": 12,
+    "image": "1280x720",
+    "capture_ms": {
+      "p50": 25.9,
+      "p95": 27.3
+    },
+    "encode_ms": {
+      "p50": 8.0,
+      "p95": 8.7
+    },
+    "total_ms": {
+      "p50": 34.1,
+      "p95": 35.2
+    },
+    "uia_ms": {
+      "p50": 175.1,
+      "p95": 193.7
+    },
+    "uia_elements_avg": 72,
+    "jpeg_bytes_avg": 152024
+  },
+  "stream": {
+    "target_fps": 15.0,
+    "seconds": 2.0,
+    "frames": 30,
+    "fps": 15.0,
+    "frame_total_ms": {
+      "p50": 32.4,
+      "p95": 35.5
+    },
+    "capture_ms": {
+      "p50": 24.7,
+      "p95": 26.3
+    },
+    "encode_ms": {
+      "p50": 6.5,
+      "p95": 8.5
+    },
+    "jpeg_bytes_avg": 150456,
+    "size": [
+      1280,
+      720
+    ]
+  }
+}

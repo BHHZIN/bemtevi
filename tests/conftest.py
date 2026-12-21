@@ -22,6 +22,8 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("BEMTEVI_HOME", str(tmp_path / "bemtevi-home"))
     monkeypatch.setenv("BEMTEVI_NO_CLI_ENABLE", "1")
     monkeypatch.setenv("BEMTEVI_NO_VOICE", "1")
+    # Unit tests exercise the pure-Python paths deterministically; tests/test_native.py enables the core.
+    monkeypatch.setenv("BEMTEVI_NATIVE", "0")
     for k in _ENV_KEYS:
         monkeypatch.delenv(k, raising=False)
     yield tmp_path

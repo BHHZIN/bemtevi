@@ -7,6 +7,7 @@ import subprocess
 import time
 import webbrowser
 
+from .native import get_native
 from .types import WindowInfo
 from .winapi import IS_WINDOWS, process_name, window_pid, window_rect
 
@@ -15,9 +16,41 @@ if IS_WINDOWS:
     import win32gui  # type: ignore[import-not-found]
 
 
+def _native_core():
+    try:
+        return get_native()
+    except Exception:
+        return None
+
+
+def _win_from_native(d: dict) -> WindowInfo | None:
+    try:
+        r = d.get("rect") or (0, 0, 0, 0)
+        return WindowInfo(
+            hwnd=int(d.get("hwnd", 0)),
+            title=str(d.get("title", "")),
+            process=str(d.get("process", "?")),
+            class_name=str(d.get("class_name", "")),
+            rect=(int(r[0]), int(r[1]), int(r[2]), int(r[3])),
+            foreground=bool(d.get("foreground", False)),
+        )
+    except Exception:
+        return None
+
+
 def foreground_window() -> WindowInfo | None:
     if not IS_WINDOWS:
         return None
+    core = _native_core()
+    if core is not None:
+        try:
+            d = core.foreground()
+            if d:
+                w = _win_from_native(d)
+                if w is not None:
+                    return w
+        except Exception:
+            pass
     try:
         hwnd = int(win32gui.GetForegroundWindow() or 0)
     except Exception:
@@ -42,6 +75,15 @@ def foreground_window() -> WindowInfo | None:
 def list_windows(limit: int = 30) -> list[WindowInfo]:
     if not IS_WINDOWS:
         return []
+    core = _native_core()
+    if core is not None:
+        try:
+            raw = core.windows(limit=int(limit))
+            out = [w for w in (_win_from_native(d) for d in raw) if w is not None]
+            if out or not raw:
+                return out[:limit]
+        except Exception:
+            pass
     fg = 0
     try:
         fg = int(win32gui.GetForegroundWindow() or 0)
@@ -87,6 +129,13 @@ def bring_to_front(hwnd: int, wait_s: float = 0.6) -> bool:
     """Best-effort foreground activation of a window (Windows foreground lock aware)."""
     if not IS_WINDOWS or not hwnd:
         return False
+    core = _native_core()
+    if core is not None:
+        try:
+            if core.focus(int(hwnd)):
+                return True
+        except Exception:
+            pass
     try:
         if win32gui.IsIconic(hwnd):
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)

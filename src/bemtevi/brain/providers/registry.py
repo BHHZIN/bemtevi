@@ -35,6 +35,8 @@ def _default_opts(config: Config) -> dict[str, Any]:
     if isinstance(eff, str) and eff.strip().lower() in ("none", "off", "default"):
         eff = None
     temp = config.get("planner.temperature")
+    if isinstance(temp, str) and not temp.strip():
+        temp = None  # old configs saved `temperature = ""` for the None default
     return {"reasoning_effort": eff, "temperature": temp}
 
 

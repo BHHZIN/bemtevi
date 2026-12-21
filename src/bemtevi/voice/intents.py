@@ -31,4 +31,24 @@ def confirm_intent(text: str) -> bool | None:
     return None
 
 
-__all__ = ["confirm_intent", "fold", "is_stop"]
+_RESUME_EXACT = {
+    "continuar", "continue", "continua", "retoma", "retome", "retomar", "volta", "volte", "voltar",
+    "segue", "siga", "prossiga", "pode continuar", "pode seguir", "pode voltar", "resume", "go on",
+    "keep going", "carry on", "continue please", "continua por favor",
+}
+_RESUME_PREFIXES = ("continuar", "continue", "retoma", "retome", "pode continuar", "pode seguir", "segue ", "pode voltar")
+
+
+def resume_intent(text: str) -> bool:
+    """True when the utterance means 'you can continue / take back control' (spoken after a takeover)."""
+    f = fold(text).strip(" ,.!?:;-—")
+    if not f:
+        return False
+    if f in _RESUME_EXACT:
+        return True
+    if any(f.startswith(p) for p in _RESUME_PREFIXES) and len(f.split()) <= 5:
+        return True
+    return False
+
+
+__all__ = ["confirm_intent", "resume_intent", "fold", "is_stop"]

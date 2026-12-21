@@ -1,0 +1,40 @@
+[package]
+name = "bemtevi-core"
+version = "0.9.0"
+edition = "2021"
+description = "Native speed core for bemtevi: screen capture, JPEG, UIA, windows, live frame stream and diff (Windows-first)."
+license = "MIT"
+authors = ["Bruno Henrique (BHHZIN)"]
+
+[lib]
+name = "bemtevi_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bemtevi-core"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+windows = { version = "0.58", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_Threading",
+  "Win32_System_LibraryLoader",
+] }
+jpeg-encoder = "0.7"
+zune-jpeg = "0.5"
+base64 = "0.22"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_Security"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

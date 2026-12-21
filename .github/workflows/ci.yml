@@ -19,6 +19,15 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: uv sync --extra dev
+      - name: Rust toolchain (Windows native core)
+        if: runner.os == 'Windows'
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build native core (Windows)
+        if: runner.os == 'Windows'
+        working-directory: native/bemtevi-core
+        run: |
+          cargo test --release
+          cargo build --release --bin bemtevi-core
       - name: Lint
         run: uv run ruff check src tests
       - name: Test (offline)

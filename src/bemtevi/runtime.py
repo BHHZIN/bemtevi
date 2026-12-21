@@ -123,8 +123,18 @@ class Runtime:
         self.tasks: dict[str, Task] = {}
         self._lock = threading.Lock()
         self._started = False
+        # Hands-on takeover: physical input pauses the agent and hands control back to the human.
+        self.human_paused = threading.Event()
+        self.takeover_listeners: list[Any] = []
+        self.takeover_watch: Any = None  # callable -> bool (e.g. Live session running in the popup)
+        self._takeover_reason = ""
+        try:
+            self.executor.pause_check = self.human_paused.is_set
+        except Exception:
+            pass
         try:
             self.monitor.on_kill = self._on_kill
+            self.monitor.on_activity = self._on_activity
         except Exception:
             pass
 
@@ -160,6 +170,84 @@ class Runtime:
         except Exception:
             pass
 
+    # -- hands-on takeover -----------------------------------------------------
+    def _on_activity(self) -> None:
+        """Hook callback for physical mouse/keyboard input (injected events are filtered by hooks)."""
+        try:
+            if not bool(self.config.get("safety.takeover_pause", True)):
+                return
+            self.request_takeover("physical_input")
+        except Exception:
+            pass
+
+    def _takeover_busy(self) -> tuple[bool, Task | None]:
+        task = self.active_task()
+        busy = task is not None
+        if not busy and self.takeover_watch is not None:
+            try:
+                busy = bool(self.takeover_watch())
+            except Exception:
+                busy = False
+        return busy, task
+
+    def _notify_takeover(self, paused: bool, reason: str) -> None:
+        for cb in list(self.takeover_listeners):
+            try:
+                cb(bool(paused), str(reason))
+            except Exception:
+                pass
+
+    def request_takeover(self, reason: str = "physical_input") -> bool:
+        """Human touched mouse/keyboard while an agent task/Live session is active: pause everything."""
+        if self.human_paused.is_set():
+            return False
+        busy, task = self._takeover_busy()
+        if not busy:
+            return False
+        self._takeover_reason = str(reason or "physical_input")[:80]
+        paused_any = False
+        if task is not None:
+            try:
+                paused_any = bool(task.runner.pause(self._takeover_reason))
+            except Exception:
+                paused_any = False
+        self.human_paused.set()
+        if paused_any:
+            try:
+                self.hud.status("pausado — você está no controle (diga “continuar” ou ▶ para retomar)", "confirm")
+            except Exception:
+                pass
+        self._notify_takeover(True, self._takeover_reason)
+        return True
+
+    def resume(self) -> bool:
+        """Give control back to the agent (voice/text 'continuar', ▶ button, or an empty Enter)."""
+        if not self.human_paused.is_set():
+            return False
+        self.human_paused.clear()
+        with self._lock:
+            targets = [t for t in self.tasks.values() if t.runner.status in ("running", "pending")]
+        resumed = False
+        for t in targets:
+            try:
+                resumed = bool(t.runner.resume()) or resumed
+            except Exception:
+                pass
+        if resumed:
+            try:
+                self.hud.status("retomando — o agente vai reobservar a tela…", "working")
+            except Exception:
+                pass
+        self._notify_takeover(False, self._takeover_reason)
+        return True
+
+    def clear_takeover(self) -> None:
+        """Reset pause state without resuming (used when the user stops everything)."""
+        was = self.human_paused.is_set()
+        self.human_paused.clear()
+        if was:
+            self._notify_takeover(False, "stopped")
+
     # -- tasks ---------------------------------------------------------------
     def active_task(self) -> Task | None:
         with self._lock:
@@ -187,6 +275,7 @@ class Runtime:
             if t.runner.status in ("running", "pending"):
                 t.runner.stop()
                 stopped = True
+        self.clear_takeover()
         return stopped
 
     def _prune_tasks(self) -> None:

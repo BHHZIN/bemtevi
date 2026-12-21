@@ -107,17 +107,46 @@ class Executor:
         self.hud = hud or NullHUD()
         self.monitor = monitor or NullMonitor()
         self.background_override: bool | None = background
+        self.pause_check = None  # optional callable -> True while the human holds control (takeover)
+        # Consecutive typed text in the same window (for "Enter after composing sends a message" review).
+        self._typed_burst = ""
+        self._typed_ts = 0.0
+        self._typed_hwnd: int | None = None
+        self._typed_window_s = 180.0
+
+    def _recent_typed(self, hwnd: int | None) -> str:
+        if not self._typed_burst:
+            return ""
+        if (time.time() - self._typed_ts) > self._typed_window_s:
+            self._typed_burst = ""
+            return ""
+        if self._typed_hwnd is not None and hwnd is not None and int(self._typed_hwnd) != int(hwnd):
+            return ""
+        return self._typed_burst
+
+    def _reset_typed(self) -> None:
+        self._typed_burst = ""
+        self._typed_ts = 0.0
+        self._typed_hwnd = None
 
     # -- helpers -------------------------------------------------------------
     def context(self, obs: Observation | None, mode: Mode) -> PolicyContext:
         fg = obs.foreground if obs is not None else self.desktop.foreground()
+        fg_hwnd = int(fg.hwnd) if fg is not None else None
+        try:
+            from . import winapi
+
+            elevated = bool(winapi.self_elevated())
+        except Exception:
+            elevated = False
         return PolicyContext(
             mode=mode,
             observation=obs,
             foreground=fg,
             target_elevated=self.desktop.target_elevated(obs) if obs is not None else False,
-            self_elevated=False,
+            self_elevated=elevated,
             confirm_timeout_s=float(self.config.get("safety.confirm_timeout_s", 45)),
+            typed_recent=self._recent_typed(fg_hwnd),
         )
 
     def _smooth_ms(self) -> int:
@@ -132,8 +161,19 @@ class Executor:
         return obs.map_to_screen(float(args[xk]), float(args[yk]))
 
     def _abort_check(self, started: float):
-        # Pause if the human touched mouse/keyboard after the action started.
-        return lambda: self.monitor.physical_activity_since(started)
+        # Pause if the human touched mouse/keyboard after the action started (or took over / paused).
+        def _abort() -> bool:
+            if self.monitor.physical_activity_since(started):
+                return True
+            pc = self.pause_check
+            if pc is not None:
+                try:
+                    return bool(pc())
+                except Exception:
+                    return False
+            return False
+
+        return _abort
 
     def use_background(self, background: bool | None = None) -> bool:
         """Resolve the input lane for this action: explicit arg → executor override → config desktop.background."""
@@ -157,6 +197,42 @@ class Executor:
             self.hud.annotate(items, ttl_s=ttl_s)
         except Exception:
             pass
+
+    def _overlay_cursor_mode(self) -> str:
+        try:
+            return str(self.config.get("overlay.cursor", "auto") or "auto").strip().lower()
+        except Exception:
+            return "auto"
+
+    def _cursor_item(self, x: int, y: int, *, ms: int | None = None, from_xy: tuple[int, int] | None = None) -> dict[str, Any] | None:
+        """Annotation item for the visible agent cursor sprite (None when overlay.cursor is off)."""
+        mode = self._overlay_cursor_mode()
+        if mode in ("off", "none", "0", "false", ""):
+            return None
+        try:
+            if from_xy is not None:
+                fx, fy = int(from_xy[0]), int(from_xy[1])
+            else:
+                fx, fy = self.desktop.cursor_pos()
+        except Exception:
+            fx, fy = int(x) - 70, int(y) - 26
+        try:
+            dur = int(ms if ms is not None else self.config.get("overlay.cursor_ms", 160))
+        except Exception:
+            dur = 160
+        label = str(self.config.get("overlay.cursor_label", "bemtevi") or "")
+        return {"kind": "cursor", "x": int(x), "y": int(y), "from_x": float(fx), "from_y": float(fy), "ms": dur, "label": label}
+
+    def _emit_cursor(self, x: int, y: int, *, ms: int | None = None, from_xy: tuple[int, int] | None = None) -> None:
+        """Glide the visible agent cursor sprite to (x, y) (overlay only; excluded from captures)."""
+        item = self._cursor_item(x, y, ms=ms, from_xy=from_xy)
+        if item is None:
+            return
+        try:
+            ttl = float(self.config.get("overlay.cursor_ttl_s", 4.0) or 4.0)
+        except Exception:
+            ttl = 4.0
+        self._feedback([item], max(1.5, ttl))
 
     def _point_target(self, x: int, y: int, el: Any = None, *, text: str | None = None) -> dict[str, Any]:
         t: dict[str, Any] = {"kind": "point", "x": int(x), "y": int(y)}
@@ -220,6 +296,8 @@ class Executor:
             if not allow_confirm:
                 return decision, ActionResult(ok=False, kind=kind, detail="confirmação necessária", denied=True, ms=0)
             prompt = f"{human_command(cmd, obs)}? ({decision.reason})"
+            if decision.excerpt:
+                prompt = f"{prompt} · {decision.excerpt}"
             self.hud.status("Aguardando sua confirmação… (Enter = sim, Esc = não ou diga sim/não)", "confirm")
             hooked = hasattr(self.monitor, "key_decision_handler")
             if hooked:
@@ -252,8 +330,16 @@ class Executor:
             item = self._annotation_item(cmd, obs)
             if item is None:
                 return decision, ActionResult(ok=False, kind=kind, detail="referência inválida para anotação", ms=0)
-            self.hud.annotate([item], ttl_s=14.0 if kind == "callout" else 2.6)
             tgt = {k: item[k] for k in ("kind", "tx", "ty", "x", "y", "l", "t", "r", "b", "text", "label") if k in item}
+            if item.get("kind") == "callout":
+                cx, cy = int(item.get("tx", 0)), int(item.get("ty", 0))
+            elif "x" in item:
+                cx, cy = int(item["x"]), int(item["y"])
+            else:
+                cx, cy = int((item.get("l", 0) + item.get("r", 0)) // 2), int((item.get("t", 0) + item.get("b", 0)) // 2)
+            # Visible agent cursor glides to the target first, then the bubble/outline appears.
+            self._emit_cursor(cx, cy, ms=int(self.config.get("overlay.cursor_ms", 160) or 160))
+            self.hud.annotate([item], ttl_s=14.0 if kind == "callout" else 2.6)
             return decision, ActionResult(ok=True, kind=kind, detail="anotado", ms=0, target=tgt)
 
         if kind == "clear":
@@ -290,6 +376,8 @@ class Executor:
                 button = a.get("button", "right" if kind == "right" else "left")
                 count = int(a.get("count", 2 if kind == "double" else 1))
                 target = self._point_target(sx, sy, el)
+                if bg or self._overlay_cursor_mode() == "always":
+                    self._emit_cursor(sx, sy, ms=self._smooth_ms())
                 self._feedback([{"kind": "halo", "x": sx, "y": sy}], 1.2)
                 if bg:
                     ok, bdetail = self.desktop.click_background(
@@ -347,6 +435,8 @@ class Executor:
                         return decision, ActionResult(ok=False, kind=kind, detail=f"elemento #{a['ref']} mudou antes de agir", ms=0)
                     anchor_xy = el.center
                     target = self._point_target(el.center[0], el.center[1], el, text=text)
+                    if bg or self._overlay_cursor_mode() == "always":
+                        self._emit_cursor(el.center[0], el.center[1], ms=self._smooth_ms())
                     self._feedback([{"kind": "halo", "x": el.center[0], "y": el.center[1]}], 1.1)
                     if bg:
                         ok, bdetail = self.desktop.type_background(fg_hwnd, text, element=el, abort_check=abort)
@@ -427,6 +517,17 @@ class Executor:
         except Exception as exc:
             ok, detail = False, f"erro ao executar {kind}: {exc}"
         ms = int((time.perf_counter() - t0) * 1000)
+        # Track typed bursts (same window, 3 min) so Enter/alt+s after composing asks for review.
+        if kind == "type":
+            if ok:
+                if self._typed_burst and self._typed_hwnd is not None and fg_hwnd and int(self._typed_hwnd) != int(fg_hwnd):
+                    self._typed_burst = ""
+                if not self._typed_burst:
+                    self._typed_hwnd = fg_hwnd
+                self._typed_burst += str(a.get("text", ""))
+                self._typed_ts = time.time()
+        elif kind in ("click", "double", "right", "drag", "scroll", "focus", "open", "press"):
+            self._reset_typed()
         if ok:
             if ring_at is not None:
                 self._feedback([{"kind": "ring", "x": ring_at[0], "y": ring_at[1]}], 1.4)

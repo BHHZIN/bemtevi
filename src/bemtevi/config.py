@@ -28,9 +28,9 @@ DEFAULT_DENY_APPS = [
 
 DEFAULT_RISKY_WORDS = [
     "enviar", "send", "postar", "publicar", "publish", "tweetar", "tweet",
-    "excluir", "delete", "apagar", "remover", "erase", "deletar",
+    "excluir", "delete", "apagar", "remover", "erase", "deletar", "encaminhar", "responder",
     "pagar", "pay", "pagamento", "comprar", "buy", "checkout", "finalizar compra", "place order",
-    "transferir", "transfer", "confirmar compra", "confirm purchase",
+    "transferir", "transfer", "confirmar compra", "confirm purchase", "confirmar envio",
     "excluir permanentemente", "permanentemente", "permanently",
     "formatar", "format", "uninstall", "desinstalar",
     "desligar", "shutdown", "reiniciar", "restart", "resetar", "reset",
@@ -38,9 +38,37 @@ DEFAULT_RISKY_WORDS = [
     "sair da conta", "sign out", "log out", "bloquear", "block",
     "denunciar", "report", "encerrar", "finalizar", "concluir", "submit",
     "confirmar", "confirm", "concordo", "aceito", "i agree", "accept",
+    "allow", "permitir", "sempre permitir", "confiar", "trust", "run anyway", "executar assim mesmo",
 ]
 
-DEFAULT_RISKY_KEYS = ["alt+f4", "ctrl+w", "ctrl+shift+w", "win+l", "win+r", "win+x", "ctrl+shift+esc"]
+DEFAULT_RISKY_KEYS = [
+    "alt+f4", "ctrl+w", "ctrl+shift+w", "win+l", "win+r", "win+x", "ctrl+shift+esc",
+    "shift+delete", "ctrl+enter", "ctrl+shift+enter", "alt+s",
+]
+
+DEFAULT_OPEN_DENY = [
+    "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe", "wscript", "cscript",
+    "mshta", "mshta.exe", "regedit", "regedt32", "taskkill", "diskpart", "format", "bcdedit",
+    "vssadmin", "schtasks", "msiexec", "rundll32", "regsvr32", "certutil", "bitsadmin", "wmic",
+    "bash", "wsl", "wt",
+]
+
+DEFAULT_SHELL_PATTERNS = [
+    r"rm\s+-[a-z]*r[a-z]*f?[a-z]*\s+[/~]", r"rm\s+-[a-z]*f[a-z]*r[a-z]*\s+[/~]",
+    r"remove-item\b[^\n]*-recurse", r"\bdel\s+/[sq]\b", r"\bformat\s+[a-z]:",
+    r"cipher\s+/w", r"vssadmin\s+delete", r"\breg\s+delete\b", r"\btakeown\b",
+    r"\bicacls\b[^\n]*/grant", r"curl\b[^\n]*\|\s*(ba)?sh", r"wget\b[^\n]*\|\s*(ba)?sh",
+    r"\biwr\b[^\n]*\|\s*iex", r"\binvoke-expression\b", r"-encodedcommand\b",
+    r"set-executionpolicy\b", r"\bdiskpart\b", r"\bbcdedit\b", r"\bschtasks\b[^\n]*/create",
+    r"\bnet\s+user\b[^\n]*/add", r"\bsudo\s+rm\b", r"shutdown\s+/[sr]",
+]
+
+DEFAULT_SECRET_PATTERNS = [
+    r"sk-[A-Za-z0-9_\-]{20,}", r"ghp_[A-Za-z0-9]{20,}", r"github_pat_[A-Za-z0-9_]{20,}",
+    r"AKIA[0-9A-Z]{16}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"xox[baprs]-[A-Za-z0-9\-]{10,}",
+    r"AIza[0-9A-Za-z_\-]{30,}", r"ya29\.[0-9A-Za-z_\-]{20,}",
+    r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
+]
 
 DEFAULTS: dict[str, Any] = {
     "roles": {
@@ -58,7 +86,24 @@ DEFAULTS: dict[str, Any] = {
         "temperature": None,
         "reactive": True,
         "change_threshold": 0.03,
+        "motion_strip": True,
+        "motion_strip_tile_w": 360,
     },
+    "stream": {
+        "enabled": True,
+        "backend": "auto",
+        "fps": 15.0,
+        "ring_s": 2.0,
+        "motion_threshold": 0.01,
+        "quiet_s": 0.8,
+    },
+    "overlay": {
+        "cursor": "auto",
+        "cursor_ms": 160,
+        "cursor_ttl_s": 4.0,
+        "cursor_label": "bemtevi",
+    },
+    "history": {"retention_days": 30, "flagged_retention_days": 90},
     "providers": {
         "opencode_go": {
             "base_url": "https://opencode.ai/inference/go/openai/v1",
@@ -81,6 +126,10 @@ DEFAULTS: dict[str, Any] = {
         "send_screen": True,
         "screen_fps": 1.0,
         "screen_width": 768,
+        "screen_mode": "adaptive",
+        "screen_active_fps": 2.0,
+        "screen_quality": 68,
+        "screen_keyframe_s": 2.0,
     },
     "safety": {
         "mode": "review",
@@ -90,9 +139,19 @@ DEFAULTS: dict[str, Any] = {
         "deny_apps": list(DEFAULT_DENY_APPS),
         "risky_words": list(DEFAULT_RISKY_WORDS),
         "risky_keys": list(DEFAULT_RISKY_KEYS),
+        "open_deny": list(DEFAULT_OPEN_DENY),
+        "shell_patterns": list(DEFAULT_SHELL_PATTERNS),
+        "secret_patterns": list(DEFAULT_SECRET_PATTERNS),
+        "send_text_min_chars": 25,
+        "terminal_apps": [
+            "cmd.exe", "powershell.exe", "pwsh.exe", "wt.exe", "windowsterminal.exe", "conhost.exe",
+            "bash.exe", "wsl.exe", "mintty.exe", "putty.exe", "terminus.exe", "alacritty.exe",
+        ],
         "max_actions": 60,
         "max_runtime_s": 600,
         "repeat_click_limit": 3,
+        "takeover_pause": True,
+        "takeover_move_px": 6,
     },
     "capture": {"max_width": 1280, "quality": 72, "cursor": True, "max_elements": 120},
     "voice": {
@@ -240,6 +299,8 @@ def dumps_toml(data: dict[str, Any]) -> str:
             lines.append("")
             lines.append("[" + ".".join(prefix) + "]")
         for k, v in scalars.items():
+            if v is None:
+                continue  # TOML has no null: omit unset options instead of writing ""
             lines.append(f"{k} = {_toml_value(v)}")
         for k, sub in tables.items():
             emit(prefix + [k], sub)

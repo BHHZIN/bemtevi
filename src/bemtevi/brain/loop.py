@@ -11,8 +11,9 @@ from ..config import Config
 from ..core.executor import Executor, progress_text
 from ..core.grammar import InstantGrammar, parse_line
 from ..core.journal import RunJournal
-from ..core.policy import ANNOTATION_KINDS
+from ..core.policy import ACTION_KINDS, ANNOTATION_KINDS
 from ..core.screen import image_diff_score
+from ..core.stream import compose_strip
 from ..core.types import (
     ActionResult,
     Command,
@@ -105,6 +106,13 @@ class DiveRunner:
         self._repeat: dict[str, int] = {}
         self._frame_count = 0
         self._started_at = 0.0
+        self._started_mono = 0.0
+        self._paused = threading.Event()
+        self._pause_reason = ""
+        self._force_obs = False
+        self._pending_strip: bytes | None = None
+        self._pending_strip_note = ""
+        self.takeover_count = 0
 
     # -- control -------------------------------------------------------------
     def inject_user_update(self, text: str) -> None:
@@ -115,8 +123,70 @@ class DiveRunner:
             self._updates.append(t)
         self._wake.set()
 
+    @property
+    def paused(self) -> bool:
+        return self._paused.is_set()
+
+    def pause(self, reason: str = "physical_input") -> bool:
+        """User took over (physical mouse/keyboard): freeze the plan and wait; never counts as failure."""
+        if self.stop_event.is_set() or self.status not in ("running", "pending"):
+            return False
+        first = not self._paused.is_set()
+        self._pause_reason = str(reason or "physical_input")[:80]
+        self._paused.set()
+        if first:
+            self.takeover_count += 1
+            self._emit("takeover", paused=True, reason=self._pause_reason)
+            if self.journal:
+                try:
+                    self.journal.add("takeover", paused=True, reason=self._pause_reason, turn=self.turns_used)
+                except Exception:
+                    pass
+        return first
+
+    def resume(self) -> bool:
+        if not self._paused.is_set():
+            return False
+        self._paused.clear()
+        self._force_obs = True
+        self.inject_user_update(
+            "o usuário assumiu o controle e devolveu; reobserve a tela (o que mudou foi feito por ele) e continue de onde faz sentido"
+        )
+        self._emit("takeover", paused=False)
+        if self.journal:
+            try:
+                self.journal.add("takeover", paused=False, reason=self._pause_reason, turn=self.turns_used)
+            except Exception:
+                pass
+        return True
+
+    def _wait_if_paused(self) -> bool:
+        """Block while paused (polling keeps stop responsive). True when it was paused and resumed."""
+        if not self._paused.is_set():
+            return False
+        while self._paused.is_set() and not self.stop_event.is_set():
+            self.stop_event.wait(0.05)
+        return not self.stop_event.is_set()
+
+    def _limit_reason(self) -> str:
+        """Deterministic budget guard (safety.max_actions / safety.max_runtime_s)."""
+        try:
+            cap = int(self.config.get("safety.max_actions", 60) or 0)
+        except Exception:
+            cap = 60
+        if cap and self.command_count >= cap:
+            return f"limite de segurança: máximo de {cap} ações por tarefa atingido"
+        try:
+            rt = float(self.config.get("safety.max_runtime_s", 600) or 0)
+        except Exception:
+            rt = 600.0
+        if rt and self._started_mono and (time.perf_counter() - self._started_mono) > rt:
+            return f"limite de segurança: tempo máximo de {rt:.0f}s por tarefa atingido"
+        return ""
+
     def stop(self) -> None:
         self.stop_event.set()
+        self._paused.clear()
         self._wake.set()
 
     @property
@@ -256,6 +326,13 @@ class DiveRunner:
             if self.stop_event.is_set():
                 status, summary = "stopped", "parado pelo usuário"
                 break
+            if cmd.kind in ACTION_KINDS:
+                limit_hit = self._limit_reason()
+                if limit_hit:
+                    status, summary = "failed", limit_hit
+                    if self.journal:
+                        self.journal.add("limit", turn=0, reason=limit_hit, commands=self.command_count)
+                    break
             # Instant grammar works in screen coordinates; the executor works in observation space.
             if "ref" not in cmd.args and "x" in cmd.args and "y" in cmd.args and cmd.kind in ("click", "double", "right", "move", "scroll"):
                 ix, iy = obs.map_to_image(float(cmd.args["x"]), float(cmd.args["y"]))
@@ -283,6 +360,7 @@ class DiveRunner:
     # -- main loop -----------------------------------------------------------
     def run(self) -> dict[str, Any]:
         self._started_at = time.perf_counter()
+        self._started_mono = time.perf_counter()
         try:
             res = self._run_inner()
         except Exception as exc:  # pragma: no cover - defensive
@@ -332,12 +410,33 @@ class DiveRunner:
             if self.stop_event.is_set():
                 self.status, self.summary = "stopped", "parado pelo usuário"
                 break
+            if self._paused.is_set():
+                self._wait_if_paused()
+                self._force_obs = True
+                if self.stop_event.is_set():
+                    self.status, self.summary = "stopped", "parado pelo usuário"
+                    break
+            if self._force_obs:
+                self._force_obs = False
+                obs = self._observe()
+                self._log_obs(obs, turn)
             updates = self._drain_updates()
             if updates:
                 self._wake.clear()
+            extra_images = None
+            motion_note = ""
+            if self._pending_strip:
+                extra_images = [self._pending_strip]
+                motion_note = self._pending_strip_note or (
+                    "MOTION STRIP anexado: 2 quadros lado a lado (esquerda = antes da ação, direita = agora). "
+                    "Compare para ver o que mudou (barras de progresso, carregamento, diálogos). "
+                    "Se ainda estiver mudando, prefira `wait 500` e reavaliar antes de concluir."
+                )
+                self._pending_strip = None
+                self._pending_strip_note = ""
             messages = build_turn_messages(
                 self.goal, turn, self.max_turns, self.mode.value, obs, self.history, updates, self.max_lines,
-                context=self.context,
+                context=self.context, extra_images=extra_images, motion_note=motion_note,
             )
             max_tokens = int(self.config.get("planner.max_tokens", 1200) or 1200)
             eff = self.config.get("planner.reasoning_effort", "") or None
@@ -355,6 +454,12 @@ class DiveRunner:
                 )
                 for raw_line in iter_stream_lines(stream):
                     if self.stop_event.is_set() or self._wake.is_set():
+                        break
+                    if self._paused.is_set():
+                        self._wait_if_paused()
+                        if self._paused.is_set() or self.stop_event.is_set():
+                            break
+                        self.history.append("- [usuário assumiu o controle; plano restante cancelado — reobservando]")
                         break
                     line = raw_line.strip().strip("`").strip()
                     if not line or line.startswith("```"):
@@ -377,6 +482,15 @@ class DiveRunner:
                         continue
                     if cmd.kind not in ("say", "wait") and first_action_ms is None:
                         first_action_ms = int((time.perf_counter() - t_req) * 1000)
+                    if cmd.kind in ACTION_KINDS:
+                        limit_hit = self._limit_reason()
+                        if limit_hit:
+                            self.status, self.summary = "failed", limit_hit
+                            self.history.append(f"- LIMITE: {limit_hit}")
+                            if self.journal:
+                                self.journal.add("limit", turn=turn, reason=limit_hit, commands=self.command_count)
+                            self._emit("error", text=limit_hit)
+                            break
                     if self.hud and cmd.kind not in ("say", "done", "fail", "wait", "point", "circle", "highlight", "callout", "clear"):
                         self.hud.status(f"bemtevi: {progress_text(cmd, obs)[:70]}", "working")
                     decision, result = self._execute(cmd, obs, turn)
@@ -435,6 +549,22 @@ class DiveRunner:
                                     )
                                     if self.journal:
                                         self.journal.add("replan", turn=turn, reason="screen_changed", after=line[:120], score=score)
+                                    if bool(self.config.get("planner.motion_strip", True)) and obs.image and quick.image:
+                                        try:
+                                            tile_w = int(self.config.get("planner.motion_strip_tile_w", 360) or 360)
+                                            self._pending_strip = compose_strip(
+                                                [obs.image, quick.image],
+                                                labels=[f"antes · {line[:26]}", "agora"],
+                                                tile_w=max(160, min(640, tile_w)),
+                                                quality=64,
+                                            )
+                                            self._pending_strip_note = (
+                                                f"MOTION STRIP anexado: ANTES (logo após '{line[:40]}') à esquerda e AGORA à direita "
+                                                f"(Δ={score:.2f} da tela mudou). Compare os dois quadros; se algo ainda estiver "
+                                                "carregando/mudando, use `wait 500` e reavalie antes de concluir."
+                                            )
+                                        except Exception:
+                                            self._pending_strip = None
                                     break
                     if self._wake.is_set() and self._updates:
                         break  # barge-in: leave the stream and pick up the update next turn
@@ -492,6 +622,7 @@ class DiveRunner:
         return {"status": self.status, "summary": self.summary, "turns": self.turns_used, "commands": self.command_count}
 
     def _finish(self) -> None:
+        self._paused.clear()
         duration_ms = int((time.perf_counter() - self._started_at) * 1000) if self._started_at else 0
         if self.journal:
             try:

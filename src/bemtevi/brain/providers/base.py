@@ -48,17 +48,18 @@ class ModelCard:
         return f"${self.monthly_usage:g}"
 
 
-def user_message(text: str, image_jpeg: bytes | None = None) -> dict[str, Any]:
-    if not image_jpeg:
+def user_message(
+    text: str, image_jpeg: bytes | None = None, extra_images: list[bytes] | None = None
+) -> dict[str, Any]:
+    """User message with a main screenshot plus optional extra images (e.g. a motion strip)."""
+    images = [img for img in [image_jpeg, *(extra_images or [])] if img]
+    if not images:
         return {"role": "user", "content": text}
-    b64 = base64.b64encode(image_jpeg).decode("ascii")
-    return {
-        "role": "user",
-        "content": [
-            {"type": "text", "text": text},
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-        ],
-    }
+    content: list[dict[str, Any]] = [{"type": "text", "text": text}]
+    for img in images:
+        b64 = base64.b64encode(img).decode("ascii")
+        content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+    return {"role": "user", "content": content}
 
 
 class ChatProvider(ABC):

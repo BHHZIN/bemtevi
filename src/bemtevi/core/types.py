@@ -23,9 +23,13 @@ class PolicyDecision:
     verdict: Verdict
     reason: str = ""
     risk: str = "low"
+    excerpt: str = ""  # optional short review excerpt shown in the confirmation capsule
 
     def to_dict(self) -> dict[str, Any]:
-        return {"verdict": self.verdict.value, "reason": self.reason, "risk": self.risk}
+        out: dict[str, Any] = {"verdict": self.verdict.value, "reason": self.reason, "risk": self.risk}
+        if self.excerpt:
+            out["excerpt"] = self.excerpt[:140]
+        return out
 
 
 @dataclass
