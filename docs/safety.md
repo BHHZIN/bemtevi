@@ -65,6 +65,21 @@
 - **Segredos**: chaves só em variáveis de ambiente ou `.env` da config; erros do provedor passam por `scrub()`
   antes de aparecer no journal/HUD. O journal nunca grava chaves nem o texto digitado em campos de senha.
 
+## Popup, escuta contínua e anotações
+
+- **Mãos livres (wake word)**: com o popup aberto e `voice.always_listen = true`, o microfone fica ligado esperando
+  fala (“Oi bemtevi, …”); trechos de fala são transcritos **localmente** (`faster-whisper`; ou no provedor de STT que você
+  escolher) e descartados se não houver palavra de ativação nem janela de continuação/steer. Áudio não é gravado em
+  disco. O botão 🎤 (ou `--no-listen`) pausa a escuta; `Ctrl+Alt+Espaço` (push-to-talk) continua funcionando.
+  Enquanto o TTS fala, a escuta é pausada para não ouvir a própria voz.
+- **Execução durante a fala**: transcrições parciais só disparam comandos instantâneos (sem modelo) e “parar” —
+  nada é enviado ao modelo planejador antes de a fala terminar.
+- **Callouts** (`callout #N "texto"`): balões verdes numerados ancorados no alvo (até ~14 s), desenhados em janelas
+  de overlay excluídas da captura (`WDA_EXCLUDEFROMCAPTURE`), como o popup e a cápsula de confirmação. Eles não
+  recebem cliques (click-through) e não alteram o app.
+- **Cápsula de confirmação**: aparece no topo mesmo com a pílula recolhida; responde por botões (clique físico) ou
+  Enter/Esc físicos via hooks globais; expira em `safety.confirm_timeout_s` → não.
+
 ### Tabela “o que sai do computador”
 
 | Destino | Dados | Frequência |

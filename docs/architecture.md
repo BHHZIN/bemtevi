@@ -75,27 +75,35 @@
 ## Popup (Dive Bar) e motores
 
 ```
-bemtevi popup [--engine dive|opencode|hermes]
+bemtevi popup [--engine dive|opencode|hermes] [--expanded] [--no-listen] [--mute]
    │
    ├─ Tk root (overrideredirect, topmost, WDA_EXCLUDEFROMCAPTURE):
-   │    header (⠿ 🐦 bemtevi ● [Dive][OpenCode][Hermes] 🎤 ▴ ✕) + corpo expansível
-   │    transcript (Text com tags: user/assistant/chip/error) + confirm bar + entry
+   │    pílula (padrão): ⠿ 🐦 bemtevi ● <estado curto> [🎤][▾][✕]  (380 px, 1 linha)
+   │    expansível: + chips [Dive][OpenCode][Hermes] + transcript + status + ＋nova/■parar/🔊 + entry
+   │    Overlays separados: cápsula de legenda (última fala), cápsula de confirmação (Sim/Enter · Não/Esc)
    │
-   ├─ InputMonitor (hooks): Ctrl+Alt+Espaço = PTT (mostra popup + grava), Ctrl+Alt+B = mostrar/esconder,
-   │    Enter/Esc = confirmação inline, Esc×2 = parar tudo
-   ├─ Recorder + STT (faster-whisper local / nuvem) → transcrição vira mensagem do usuário
+   ├─ InputMonitor (hooks): Ctrl+Alt+Espaço = PTT, Ctrl+Alt+B = mostrar/esconder,
+   │    Enter/Esc = confirmação, Esc×2 = parar tudo
+   ├─ ContinuousListener (voice/continuous.py): VAD por energia → SpeechSegmenter (pré-roll 300 ms,
+   │    silêncio 750 ms, máx. 15 s, parciais a cada ~1,1 s) → faster-whisper → split_wake ("oi bemtevi") →
+   │    janela de continuação (8 s) / steer quando ocupado / "parar" → stop imediato
+   │    parciais: comandos instantâneos completos e "parar" executam ANTES de terminar a fala
+   ├─ AnnotationLayer (core/annotations.py): callout (balão verde numerado + seta + anel no alvo),
+   │    rect/point; aditivo até `clear`; numeração automática; excluído da captura
    ├─ Runtime(hud=popup): motor Dive → run_goal(background, on_event=cb)
-   │    eventos: say → bolha do agente; action → chip; note/error → chip/bolha; done → fecha o turno
+   │    say → legenda + fala (TTS) + transcript; action → chip; note/error → chip/bolha; done → fim do turno
    ├─ EngineRun(Hermes): hermes chat -Q --format stream-json -s bemtevi [--resume sid] --query=...
-   │    parser → text_delta (bolha em streaming), tool (chip), result (sessão/tokens), exit
+   │    parser → text_delta (bolha em streaming), tool, result (sessão/tokens), exit → legenda + TTS
    ├─ EngineRun(OpenCode): opencode run --format json [--session sid|--continue] [--dir cwd] "texto"
    │    parser tolerante → text_delta, tool, error, exit (captura sessionID p/ continuar)
    └─ servidor TCP 127.0.0.1 (popup.json com pid/porta/token): show/hide/toggle/quit/ask/transcript/status
 ```
 
-- Single instance: `bemtevi popup --show` fala com a instância em execução (ou faz spawn destacado).
-- O popup é o HUD do motor Dive: `ask_confirm` mostra a barra inline; `Enter/Esc` físicos chegam pelos hooks; `annotate` desenha os destaques nas mesmas janelas overlay excluídas da captura.
-- Confirmação inline: `Executor` bloqueia a thread do runner no `Future`; o UI resolve pelo botão, pelos atalhos Tk (quando focado) ou pelos hooks globais.
+- Single instance: `popup_control` fala com a instância em execução; `ensure_popup` espera a nova instância responder
+  antes de retornar (evita spawn duplo). O popup também recusa iniciar se já existir outro respondendo.
+- O popup é o HUD do motor Dive: `ask_confirm` mostra a cápsula flutuante; `Enter/Esc` físicos chegam pelos hooks;
+  `annotate` desenha os balões/destaques no `AnnotationLayer`.
+- TTS (SAPI) pausa a escuta contínua enquanto fala (evita auto-escutar); PTT e botões ficam disponíveis. `--mute` desliga.
 
 ## Decisões de design
 

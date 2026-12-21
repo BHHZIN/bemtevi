@@ -187,7 +187,7 @@ class DiveRunner:
             pass
 
     def _emit_action(self, raw: str, cmd: Command, result: ActionResult) -> None:
-        if cmd.kind in ("wait", "done", "fail", "point", "circle", "highlight", "clear"):
+        if cmd.kind in ("wait", "done", "fail", "point", "circle", "highlight", "callout", "clear"):
             return
         self._emit(
             "action", raw=raw[:140], kind=cmd.kind, ok=result.ok, denied=result.denied,

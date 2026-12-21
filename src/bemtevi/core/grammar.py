@@ -226,6 +226,19 @@ def parse_line(line: str) -> Command:
     if head == "fail":
         return Command(head, {"text": " ".join(args)[:MAX_TEXT_CHARS] or "tarefa falhou"}, cleaned)
 
+    if head == "callout":
+        need(2)
+        ref = _ref(args[0])
+        if ref is not None:
+            text = " ".join(args[1:])[:240]
+            if not text:
+                raise CommandParseError("callout: texto vazio")
+            return Command(head, {"ref": ref, "text": text}, cleaned)
+        text = " ".join(args[2:])[:240]
+        if not text:
+            raise CommandParseError("callout: texto vazio")
+        return Command(head, {"x": _int(args[0], "x"), "y": _int(args[1], "y"), "text": text}, cleaned)
+
     if head == "point":
         need(1)
         ref = _ref(args[0])

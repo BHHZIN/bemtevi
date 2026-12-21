@@ -45,16 +45,23 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 9. `dry-run` só planeja; `guide` só aponta (`point`/`circle`/`highlight`); `review` é o padrão; `auto`
    não pede confirmação (use só quando o usuário pedir explicitamente).
 
-## Popup flutuante (Dive Bar) e atalhos
+## Popup flutuante (Dive Bar), mãos livres e botões
 
-- `bemtevi popup` abre um chat flutuante sempre-no-topo (motor **Dive**, **OpenCode** ou **Hermes**), com bolhas de
-  conversa, chips de ação (`› click #12 · ok 225ms`), confirmação inline, botão de voz (segurar) e **Esc** para parar.
-- `Ctrl+Alt+Espaço` (segurar e falar) funciona com o popup aberto ou escondido: abre, grava, transcreve e envia.
-  `Ctrl+Alt+B` mostra/esconde o popup. `bemtevi popup --show --quiet` abre ou traz o popup existente (use quando o
-  usuário pedir "abre o bemtevi", "abre o popup" ou "modo bemtevi").
+- `bemtevi popup` abre uma **pílula compacta sempre-no-topo** (motor **Dive**, **OpenCode** ou **Hermes**). Ao expandir
+  (`▾`), vira chat com histórico, bolhas, chips de ação (`› click #12 · ok 225ms`), confirmação inline, botão de voz e
+  `■ parar`/`＋ nova`.
+- **Mãos livres**: o usuário pode dizer **“Oi bemtevi, …”** (palavras: bemtevi, bem te vi, hey bemtevi). Depois de uma
+  resposta há ~8 s de continuação sem precisar repetir a palavra; durante uma tarefa, falar de novo redireciona e
+  “parar”/“pare” interrompe. `Ctrl+Alt+Espaço` (segurar) continua sendo push-to-talk; `Ctrl+Alt+B` mostra/esconde.
+- **O agente escreve na tela**: `callout #N "frase curta"` (ou `callout X Y "frase"`) mostra um **balão verde numerado
+  ancorado no elemento, com seta** (fica ~14 s) — use para explicar, ensinar ou apontar o próximo passo, em especial
+  no modo `guide` (onde só se aponta, não se age). `say "..."` aparece na legenda sob a pílula e pode ser falado (TTS).
+  `clear` apaga balões/anotações.
+- Confirmações de risco aparecem numa **cápsula flutuante** (Enter = sim, Esc = não) mesmo com a pílula recolhida.
+- Se o usuário pedir para abrir o bemtevi/popup/modo bemtevi, rode (terminal): `bemtevi popup --show --quiet`.
+  Para mandar uma mensagem direto ao popup: `bemtevi popup --ask "..."`. Para ver a conversa: `bemtevi popup --transcript`.
 - No Hermes, `/bemtevi <pedido>` carrega esta skill e entra em modo bemtevi; `/bemtevi-popup` (plugin instalado por
-  `bemtevi setup hermes`) abre o popup. No OpenCode, `/bemtevi <pedido>` abre o popup e instrui o modo bemtevi.
-- O agente também pode mandar uma mensagem direto ao popup: `bemtevi popup --ask "..."` (em background).
+  `bemtevi setup hermes`) abre a pílula. No OpenCode, `/bemtevi <pedido>` abre a pílula e instrui o modo bemtevi.
 
 ## Ferramentas
 
@@ -84,6 +91,8 @@ focus "Calculadora"                         (traz a janela pelo título para a f
 open "notepad" | open "calc" | open "https://exemplo.com"
 wait 600                                    (milissegundos)
 point 640 360 "aqui" | point #12 "aqui"     (mostra seta; não clica)
+callout #12 "frase curta"                   (balão verde numerado ancorado no elemento, com seta; não clica)
+callout 640 360 "frase curta"               (mesmo, ancorado numa coordenada da imagem)
 circle 640 360 60 | circle #12              (destaca; não clica)
 highlight 100 100 300 80 | highlight #12
 clear

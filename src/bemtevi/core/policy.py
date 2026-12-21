@@ -11,7 +11,7 @@ from .types import Command, Mode, Observation, PolicyDecision, Verdict, WindowIn
 
 DRY_RUN_REASON = "dry-run"
 
-ANNOTATION_KINDS = {"say", "done", "fail", "wait", "point", "circle", "highlight", "clear"}
+ANNOTATION_KINDS = {"say", "done", "fail", "wait", "point", "circle", "highlight", "callout", "clear"}
 ACTION_KINDS = {"move", "click", "double", "right", "drag", "scroll", "type", "press", "focus", "open"}
 
 

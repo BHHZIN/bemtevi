@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -426,6 +427,24 @@ def _merge_hermes_yaml(text: str) -> tuple[str | None, str]:
     return new_text, "ok"
 
 
+def _enable_hermes_plugin(home: Path) -> str:
+    exe = None if os.environ.get("BEMTEVI_NO_CLI_ENABLE") else shutil.which("hermes")
+    if not exe:
+        return "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` se ainda não aparecer"
+    try:
+        env = dict(os.environ)
+        env["HERMES_HOME"] = str(home)
+        proc = subprocess.run(
+            [exe, "plugins", "enable", "bemtevi-popup"], capture_output=True, text=True, timeout=45,
+            encoding="utf-8", errors="replace", env=env, creationflags=0x08000000 if sys.platform == "win32" else 0,
+        )
+        if proc.returncode == 0:
+            return "plugin /bemtevi-popup instalado e habilitado no Hermes (novas conversas já enxergam o comando)"
+        return "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` se ainda não aparecer"
+    except Exception:
+        return "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` se ainda não aparecer"
+
+
 def _write_hermes_plugin(home: Path) -> Path:
     pdir = home / "plugins" / "bemtevi-popup"
     pdir.mkdir(parents=True, exist_ok=True)
@@ -462,10 +481,12 @@ def setup_hermes(*, write: bool = False) -> dict[str, Any]:
                 note = f"config.yaml criado em {cfg_path}"
         except Exception as exc:
             note = f"não consegui escrever config.yaml ({exc}); adicione manualmente"
+    plugin_note = _enable_hermes_plugin(home) if write else (
+        "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` (ou use --write) e abra uma nova conversa"
+    )
     return {
         "skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config,
-        "note": note, "plugin": str(plugin_dir),
-        "plugin_note": "plugin /bemtevi-popup instalado; se ainda não aparecer, rode `hermes plugins enable bemtevi-popup` e abra uma nova conversa",
+        "note": note, "plugin": str(plugin_dir), "plugin_note": plugin_note,
     }
 
 

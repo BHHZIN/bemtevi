@@ -161,31 +161,39 @@ type "olá, tudo bem?"                      type #12 "texto"
 press ctrl+s | press enter | press alt+tab
 focus "Calculadora"                        open "notepad" | open "https://exemplo.com"
 wait 600
-point 640 360 "aqui" | circle #12 | highlight #12 | clear
+point 640 360 "aqui" | circle #12 | callout #12 "explicação aqui" | highlight #12 | clear
 say "frase curta"                          done "resumo" | fail "motivo"
 ```
 
 Coordenadas são pixels da **imagem** retornada por `bemtevi_observe` (o harness converte para a tela real);
 prefira `#N`. O elemento é revalidado antes de agir (`elemento mudou antes de agir` se a tela mudou).
 
-## Popup flutuante (experiência estilo Skydive) e botões no OpenCode/Hermes
+## Popup flutuante estilo Skydive (Dive Bar) e botões no OpenCode/Hermes
 
-`bemtevi popup` (ou só `bemtevi`) abre um **chat flutuante sempre-no-topo** — o *Dive Bar* — que vira o seu copiloto na tela:
+`bemtevi popup` (ou só `bemtevi`) abre o **Dive Bar**: uma interface mínima, sempre-no-topo, que fica fora do caminho enquanto você usa os seus apps — e fala, ouve e escreve **em cima da tela**.
 
-- **Barra recolhida** (arraste pelo cabeçalho): `🐦 bemtevi` + chips de motor `Dive | OpenCode | Hermes` + 🎤 + ▴ + ✕.
-- **Expandido**: histórico de conversa (bolhas do usuário, respostas do agente em streaming, chips de ação como `› click #12 · ok 225ms`, `dry-run · open "notepad"`, `não confirmado · click #4`), barra de status, botões `＋ nova` e `■ parar`, barra de **confirmação inline** (Sim/Enter · Não/Esc) e campo de texto com envio.
-- **Atalhos globais**: `Ctrl+Alt+Espaço` (segure e fale — abre o popup, grava, transcreve e envia; funciona mesmo escondido) e `Ctrl+Alt+B` (mostra/esconde). `Esc` cancela gravação / para a tarefa / esconde; `Esc`×2 para tudo.
-- **Três motores no mesmo chat**: `Dive` (loop próprio do bemtevi, planejador configurável), `OpenCode` (CLI `opencode run --format json`; cria uma sessão e continua com `--session`) e `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`; nova sessão e depois `--resume`). `＋ nova` recomeça a conversa; o popup fica **excluído da captura de tela** para não aparecer nas próprias observações.
-- **Controle por linha de comando**: `bemtevi popup --show --quiet` (abre/traz o popup; usado pelos botões dos agentes), `--hide`, `--toggle`, `--ask "texto"` (manda uma mensagem ao popup), `--transcript`, `--quit`.
-- **Botão no OpenCode**: `bemtevi setup opencode --write` instala o comando `/bemtevi` (`~/.config/opencode/commands/bemtevi.md`) — ele abre o popup via shell e injeta o “modo bemtevi” + seu pedido (`/bemtevi abra o bloco de notas e escreva oi`).
-- **Botão no Hermes**: `bemtevi setup hermes --write` instala o plugin `/bemtevi-popup` (comando de barra que abre/esconde o popup) além da skill; `/bemtevi <pedido>` já entra em modo bemtevi carregando a skill (e `/voice on` + `Ctrl+B` continua valendo para falar).
+- **Pílula compacta por padrão** (arraste pelo cabeçalho): `🐦 bemtevi ● <estado>  🎤 ▾ ✕` — ex.: `diga "oi bemtevi"`, `Ouvindo…`, `pensando…`, `concluído`. Clique no texto ou em `▾` para expandir o chat (histórico, digitar, trocar de motor, `＋ nova`, `■ parar`, `🔊/🔇`).
+- **Mãos livres com palavra de ativação**: diga **“Oi bemtevi, …”** (também `bemtevi`, `bem-te-vi`, `hey bemtevi`). Depois que o agente responde, você tem ~8 s para continuar falando sem repetir a palavra de ativação; durante uma tarefa, falar de novo **redireciona** (barge-in) e “parar”/“pare” interrompe na hora. O microfone pode ser pausado no 🎤 (ou `--no-listen`); `Ctrl+Alt+Espaço` (segurar para falar) continua funcionando sempre.
+- **O agente escreve na tela**: além do chat, ele responde com **balões verdes numerados ancorados no elemento certo, com seta** (`callout #N "frase"`, estilo Skydive: *“1. Quick Selection (W) está na barra lateral…”*), um **legenda flutuante** logo abaixo da pílula com a última fala (`say`), e destaca alvos/retângulos (`circle`, `highlight`, `point`). Em modo `guide` ele só explica e aponta, sem clicar.
+- **Fala as respostas** (TTS SAPI offline, ligado por padrão; `--mute` ou botão 🔊 desliga) e pausa a escuta enquanto fala.
+- **“Começa a agir enquanto você ainda fala”**: enquanto a fala está em andamento, comandos instantâneos completos (ex.: “rolar para baixo”, “próxima aba”, “abrir calculadora”) e “parar” são detectados em transcrições parciais e executados **antes** de você terminar a frase.
+- **Confirmação sem sair da pílula**: ações de risco abrem uma **cápsula de confirmação** flutuante (Sim/Enter · Não/Esc) — funciona com a pílula recolhida; Enter/Esc físicos chegam pelos hooks globais.
+- **Três motores no mesmo chat**: `Dive` (loop próprio, planejador configurável), `OpenCode` (CLI `opencode run --format json`, retomando com `--session`) e `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, retomando com `--resume`). `＋ nova` recomeça a conversa. O popup e os balões ficam **excluídos da captura de tela** para não aparecerem nas observações do próprio agente.
+- **Atalhos globais**: `Ctrl+Alt+Espaço` (segure e fale — grava, transcreve e envia mesmo com o popup escondido), `Ctrl+Alt+B` (mostra/esconde a pílula), `Esc` cancela gravação/para/esconde, `Esc`×2 para tudo.
+- **Controle por linha de comando**: `bemtevi popup --show --quiet` (mostra a pílula; usado pelos botões dos agentes), `--hide`, `--toggle`, `--ask "texto"` (manda uma mensagem ao popup), `--transcript`, `--quit`.
+- **Botão no OpenCode**: `bemtevi setup opencode --write` instala o comando `/bemtevi` (`~/.config/opencode/commands/bemtevi.md`) — ele abre a pílula via shell e injeta o “modo bemtevi” + seu pedido no chat atual (`/bemtevi abra o bloco de notas e escreva oi`).
+- **Botão no Hermes**: `bemtevi setup hermes --write` instala o plugin `/bemtevi-popup` (comando de barra que abre/esconde a pílula) além da skill; `/bemtevi <pedido>` já entra em modo bemtevi carregando a skill (e `/voice on` + `Ctrl+B` continua valendo para falar).
+- **Modelos de voz**: `voice.always_listen` (padrão `true`), `voice.followup_s` (8), `voice.partial_commands` (true), `voice.speech_rms` (0.014), `popup.speak` (true).
 
 ```powershell
-bemtevi popup                                   # abre o Dive Bar (motor Dive)
-bemtevi popup --engine hermes                   # chat com o Hermes Agent dentro do popup
-bemtevi popup --engine opencode --cwd C:\proj   # chat com o OpenCode dentro do popup
-bemtevi popup --show --quiet                    # traz o popup existente (ou abre um)
+bemtevi popup                                   # abre a pílula (motor Dive, mãos livres)
+bemtevi popup --expanded                        # já com o chat aberto
+bemtevi popup --engine hermes                   # chat com o Hermes Agent no popup
+bemtevi popup --engine opencode --cwd C:\proj   # chat com o OpenCode no popup
+bemtevi popup --show --quiet                    # mostra a pílula existente (ou abre)
 bemtevi popup --ask "rolar para baixo"          # manda uma mensagem ao popup
+bemtevi popup --transcript                      # imprime a conversa atual
+bemtevi popup --no-listen --mute                # sem mãos livres e sem TTS (só chat + PTT)
 bemtevi popup --quit                            # fecha
 ```
 

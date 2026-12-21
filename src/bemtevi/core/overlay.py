@@ -132,6 +132,9 @@ class TkHUD(BaseHUD):
             root.bind("<Return>", lambda _e: self._resolve_confirm(True))
             root.bind("<Escape>", lambda _e: self._resolve_confirm(False))
 
+            from .annotations import AnnotationLayer
+
+            self._ann_layer = AnnotationLayer(root, tk)
             root.update_idletasks()
             try:
                 root.update()
@@ -296,67 +299,14 @@ class TkHUD(BaseHUD):
         self._put("resolve", bool(answer))
 
     def _clear_annotations(self) -> None:
-        for job in self._ann_jobs:
-            try:
-                self._root.after_cancel(job)
-            except Exception:
-                pass
-        self._ann_jobs.clear()
-        for w in self._ann_windows:
-            try:
-                w.destroy()
-            except Exception:
-                pass
-        self._ann_windows.clear()
+        layer = getattr(self, "_ann_layer", None)
+        if layer is not None:
+            layer.clear()
 
     def _apply_annotate(self, items: list[dict[str, Any]], ttl_s: float) -> None:
-        self._clear_annotations()
-        tk = self._tk
-        root = self._root
-        for it in items or []:
-            kind = it.get("kind", "rect")
-            label = str(it.get("label", ""))[:60]
-            if kind == "rect":
-                l, t, r, b = it["l"], it["t"], it["r"], it["b"]
-                w, h = max(8, r - l), max(8, b - t)
-                win = tk.Toplevel(root)
-                win.overrideredirect(True)
-                win.attributes("-topmost", True)
-                try:
-                    win.attributes("-transparentcolor", self._default_bg)
-                except Exception:
-                    pass
-                win.configure(bg=self._default_bg)
-                win.geometry(f"{w + 8}x{h + 8}+{l - 4}+{t - 4}")
-                for side in ("top", "bottom", "left", "right"):
-                    kw = {"bg": "#ffb000", "highlightthickness": 0, "bd": 0}
-                    if side in ("top", "bottom"):
-                        f = tk.Frame(win, height=4, width=w + 8, **kw)
-                        f.place(x=0, y=0 if side == "top" else h + 4, width=w + 8, height=4)
-                    else:
-                        f = tk.Frame(win, width=4, height=h + 8, **kw)
-                        f.place(x=0 if side == "left" else w + 4, y=0, width=4, height=h + 8)
-                if label:
-                    lbl = tk.Label(win, text=label, bg="#ffb000", fg="#201600", font=("Segoe UI", 9, "bold"), padx=6)
-                    lbl.place(x=6, y=-20 if t > 40 else 6)
-                self._clickthrough(win)
-                self._ann_windows.append(win)
-            elif kind == "point":
-                x, y = it["x"], it["y"]
-                win = tk.Toplevel(root)
-                win.overrideredirect(True)
-                win.attributes("-topmost", True)
-                tk.Label(
-                    win, text=("→ " + label) if label else "→", bg="#ffb000", fg="#201600",
-                    font=("Segoe UI", 10, "bold"), padx=8, pady=3,
-                ).pack()
-                win.update_idletasks()
-                win.geometry(f"+{int(x + 14)}+{int(y + 10)}")
-                self._clickthrough(win)
-                self._ann_windows.append(win)
-        if self._ann_windows and ttl_s > 0:
-            job = root.after(int(ttl_s * 1000), self._clear_annotations)
-            self._ann_jobs.append(job)
+        layer = getattr(self, "_ann_layer", None)
+        if layer is not None:
+            layer.show(items, ttl_s)
 
     @staticmethod
     def _clickthrough(win) -> None:

@@ -43,14 +43,18 @@ bemtevi setup hermes --write       # skill + MCP snippet for Hermes Agent
 bemtevi setup opencode --write     # skill + MCP entry for OpenCode
 ```
 
-## Popup chat (Skydive-style) and buttons inside OpenCode / Hermes
+## Popup chat (Dive Bar), hands-free voice and buttons inside OpenCode / Hermes
 
-`bemtevi popup` (or just `bemtevi`) opens an always-on-top floating chat (Dive Bar): bubbles, streaming agent replies, action chips (`› click #12 · ok 225ms`), inline confirmation bar, push-to-talk mic button, Stop / New chat, and three engines — **Dive** (bemtevi's own planner), **OpenCode** (`opencode run --format json`, sessions continued with `--session`) and **Hermes** (`hermes chat -Q --format stream-json -s bemtevi`, then `--resume`). Global hotkeys: hold `Ctrl+Alt+Espaço` to talk (works while hidden), `Ctrl+Alt+B` to show/hide, `Esc`×2 stops everything.
+`bemtevi popup` (or just `bemtevi`) opens a **compact always-on-top pill** (like Skydive's "Control computer" bar): `🐦 bemtevi ● <status> 🎤 ▾ ✕`. It expands into the full chat on demand.
 
-- OpenCode: `setup opencode` installs `/bemtevi` — opens the popup and switches the current chat into bemtevi mode.
+- **Hands-free wake word**: say “Oi bemtevi, …” (also `bemtevi`, `bem-te-vi`, `hey bemtevi`). After a reply you get ~8 s to keep talking without the wake word; while a task runs, speaking again steers it and “parar”/“pare” stops it. `Ctrl+Alt+Espaço` (hold) is still push-to-talk; `Ctrl+Alt+B` shows/hides. The 🎤 button or `--no-listen` pauses hands-free mode.
+- **The agent writes on screen**: `callout #N "short text"` draws a numbered green speech bubble anchored to the UI element with an arrow (stays ~14 s) — used for explaining/teaching (`guide` mode only points, never acts). `say` lines appear in a floating subtitle capsule under the pill, and responses are spoken through offline Windows TTS (`--mute` or 🔊 toggles it).
+- **Starts acting while you talk**: complete instant commands (“scroll down”, “next tab”, “open calculator”) and “stop” found in partial transcripts are executed before you finish speaking.
+- **Confirmation capsule**: risky actions show a floating confirm capsule (Sim/Enter · Não/Esc) even while the pill is collapsed.
+- **Engines**: `Dive` (own planner), `OpenCode` (`opencode run --format json`, continued via `--session`) and `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, then `--resume`). The popup and callouts are excluded from screen capture.
+- OpenCode: `setup opencode` installs `/bemtevi` — opens the pill and switches the current chat into bemtevi mode.
 - Hermes: `setup hermes` installs the `/bemtevi-popup` slash command (plugin) and the `bemtevi` skill (`/bemtevi <request>`).
-- Control: `bemtevi popup --show --quiet`, `--hide`, `--toggle`, `--ask "text"`, `--transcript`, `--quit`.
-- The popup window is excluded from screen capture so it never pollutes the agent's own observations.
+- Control: `bemtevi popup --show --quiet`, `--hide`, `--toggle`, `--ask "text"`, `--transcript`, `--quit`, `--expanded`, `--no-listen`, `--mute`.
 
 ## MCP tools
 

@@ -247,6 +247,9 @@ def format_command(cmd: Command) -> str:
         return f'say {a.get("text", "")!r}'
     if k in ("done", "fail"):
         return f'{k} {a.get("text", "")!r}'
+    if k == "callout":
+        where = f"#{a['ref']}" if "ref" in a else f"{a.get('x')} {a.get('y')}"
+        return f'callout {where} "{a.get("text", "")}"'
     if k in ("point", "circle", "highlight"):
         return f"{k} " + " ".join(f"{kk}={vv}" for kk, vv in a.items())
     return f"{k} " + " ".join(f"{kk}={vv}" for kk, vv in a.items())

@@ -35,6 +35,13 @@ SCRIPTS: dict[str, list[str]] = {
         'say "Está aqui."',
         'done "Mostrado."',
     ],
+    # Guide/teach path with anchored callouts (Skydive-style on-screen bubbles).
+    "callout": [
+        'callout #2 "Este é o editor de texto."',
+        'callout #3 "Aqui você salva o arquivo."',
+        'say "Está aqui."',
+        'done "Mostrado."',
+    ],
     # Password field must be denied by policy.
     "password": ['type #5 "segredo"', 'done "Tentou digitar no campo de senha."'],
     # Instant command sample.
@@ -46,6 +53,7 @@ FAKE_MODELS = {
     "enviar": "scripted: clica em Enviar (testa confirmação)",
     "loop": "scripted: loop infinito (testa limites)",
     "annotate": "scripted: circle/point/say",
+    "callout": "scripted: callout balões ancorados (guide)",
     "password": "scripted: tenta digitar em campo de senha (deve ser bloqueado)",
     "instant": "scripted: mínimo",
 }

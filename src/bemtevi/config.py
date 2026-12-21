@@ -92,6 +92,10 @@ DEFAULTS: dict[str, Any] = {
         "tts_voice": "",
         "sample_rate": 16000,
         "max_record_s": 30,
+        "always_listen": True,
+        "followup_s": 8,
+        "partial_commands": True,
+        "speech_rms": 0.014,
     },
     "hud": {"enabled": True},
     "popup": {
@@ -103,6 +107,8 @@ DEFAULTS: dict[str, Any] = {
         "hermes_continue_latest": False,
         "width": 440,
         "height": 580,
+        "speak": True,
+        "start_expanded": False,
     },
 }
 

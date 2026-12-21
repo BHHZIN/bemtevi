@@ -1,0 +1,229 @@
+"""On-screen annotations: highlight boxes, arrows and anchored callout bubbles (Skydive-style).
+
+`callout` bubbles are drawn on a transparent click-through overlay, anchored to a screen point
+(with an arrow) or to an element rectangle, prefixed with a step number ("1.", "2.", ...).
+Non-empty `show()` calls ADD to the current overlay; `clear()` removes everything and resets numbering.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .winapi import IS_WINDOWS
+
+TRANSPARENT_KEY = "#010203"
+CALL_OUT_BG = "#38d66b"
+CALL_OUT_FG = "#06210f"
+BOX_COLOR = "#ffb000"
+BOX_TEXT = "#201600"
+
+
+def _exclude(win) -> None:
+    import os
+
+    if not IS_WINDOWS or os.environ.get("BEMTEVI_CAPTURE_DEBUG"):
+        return
+    try:
+        import ctypes
+
+        win.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+        GWL_EXSTYLE = -20
+        style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | 0x80000 | 0x20 | 0x80 | 0x08000000)
+        ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)  # WDA_EXCLUDEFROMCAPTURE
+    except Exception:
+        pass
+
+
+class AnnotationLayer:
+    def __init__(self, root, tk):
+        self.root = root
+        self.tk = tk
+        self.windows: list[Any] = []
+        self.jobs: list[Any] = []
+        self.counter = 0
+
+    # ------------------------------------------------------------------ clearing
+    def clear(self) -> None:
+        for job in self.jobs:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+        self.jobs.clear()
+        for w in self.windows:
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        self.windows.clear()
+        self.counter = 0
+
+    # ------------------------------------------------------------------ adding
+    def show(self, items: list[dict[str, Any]], ttl_s: float = 2.6) -> None:
+        if not items:
+            self.clear()
+            return
+        group: list[Any] = []
+        for it in items:
+            kind = str(it.get("kind", "rect"))
+            try:
+                if kind == "callout":
+                    w = self._make_callout(it)
+                elif kind == "point":
+                    w = self._make_point(it)
+                else:
+                    w = self._make_rect(it)
+            except Exception:
+                w = None
+            if w is not None:
+                group.append(w)
+                self.windows.append(w)
+        if group:
+            self._schedule_ttl(group, ttl_s)
+
+    def _schedule_ttl(self, group: list[Any], ttl_s: float) -> None:
+        if ttl_s <= 0:
+            return
+
+        def _expire() -> None:
+            for w in list(group):
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+                if w in self.windows:
+                    self.windows.remove(w)
+
+        job = self.root.after(int(ttl_s * 1000), _expire)
+        self.jobs.append(job)
+
+    # ------------------------------------------------------------------ primitives
+    def _make_rect(self, it: dict[str, Any]):
+        tk = self.tk
+        l, t, r, b = it["l"], it["t"], it["r"], it["b"]
+        w, h = max(8, r - l), max(8, b - t)
+        label = str(it.get("label", ""))[:60]
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-transparentcolor", TRANSPARENT_KEY)
+        except Exception:
+            pass
+        win.configure(bg=TRANSPARENT_KEY)
+        win.geometry(f"{w + 8}x{h + 8}+{l - 4}+{t - 4}")
+        for side in ("top", "bottom", "left", "right"):
+            if side in ("top", "bottom"):
+                tk.Frame(win, bg=BOX_COLOR, bd=0, highlightthickness=0).place(
+                    x=0, y=0 if side == "top" else h + 4, width=w + 8, height=4
+                )
+            else:
+                tk.Frame(win, bg=BOX_COLOR, bd=0, highlightthickness=0).place(
+                    x=0 if side == "left" else w + 4, y=0, width=4, height=h + 8
+                )
+        if label:
+            tk.Label(win, text=label, bg=BOX_COLOR, fg=BOX_TEXT, font=("Segoe UI", 9, "bold"), padx=6).place(
+                x=6, y=-20 if t > 40 else 6
+            )
+        _exclude(win)
+        return win
+
+    def _make_point(self, it: dict[str, Any]):
+        tk = self.tk
+        x, y = it["x"], it["y"]
+        label = str(it.get("label", ""))[:60]
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        tk.Label(
+            win, text=("→ " + label) if label else "→", bg=BOX_COLOR, fg=BOX_TEXT,
+            font=("Segoe UI", 10, "bold"), padx=8, pady=3,
+        ).pack()
+        win.update_idletasks()
+        win.geometry(f"+{int(x + 14)}+{int(y + 10)}")
+        _exclude(win)
+        return win
+
+    def _make_callout(self, it: dict[str, Any]):
+        """Anchored green speech bubble with an arrow pointing to (tx, ty)."""
+        tk = self.tk
+        from tkinter import font as tkfont
+
+        text = str(it.get("text") or it.get("label") or "").strip()
+        if not text:
+            return None
+        self.counter += 1
+        text = f"{self.counter}. {text}"
+        tx, ty = int(it.get("tx", 0)), int(it.get("ty", 0))
+        try:
+            sw = int(self.root.winfo_screenwidth())
+            sh = int(self.root.winfo_screenheight())
+        except Exception:
+            sw, sh = 1920, 1080
+
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-transparentcolor", TRANSPARENT_KEY)
+        except Exception:
+            pass
+        win.configure(bg=TRANSPARENT_KEY)
+
+        # Measure the wrapped text first on a temporary canvas.
+        f = tkfont.Font(family="Segoe UI", size=11, weight="bold")
+        wrap_px = 300
+        tmp = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
+        tid = tmp.create_text(0, 0, text=text, font=f, width=wrap_px, anchor="nw", fill=CALL_OUT_FG)
+        bx = tmp.bbox(tid) or (0, 0, 200, 20)
+        tw, th = bx[2] - bx[0], bx[3] - bx[1]
+        tmp.destroy()
+        pad_x, pad_y = 14, 10
+        bw, bh = tw + pad_x * 2, th + pad_y * 2
+        gap = 30  # arrow length
+
+        # Prefer above the target; fall back to below; clamp horizontally/vertically.
+        above = ty - gap - bh - 12 >= 4
+        if above:
+            bl, bt = tx - bw // 2, ty - gap - bh
+        else:
+            bl, bt = tx - bw // 2, ty + gap
+        bl = max(6, min(bl, sw - bw - 6))
+        bt = max(6, min(bt, sh - bh - 6))
+        # Arrow origin at nearest horizontal edge of bubble, clamped inside it.
+        ax = max(bl + 18, min(tx, bl + bw - 18))
+        ay = bt + bh if above else bt
+
+        margin = 8
+        origin_x = min(bl, tx - 10) - margin
+        origin_y = min(bt, ty - 10) - margin - (26 if above else 0)
+        cw = max(bl + bw, tx + 14) - origin_x + margin
+        ch = max(bt + bh, ty + 14) - origin_y + margin
+        win.geometry(f"{cw}x{ch}+{origin_x}+{origin_y}")
+        cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
+        cv.pack(fill="both", expand=True)
+
+        def P(x: float, y: float) -> tuple[float, float]:
+            return (x - origin_x, y - origin_y)
+
+        # Arrow (triangle) + target ring.
+        base_y = ay + (-2 if above else 2)
+        a1, a2, a3 = P(ax - 11, base_y), P(ax + 11, base_y), P(tx, ty)
+        cv.create_polygon(a1, a2, a3, fill=CALL_OUT_BG, outline=CALL_OUT_BG)
+        cx, cy = P(tx, ty)
+        cv.create_oval(cx - 9, cy - 9, cx + 9, cy + 9, outline=CALL_OUT_BG, width=3)
+        cv.create_oval(cx - 3, cy - 3, cx + 3, cy + 3, fill=CALL_OUT_BG, outline=CALL_OUT_BG)
+        # Rounded bubble.
+        x0, y0 = P(bl, bt)
+        x1, y1 = P(bl + bw, bt + bh)
+        r = 14
+        pts = [
+            x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1,
+            x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0,
+        ]
+        cv.create_polygon(pts, smooth=True, splinesteps=24, fill=CALL_OUT_BG, outline=CALL_OUT_BG)
+        cv.create_text(x0 + pad_x, y0 + pad_y, text=text, font=f, width=wrap_px, anchor="nw", fill=CALL_OUT_FG)
+        _exclude(win)
+        return win

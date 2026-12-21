@@ -604,6 +604,12 @@ def cmd_popup(args: argparse.Namespace) -> int:
             extra += ["--ask-here", args.ask]
         if getattr(args, "no_hooks", False):
             extra += ["--no-hooks"]
+        if getattr(args, "no_listen", False):
+            extra += ["--no-listen"]
+        if getattr(args, "mute", False):
+            extra += ["--mute"]
+        if getattr(args, "expanded", False):
+            extra += ["--expanded"]
         ok, msg = ensure_popup(show=True, quiet=bool(args.quiet), extra_args=extra)
         if ok:
             _out(msg)
@@ -622,6 +628,9 @@ def cmd_popup(args: argparse.Namespace) -> int:
         fake=bool(args.fake),
         assume_yes=bool(getattr(args, "yes", False)),
         initial_ask=getattr(args, "ask_here", None) or args.ask,
+        expanded=bool(getattr(args, "expanded", False)),
+        mute=bool(getattr(args, "mute", False)),
+        no_listen=bool(getattr(args, "no_listen", False)),
     )
     return popup.run()
 
@@ -723,6 +732,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
     else:
         res = setup_opencode(write=bool(args.write), project_dir=args.project if args.project else None)
     _out(f"skill instalada em: {res['skill']}")
+    if res.get("command"):
+        _out(f"comando /bemtevi instalado em: {res['command']}")
+    if res.get("plugin"):
+        _out(f"plugin /bemtevi-popup instalado em: {res['plugin']}")
+        if res.get("plugin_note"):
+            _out(res["plugin_note"])
     _out(res["note"])
     if not res["wrote_config"]:
         _out("\n" + res["snippet"])
@@ -906,6 +921,9 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--cwd", "--dir", dest="cwd", help="diretório de trabalho dos motores Hermes/OpenCode")
     pp.add_argument("--yes", "-y", action="store_true", help="aceita consentimento do provedor sem perguntar")
     pp.add_argument("--no-hooks", action="store_true", help="sem atalhos globais (Ctrl+Alt+Espaço / Ctrl+Alt+B / Esc×2)")
+    pp.add_argument("--no-listen", action="store_true", help="desliga a escuta mãos livres (wake word); PTT continua funcionando")
+    pp.add_argument("--mute", action="store_true", help="não fala as respostas (TTS desligado)")
+    pp.add_argument("--expanded", action="store_true", help="abre já com o chat expandido (padrão: pílula compacta)")
     pp.add_argument("--fake", action="store_true")
     pp.add_argument("--ask", metavar="TEXTO", help="envia uma mensagem ao popup (abre um novo se não houver)")
     pp.add_argument("--ask-here", dest="ask_here", metavar="TEXTO", help=argparse.SUPPRESS)

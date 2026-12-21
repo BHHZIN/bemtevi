@@ -135,11 +135,11 @@ class Executor:
             time.sleep(min(ms, 30000) / 1000.0)
             return decision, ActionResult(ok=True, kind=kind, detail=f"{ms}ms", ms=int((time.perf_counter() - t0) * 1000))
 
-        if kind in ("point", "circle", "highlight"):
+        if kind in ("point", "circle", "highlight", "callout"):
             item = self._annotation_item(cmd, obs)
             if item is None:
                 return decision, ActionResult(ok=False, kind=kind, detail="referência inválida para anotação", ms=0)
-            self.hud.annotate([item], ttl_s=2.6)
+            self.hud.annotate([item], ttl_s=14.0 if kind == "callout" else 2.6)
             return decision, ActionResult(ok=True, kind=kind, detail="anotado", ms=0)
 
         if kind == "clear":
@@ -220,6 +220,16 @@ class Executor:
         if obs is None:
             return None
         kind = cmd.kind
+        if kind == "callout":
+            text = str(a.get("text") or a.get("label") or "")[:220]
+            if "ref" in a:
+                el = obs.element(int(a["ref"]))
+                if el is None:
+                    return None
+                sx, sy = el.center
+                return {"kind": "callout", "tx": sx, "ty": sy, "text": text}
+            sx, sy = obs.map_to_screen(float(a["x"]), float(a["y"]))
+            return {"kind": "callout", "tx": sx, "ty": sy, "text": text}
         if "ref" in a:
             el = obs.element(int(a["ref"]))
             if el is None:

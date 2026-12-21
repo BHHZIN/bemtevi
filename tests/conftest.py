@@ -20,6 +20,7 @@ _ENV_KEYS = (
 def isolated_home(tmp_path, monkeypatch):
     """Every test gets its own BEMTEVI_HOME and no provider credentials from the real environment."""
     monkeypatch.setenv("BEMTEVI_HOME", str(tmp_path / "bemtevi-home"))
+    monkeypatch.setenv("BEMTEVI_NO_CLI_ENABLE", "1")
     for k in _ENV_KEYS:
         monkeypatch.delenv(k, raising=False)
     yield tmp_path

@@ -37,6 +37,7 @@ from .engines import (
     find_exe,
 )
 from .runtime import Runtime
+from .voice.continuous import ContinuousListener, SegmenterConfig, fold, is_stop, split_wake
 
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _DETACHED = 0x00000008 if sys.platform == "win32" else 0
@@ -100,11 +101,14 @@ def ensure_popup(show: bool = True, quiet: bool = False, extra_args: list[str] |
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=_DETACHED | _NEW_GROUP | _CREATE_NO_WINDOW, close_fds=True, cwd=os.getcwd(),
         )
-        # Wait briefly so a fast failure (missing display etc.) is less likely to be silent.
-        time.sleep(0.4)
-        msg = "bemtevi: popup aberto"
         _ = reply, quiet
-        return True, msg
+        # Wait until the new instance answers on its control channel (avoids double-spawn races).
+        for _ in range(50):
+            time.sleep(0.2)
+            ok2, _reply2 = popup_control("status", timeout=0.4)
+            if ok2:
+                return True, "bemtevi: popup aberto"
+        return False, "bemtevi: o popup não respondeu a tempo (veja se há outro processo travado)"
     except Exception as exc:
         return False, f"bemtevi: não consegui abrir o popup ({exc})"
 
@@ -125,9 +129,11 @@ class PopupChat(BaseHUD):
         cwd: str | None = None,
         no_hooks: bool = False,
         fake: bool = False,
-        expanded: bool = True,
+        expanded: bool = False,
         assume_yes: bool = False,
         initial_ask: str | None = None,
+        mute: bool = False,
+        no_listen: bool = False,
     ):
         self.cfg = config or Config.load()
         self.q: queue.Queue = queue.Queue()
@@ -144,6 +150,18 @@ class PopupChat(BaseHUD):
         self.expanded = False
         self._want_expanded = bool(expanded)
         self.initial_ask = (initial_ask or "").strip() or None
+        self._pill_w = 380
+        self.speak_enabled = bool(self.cfg.get("popup.speak", True)) and not mute
+        self.listen_enabled = bool(self.cfg.get("voice.always_listen", True)) and not no_listen
+        self.continuous = None
+        self._followup_until = 0.0
+        self._partial_sent = False
+        self._last_partial_text = ""
+        self._tts_pause_until = 0.0
+        self._subtitle_win = None
+        self._subtitle_job = None
+        self._last_engine_text = ""
+        self._ann_layer = None
 
         # Sessions (popup-owned conversations).
         self.hermes_session: str | None = None
@@ -172,6 +190,9 @@ class PopupChat(BaseHUD):
         self._closed = False
         self._ctl_server: socket.socket | None = None
         self._token = uuid.uuid4().hex[:16]
+        self._stt_lock = threading.Lock()
+        self._confirm_win = None
+        self._confirm_lbl2 = None
 
         # Tk refs
         self.root = None
@@ -238,34 +259,39 @@ class PopupChat(BaseHUD):
         main.pack(fill="both", expand=True)
         self._main = main
 
-        # ---- header (drag handle + title + engine chips + controls)
-        header = tk.Frame(main, bg=BG, padx=8, pady=6)
+        # ---- header: compact pill when collapsed, full bar when expanded
+        header = tk.Frame(main, bg=BG, padx=8, pady=5)
         header.pack(fill="x")
         self._header = header
-        grip = tk.Label(header, text="⠿", bg=BG, fg=DIM, font=("Segoe UI", 10), cursor="fleur")
+        grip = tk.Label(header, text="⠿", bg=BG, fg=DIM, font=("Segoe UI", 9), cursor="fleur")
         grip.pack(side="left")
         title = tk.Label(header, text="🐦 bemtevi", bg=BG, fg=ACCENT, font=("Segoe UI", 10, "bold"), cursor="fleur")
-        title.pack(side="left", padx=(4, 8))
+        title.pack(side="left", padx=(4, 6))
         self._dot = tk.Label(header, text="●", bg=BG, fg=DIM, font=("Segoe UI", 8))
         self._dot.pack(side="left")
+        self.pill_lbl = tk.Label(header, text="", bg=BG, fg=DIM, font=("Segoe UI", 9), anchor="w", cursor="hand2")
+        self.pill_lbl.pack(side="left", padx=(4, 6))
+        self.pill_lbl.bind("<Button-1>", lambda _e: self._set_expanded(True))
 
         close_btn = tk.Label(header, text="✕", bg=PANEL2, fg=DIM, font=("Segoe UI", 9), padx=6, pady=2, cursor="hand2")
         close_btn.pack(side="right", padx=(4, 0))
         close_btn.bind("<Button-1>", lambda _e: self._hide())
-        self.btn_expand = tk.Label(header, text="▴", bg=PANEL2, fg=FG, font=("Segoe UI", 9, "bold"), padx=6, pady=2, cursor="hand2")
+        self.btn_expand = tk.Label(header, text="▾", bg=PANEL2, fg=FG, font=("Segoe UI", 9, "bold"), padx=6, pady=2, cursor="hand2")
         self.btn_expand.pack(side="right", padx=(4, 0))
         self.btn_expand.bind("<Button-1>", lambda _e: self._set_expanded(not self.expanded))
         self.btn_mic = tk.Label(header, text="🎤", bg=PANEL2, fg=FG, font=("Segoe UI", 9), padx=6, pady=2, cursor="hand2")
         self.btn_mic.pack(side="right", padx=(4, 0))
+        self.btn_mic.bind("<Button-1>", lambda _e: self._toggle_listen())
 
-        # engine chips (between the title and the buttons)
+        # engine chips: only shown when the chat is expanded
+        self._engine_bar = tk.Frame(header, bg=BG)
         for eng in ("dive", "opencode", "hermes"):
-            b = tk.Label(header, text=ENGINE_LABEL[eng], bg=PANEL, fg=DIM, font=("Segoe UI", 8, "bold"), padx=5, pady=3, cursor="hand2")
+            b = tk.Label(self._engine_bar, text=ENGINE_LABEL[eng], bg=PANEL, fg=DIM, font=("Segoe UI", 8, "bold"), padx=5, pady=3, cursor="hand2")
             b.pack(side="left", padx=(3, 0))
             b.bind("<Button-1>", lambda _e, e=eng: self._set_engine(e))
             self.engine_btns[eng] = b
 
-        for w in (grip, title, header):
+        for w in (grip, title, self.pill_lbl, header):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
             w.bind("<ButtonRelease-1>", self._drag_end)
@@ -285,6 +311,9 @@ class PopupChat(BaseHUD):
         self.btn_new = tk.Label(bar, text="＋ nova", bg=PANEL2, fg=FG, font=("Segoe UI", 8), padx=7, pady=2, cursor="hand2")
         self.btn_new.pack(side="right", padx=(4, 0))
         self.btn_new.bind("<Button-1>", lambda _e: self._new_chat())
+        self.btn_speak = tk.Label(bar, text="🔊" if self.speak_enabled else "🔇", bg=PANEL2, fg=FG, font=("Segoe UI", 8), padx=7, pady=2, cursor="hand2")
+        self.btn_speak.pack(side="right", padx=(4, 0))
+        self.btn_speak.bind("<Button-1>", lambda _e: self._toggle_speak())
 
         # transcript (Text + scrollbar)
         tf = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
@@ -332,14 +361,13 @@ class PopupChat(BaseHUD):
         send_btn = tk.Label(footer, text="➤", bg=ACCENT, fg="#1a1200", font=("Segoe UI", 11, "bold"), padx=12, pady=6, cursor="hand2")
         send_btn.pack(side="right", padx=(6, 0))
         send_btn.bind("<Button-1>", lambda _e: self._send_from_entry())
-        hint = tk.Label(body, text="Enter envia · segure Ctrl+Alt+Espaço para falar · Ctrl+Alt+B abre/fecha", bg=BG, fg="#5f677a", font=("Segoe UI", 7))
+        hint = tk.Label(body, text='Enter envia · mãos livres: diga "oi bemtevi" · Ctrl+Alt+Espaço (segurar) · Ctrl+Alt+B abre/fecha', bg=BG, fg="#5f677a", font=("Segoe UI", 7))
         hint.pack(fill="x", padx=12, pady=(0, 6))
 
-        # mic button = push-to-talk (hold)
-        self.btn_mic.bind("<ButtonPress-1>", lambda _e: self.q.put(("ptt_down", None)))
-        self.btn_mic.bind("<ButtonRelease-1>", lambda _e: self.q.put(("ptt_up", None)))
-
         root.bind("<Escape>", self._on_escape)
+        from .core.annotations import AnnotationLayer
+
+        self._ann_layer = AnnotationLayer(root, tk)
         self._restore_position()
         self._refresh_engine_ui()
         self._set_expanded(self._want_expanded, first=True)
@@ -379,39 +407,47 @@ class PopupChat(BaseHUD):
         self._pos = (x, y)
 
     def _place(self) -> None:
-        h = self._header_h() if not self.expanded else self._h
-        w = self._w
+        h = self._h if self.expanded else self._header_h()
+        w = self._w if self.expanded else self._pill_w
         x, y = getattr(self, "_pos", (40, 22))
         self.root.geometry(f"{w}x{h}+{x}+{y}")
         self.root.update_idletasks()
+        self._position_subtitle()
 
     def _header_h(self) -> int:
         try:
             self.root.update_idletasks()
-            return max(40, self._header.winfo_reqheight() + 2)
+            return max(38, self._header.winfo_reqheight() + 2)
         except Exception:
-            return 42
+            return 38
 
     # ------------------------------------------------------------------ visibility / expand
     def _set_expanded(self, flag: bool, first: bool = False) -> None:
         self.expanded = bool(flag)
-        if self.expanded:
-            if not self._body.winfo_ismapped():
-                self._body.pack(fill="both", expand=True)
-            self._place()
-        else:
-            if self._body.winfo_ismapped():
-                self._body.pack_forget()
-            self._place()
+        try:
+            if self.expanded:
+                if not self._engine_bar.winfo_ismapped():
+                    self._engine_bar.pack(side="right", padx=(0, 4))
+                if not self._body.winfo_ismapped():
+                    self._body.pack(fill="both", expand=True)
+            else:
+                if self._body.winfo_ismapped():
+                    self._body.pack_forget()
+                if self._engine_bar.winfo_ismapped():
+                    self._engine_bar.pack_forget()
+        except Exception:
+            pass
+        self._place()
         try:
             self.btn_expand.configure(text="▴" if self.expanded else "▾")
         except Exception:
             pass
+        self._position_subtitle()
         if self.expanded and not first:
             self._show(expand=False)
 
     def _exclude_capture(self, win) -> None:
-        if not IS_WINDOWS:
+        if not IS_WINDOWS or os.environ.get("BEMTEVI_CAPTURE_DEBUG"):
             return
         try:
             import ctypes
@@ -508,10 +544,24 @@ class PopupChat(BaseHUD):
         self._stream_open = False
 
     # ------------------------------------------------------------------ header/status/engine UI
+    def _idle_hint(self) -> str:
+        if self.listen_enabled:
+            return 'diga "oi bemtevi"'
+        return "Ctrl+Alt+Espaço p/ falar"
+
     def _set_status(self, text: str, state: str = "info") -> None:
         color = {"info": DIM, "working": ACCENT, "listening": "#ff5d5d", "ok": OK, "error": ERR, "confirm": WARN}.get(state, DIM)
+        t = str(text)
+        short = t
+        for pre in ("bemtevi: ", "bemtevi está ", "bemtevi "):
+            if short.startswith(pre):
+                short = short[len(pre):]
+        short = short.replace("pensando…", "pensando…").strip("… ")
+        if len(short) > 34:
+            short = short[:33] + "…"
         try:
-            self.status_lbl.configure(text=str(text)[:130], fg=color)
+            self.status_lbl.configure(text=t[:130], fg=color)
+            self.pill_lbl.configure(text=short, fg=color if state != "info" else DIM)
             self._dot.configure(fg=color)
         except Exception:
             pass
@@ -523,13 +573,11 @@ class PopupChat(BaseHUD):
                 b.configure(bg=ACCENT if active else PANEL, fg="#1a1200" if active else DIM)
             except Exception:
                 pass
-        if self.engine == "dive":
-            hint = f"Dive · {self.planner} · {self.mode.value}"
-        elif self.engine == "hermes":
-            hint = "Hermes Agent · skill bemtevi" + (" · retomando conversa" if self.hermes_session else "")
-        else:
-            hint = "OpenCode CLI · " + (self.cwd or os.getcwd())
-        self._set_status(hint, "info")
+        try:
+            self.btn_mic.configure(bg="#1d3a26" if self.listen_enabled else PANEL2, fg="#9ff0b5" if self.listen_enabled else DIM)
+        except Exception:
+            pass
+        self._set_status(self._idle_hint(), "info")
 
     def _set_engine(self, eng: str) -> None:
         if eng == self.engine:
@@ -582,6 +630,12 @@ class PopupChat(BaseHUD):
     def _send(self, text: str) -> None:
         text = (text or "").strip()
         if not text:
+            return
+        if is_stop(text):
+            if self.busy or self._listening or self._transcribing:
+                self._stop_current("Parado (voz)")
+            else:
+                self._set_status("nada para parar", "info")
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._add_chip("responda a confirmação primeiro (Enter = sim, Esc = não)", "chip_warn")
@@ -647,6 +701,8 @@ class PopupChat(BaseHUD):
             if txt:
                 self._last_say = txt.strip()
                 self._add_assistant(txt)
+                self._show_subtitle(txt)
+                self._speak(txt)
         elif t == "action":
             raw = str(ev.get("raw", ""))[:90]
             if ev.get("dry_run"):
@@ -687,6 +743,7 @@ class PopupChat(BaseHUD):
                 self._add_chip(summary or "parado", "chip_warn")
                 self._set_status("parado", "info")
             self._last_say = ""
+            self._arm_followup()
             self._finish_busy()
 
     # ------------------------------------------------------------------ hermes / opencode engines
@@ -714,6 +771,7 @@ class PopupChat(BaseHUD):
             parser = OpenCodeStreamParser()
             label = "OpenCode"
         self._turn_text = ""
+        self._last_engine_text = ""
         self._turn_error = False
         self._stream_open = False
         self._set_status(f"{label} está respondendo…", "working")
@@ -741,6 +799,8 @@ class PopupChat(BaseHUD):
             if kind == "hermes" and sid:
                 self.hermes_session = str(sid)
             txt = str(ev.get("text", ""))
+            if txt.strip():
+                self._last_engine_text = txt.strip()
             if kind == "hermes" and self._turn_text.strip() == "" and txt.strip():
                 self._add_assistant(txt)
             dur = ev.get("duration_ms")
@@ -777,7 +837,13 @@ class PopupChat(BaseHUD):
                 self._add_chip("OpenCode terminou sem texto de resposta", "chip")
             if code == 0 and not cancelled and not self._turn_error:
                 self._set_status("concluído", "ok")
+                final_text = (self._last_engine_text or self._turn_text or "").strip()
+                if final_text:
+                    self._show_subtitle(final_text)
+                    self._speak(final_text)
+            self._last_engine_text = ""
             self._engine_run = None
+            self._arm_followup()
             self._finish_busy()
 
     # ------------------------------------------------------------------ busy / buttons / stop
@@ -796,11 +862,7 @@ class PopupChat(BaseHUD):
         self._active_task_id = None
         self._turn_text = ""
         self._sync_buttons()
-        if self._confirm_fut is None:
-            try:
-                self.confirm_bar.pack_forget()
-            except Exception:
-                pass
+        self._sync_listen_pause()
 
     def _stop_current(self, reason: str = "parado") -> None:
         if self._confirm_fut is not None and not self._confirm_fut.done():
@@ -834,11 +896,54 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
 
-    # ------------------------------------------------------------------ confirmations (HUD)
+    # ------------------------------------------------------------------ confirmations (floating capsule)
+    def _ensure_confirm_win(self):
+        if getattr(self, "_confirm_win", None) is not None:
+            return self._confirm_win
+        tk = self._tk
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.configure(bg=WARN)
+        outer = tk.Frame(win, bg=WARN, padx=2, pady=2)
+        outer.pack(fill="both", expand=True)
+        box = tk.Frame(outer, bg="#2b2000", padx=12, pady=9)
+        box.pack(fill="both", expand=True)
+        self._confirm_lbl2 = tk.Label(
+            box, text="", bg="#2b2000", fg="#fff4d6", font=("Segoe UI", 10, "bold"), justify="left", anchor="w", wraplength=380,
+        )
+        self._confirm_lbl2.pack(side="left", fill="x", expand=True)
+        no_b = tk.Label(box, text="Não (Esc)", bg="#2a2d35", fg=FG, font=("Segoe UI", 8), padx=8, pady=4, cursor="hand2")
+        no_b.pack(side="right", padx=(8, 0))
+        no_b.bind("<Button-1>", lambda _e: self._resolve_confirm(False))
+        yes_b = tk.Label(box, text="Sim (Enter)", bg=ACCENT, fg="#201600", font=("Segoe UI", 8, "bold"), padx=8, pady=4, cursor="hand2")
+        yes_b.pack(side="right", padx=(8, 0))
+        yes_b.bind("<Button-1>", lambda _e: self._resolve_confirm(True))
+        self._confirm_win = win
+        win.withdraw()
+        return win
+
+    def _position_confirm_win(self) -> None:
+        win = getattr(self, "_confirm_win", None)
+        if win is None:
+            return
+        try:
+            win.update_idletasks()
+            sw = self.root.winfo_screenwidth()
+            w = max(400, min(600, win.winfo_reqwidth()))
+            h = max(44, win.winfo_reqheight())
+            try:
+                x = self.root.winfo_x() + self.root.winfo_width() // 2 - w // 2
+                y = self.root.winfo_y() + self.root.winfo_height() + 10
+            except Exception:
+                x, y = (sw - w) // 2, 80
+            x = max(8, min(x, sw - w - 8))
+            win.geometry(f"{w}x{h}+{x}+{y}")
+        except Exception:
+            pass
+
     def _begin_confirm(self, text: str, fut: Future, timeout_s: float) -> None:
-        if not self.expanded:
-            self._set_expanded(True)
-        self._show(expand=False)
+        win = self._ensure_confirm_win()
         self._confirm_fut = fut
         self._confirm_text = text
         try:
@@ -848,11 +953,15 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         try:
-            self.confirm_lbl.configure(text=f"Confirmar? {text}")
-            self.confirm_bar.pack(fill="x", padx=10, pady=(6, 0), before=self._entry_frame.master)
+            self._confirm_lbl2.configure(text=f"Confirmar? {text}")
+            win.deiconify()
+            win.attributes("-topmost", True)
+            win.lift()
+            self._position_confirm_win()
+            self._exclude_capture(win)
         except Exception:
             pass
-        self._set_status("aguardando sua confirmação… (Enter = sim, Esc = não)", "confirm")
+        self._set_status("aguardando confirmação… (Enter = sim, Esc = não)", "confirm")
         if self._confirm_timer is not None:
             try:
                 self.root.after_cancel(self._confirm_timer)
@@ -869,87 +978,14 @@ class PopupChat(BaseHUD):
             except Exception:
                 pass
             self._confirm_timer = None
-        try:
-            self.confirm_bar.pack_forget()
-        except Exception:
-            pass
+        win = getattr(self, "_confirm_win", None)
+        if win is not None:
+            try:
+                win.withdraw()
+            except Exception:
+                pass
         if fut is not None and not fut.done():
             fut.set_result(bool(answer))
-
-    # ------------------------------------------------------------------ annotations
-    def _clickthrough(self, win) -> None:
-        if not IS_WINDOWS:
-            return
-        try:
-            import ctypes
-
-            win.update_idletasks()
-            hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
-            GWL_EXSTYLE = -20
-            style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | 0x80000 | 0x20 | 0x80 | 0x08000000)
-            ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
-        except Exception:
-            pass
-
-    def _clear_annotations(self) -> None:
-        for job in self._ann_jobs:
-            try:
-                self.root.after_cancel(job)
-            except Exception:
-                pass
-        self._ann_jobs.clear()
-        for w in self._ann_windows:
-            try:
-                w.destroy()
-            except Exception:
-                pass
-        self._ann_windows.clear()
-
-    def _apply_annotate(self, items: list[dict[str, Any]], ttl_s: float) -> None:
-        self._clear_annotations()
-        if not items:
-            return
-        tk = self._tk
-        root = self.root
-        for it in items:
-            kind = it.get("kind", "rect")
-            label = str(it.get("label", ""))[:60]
-            if kind == "rect":
-                l, t, r, b = it["l"], it["t"], it["r"], it["b"]
-                w, h = max(8, r - l), max(8, b - t)
-                win = tk.Toplevel(root)
-                win.overrideredirect(True)
-                win.attributes("-topmost", True)
-                try:
-                    win.attributes("-transparentcolor", _KEY)
-                except Exception:
-                    pass
-                win.configure(bg=_KEY)
-                win.geometry(f"{w + 8}x{h + 8}+{l - 4}+{t - 4}")
-                for side in ("top", "bottom", "left", "right"):
-                    if side in ("top", "bottom"):
-                        fr = tk.Frame(win, bg=ACCENT, bd=0, highlightthickness=0)
-                        fr.place(x=0, y=0 if side == "top" else h + 4, width=w + 8, height=4)
-                    else:
-                        fr = tk.Frame(win, bg=ACCENT, bd=0, highlightthickness=0)
-                        fr.place(x=0 if side == "left" else w + 4, y=0, width=4, height=h + 8)
-                if label:
-                    tk.Label(win, text=label, bg=ACCENT, fg="#201600", font=("Segoe UI", 9, "bold"), padx=6).place(x=6, y=-20 if t > 40 else 6)
-                self._clickthrough(win)
-                self._ann_windows.append(win)
-            elif kind == "point":
-                x, y = it["x"], it["y"]
-                win = tk.Toplevel(root)
-                win.overrideredirect(True)
-                win.attributes("-topmost", True)
-                tk.Label(win, text=("→ " + label) if label else "→", bg=ACCENT, fg="#201600", font=("Segoe UI", 10, "bold"), padx=8, pady=3).pack()
-                win.update_idletasks()
-                win.geometry(f"+{int(x + 14)}+{int(y + 10)}")
-                self._clickthrough(win)
-                self._ann_windows.append(win)
-        if self._ann_windows and ttl_s > 0:
-            self._ann_jobs.append(root.after(int(ttl_s * 1000), self._clear_annotations))
 
     # ------------------------------------------------------------------ voice (push-to-talk)
     def _ptt_down(self) -> None:
@@ -967,8 +1003,7 @@ class PopupChat(BaseHUD):
                 self._set_status(f"microfone indisponível: {exc}", "error")
                 return
         self._listening = True
-        if not self.expanded:
-            self._set_expanded(True)
+        self._sync_listen_pause()
         self._show(expand=False)
         self._set_status("Ouvindo… solte para enviar (Esc cancela)", "listening")
         try:
@@ -1023,6 +1058,7 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         self._set_status("gravação cancelada", "info")
+        self._sync_listen_pause()
         self._refresh_engine_ui()
 
     # ------------------------------------------------------------------ control server
@@ -1141,6 +1177,16 @@ class PopupChat(BaseHUD):
                 pass
             self._set_status(str(payload)[:120], "error")
             self._add_assistant(f"voz: {payload}", "error")
+            self._sync_listen_pause()
+        elif kind == "speech_start":
+            self._partial_sent = False
+            self._last_partial_text = ""
+            if time.time() >= self._tts_pause_until:
+                self._set_status("Ouvindo…", "listening")
+        elif kind == "continuous_text":
+            self._on_continuous_text(str(payload or ""))
+        elif kind == "continuous_partial_text":
+            self._on_continuous_partial(str(payload or ""))
         elif kind == "voice_text":
             self._transcribing = False
             try:
@@ -1148,6 +1194,7 @@ class PopupChat(BaseHUD):
             except Exception:
                 pass
             text = str(payload or "").strip()
+            self._sync_listen_pause()
             if not text:
                 self._set_status("não entendi — tente de novo", "error")
                 return
@@ -1156,8 +1203,6 @@ class PopupChat(BaseHUD):
         elif kind == "ctl_ask":
             text = str(payload or "").strip()
             if text:
-                if not self.expanded:
-                    self._set_expanded(True)
                 self._show(expand=False)
                 self._send(text)
         elif kind == "ctl_transcript":
@@ -1167,7 +1212,7 @@ class PopupChat(BaseHUD):
                 pass
         elif kind == "ctl":
             if payload == "show":
-                self._show(expand=True)
+                self._show(expand=False)
             elif payload == "hide":
                 self._hide()
             elif payload == "toggle":
@@ -1183,9 +1228,7 @@ class PopupChat(BaseHUD):
     def _toggle_key(self) -> None:
         try:
             if not self.root.winfo_viewable():
-                self._show(expand=True)
-            elif not self.expanded:
-                self._set_expanded(True)
+                self._show(expand=False)
             else:
                 self._hide()
         except Exception:
@@ -1194,13 +1237,273 @@ class PopupChat(BaseHUD):
     def _hook_kill(self) -> None:
         self.q.put(("kill", None))
 
+    # ------------------------------------------------------------------ annotations (AnnotationLayer)
+    def _clear_annotations(self) -> None:
+        layer = getattr(self, "_ann_layer", None)
+        if layer is not None:
+            layer.clear()
+
+    def _apply_annotate(self, items: list[dict[str, Any]], ttl_s: float) -> None:
+        layer = getattr(self, "_ann_layer", None)
+        if layer is not None:
+            layer.show(items, ttl_s)
+
+    # ------------------------------------------------------------------ TTS / subtitle / continuous listening
+    def _toggle_speak(self) -> None:
+        self.speak_enabled = not self.speak_enabled
+        try:
+            self.btn_speak.configure(text="🔊" if self.speak_enabled else "🔇")
+        except Exception:
+            pass
+        self._add_chip("voz de resposta ligada" if self.speak_enabled else "voz de resposta desligada", "chip")
+
+    def _speak(self, text: str) -> None:
+        if not self.speak_enabled or not text:
+            return
+        t = str(text).strip()
+        if not t:
+            return
+        try:
+            from .voice.tts import speak
+
+            speak(t[:300], str(self.cfg.get("voice.tts_voice", "") or ""))
+            dur = min(9.0, max(1.4, len(t) * 0.07 + 0.8))
+            self._tts_pause_until = time.time() + dur
+            self._sync_listen_pause()
+            self.root.after(int(dur * 1000) + 150, self._sync_listen_pause)
+        except Exception:
+            pass
+
+    def _position_subtitle(self) -> None:
+        win = getattr(self, "_subtitle_win", None)
+        if win is None:
+            return
+        try:
+            win.update_idletasks()
+            w = int(getattr(self, "_subtitle_w", 440))
+            h = int(getattr(self, "_subtitle_h", 44))
+            try:
+                cx = self.root.winfo_x() + self.root.winfo_width() // 2
+                y = self.root.winfo_y() + self.root.winfo_height() + 8
+            except Exception:
+                cx, y = self.root.winfo_screenwidth() // 2, 70
+            sw = self.root.winfo_screenwidth()
+            x = max(8, min(cx - w // 2, sw - w - 8))
+            win.geometry(f"{w}x{h}+{x}+{y}")
+        except Exception:
+            pass
+
+    def _hide_subtitle(self) -> None:
+        self._subtitle_job = None
+        if getattr(self, "_subtitle_win", None) is not None:
+            try:
+                self._subtitle_win.withdraw()
+            except Exception:
+                pass
+
+    def _show_subtitle(self, text: str, ttl_s: float = 5.0) -> None:
+        """Skydive-style subtitle capsule under the pill (latest agent line)."""
+        t = " ".join(str(text or "").split())
+        if not t:
+            return
+        if len(t) > 150:
+            t = t[:147].rstrip() + "…"
+        try:
+            if not self.root.winfo_viewable():
+                return
+            tk = self._tk
+            if getattr(self, "_subtitle_win", None) is None:
+                win = tk.Toplevel(self.root)
+                win.overrideredirect(True)
+                win.attributes("-topmost", True)
+                try:
+                    win.attributes("-transparentcolor", _KEY)
+                except Exception:
+                    pass
+                win.configure(bg=_KEY)
+                cv = tk.Canvas(win, bg=_KEY, highlightthickness=0, bd=0)
+                cv.pack(fill="both", expand=True)
+                self._subtitle_win = win
+                self._subtitle_cv = cv
+            win, cv = self._subtitle_win, self._subtitle_cv
+            cv.delete("all")
+            from tkinter import font as tkfont
+
+            f = tkfont.Font(family="Segoe UI", size=10, weight="bold")
+            tid = cv.create_text(16, 10, text=t, font=f, width=420, anchor="nw", fill="#f3f5fa")
+            bx = cv.bbox(tid) or (0, 0, 200, 20)
+            tw, th = bx[2] - bx[0], bx[3] - bx[1]
+            w, h = tw + 32, th + 20
+            self._subtitle_w, self._subtitle_h = w, h
+            pts = [14, 0, w - 14, 0, w, 0, w, 14, w, h - 14, w, h, w - 14, h, 14, h, 0, h, 0, h - 14, 0, 14, 0, 0]
+            cv.create_polygon(pts, smooth=True, splinesteps=24, fill="#12151c", outline="#3a4358")
+            cv.create_text(16, 10, text=t, font=f, width=420, anchor="nw", fill="#f3f5fa")
+            win.deiconify()
+            win.attributes("-topmost", True)
+            win.lift()
+            self._position_subtitle()
+            self._exclude_capture(win)
+            if self._subtitle_job is not None:
+                try:
+                    self.root.after_cancel(self._subtitle_job)
+                except Exception:
+                    pass
+            self._subtitle_job = self.root.after(int(ttl_s * 1000), self._hide_subtitle)
+        except Exception:
+            pass
+
+    def _toggle_listen(self) -> None:
+        if self.continuous is None:
+            self._add_chip("escuta contínua indisponível (instale o extra [voice] e reinicie o popup)", "chip_warn")
+            self._sync_listen_pause()
+            return
+        self.listen_enabled = not self.listen_enabled
+        self._refresh_engine_ui()
+        self._sync_listen_pause()
+        self._add_chip("mãos livres ligadas — diga 'oi bemtevi'" if self.listen_enabled else "mãos livres pausadas (use Ctrl+Alt+Espaço)", "chip")
+
+    def _sync_listen_pause(self) -> None:
+        if self.continuous is None:
+            return
+        paused = (not self.listen_enabled) or (time.time() < self._tts_pause_until) or self._listening or self._transcribing
+        try:
+            self.continuous.set_paused(bool(paused))
+        except Exception:
+            pass
+
+    def _arm_followup(self) -> None:
+        try:
+            self._followup_until = time.time() + float(self.cfg.get("voice.followup_s", 8) or 8)
+        except Exception:
+            self._followup_until = time.time() + 8
+
+    def _start_continuous(self) -> None:
+        if not self.listen_enabled:
+            return
+        cfg = SegmenterConfig(
+            sample_rate=int(self.cfg.get("voice.sample_rate", 16000)),
+            speech_rms=float(self.cfg.get("voice.speech_rms", 0.014)),
+        )
+        try:
+            self.continuous = ContinuousListener(
+                sample_rate=cfg.sample_rate,
+                cfg=cfg,
+                on_utterance=lambda audio: self._continuous_utterance(audio),
+                on_partial=lambda audio: self._continuous_partial(audio),
+                on_speech_start=lambda: self.q.put(("speech_start", None)),
+                on_error=lambda m: self.q.put(("voice_error", m)),
+            )
+            self.continuous.start()
+            self._sync_listen_pause()
+        except Exception as exc:
+            self.continuous = None
+            self._add_chip(f"escuta contínua indisponível: {exc}", "chip")
+            self._set_status(self._idle_hint(), "info")
+
+    def _stt_text(self, audio) -> str:
+        from .voice import stt as stt_mod
+
+        with self._stt_lock:
+            lang = str(self.cfg.get("voice.language", "pt") or "") or None
+            return stt_mod.transcribe(audio, self.cfg.role("stt"), lang, self.cfg).strip()
+
+    def _continuous_utterance(self, audio) -> None:
+        try:
+            text = self._stt_text(audio)
+        except Exception as exc:
+            self.q.put(("voice_error", str(exc)))
+            return
+        if text:
+            self.q.put(("continuous_text", text))
+
+    def _continuous_partial(self, audio) -> None:
+        if not bool(self.cfg.get("voice.partial_commands", True)) or self._partial_sent:
+            return
+        try:
+            text = self._stt_text(audio)
+        except Exception:
+            return
+        if text:
+            self.q.put(("continuous_partial_text", text))
+
+    def _on_continuous_text(self, text: str) -> None:
+        text = (text or "").strip()
+        if not text:
+            return
+        if is_stop(text):
+            self._stop_current("Parado (voz)")
+            return
+        if self._confirm_fut is not None and not self._confirm_fut.done():
+            low = fold(text)
+            if low.startswith(("sim", "pode", "confirm", "enter", "ok")):
+                self._resolve_confirm(True)
+            elif low.startswith(("nao", "não", "cancela", "esc")):
+                self._resolve_confirm(False)
+            return
+        has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
+        now = time.time()
+        if has_wake:
+            self._arm_followup()
+            if not rest:
+                self._set_status('pode falar… (mãos livres ativas)', "listening")
+                self._show_subtitle('Pode falar… ("oi bemtevi" ativado)', ttl_s=2.5)
+                return
+            command = rest
+        elif now < self._followup_until or (self.busy and self.engine == "dive"):
+            command = text
+        else:
+            self._set_status('ignorado (diga "oi bemtevi")', "info")
+            return
+        self._followup_until = 0.0
+        if self._partial_sent and fold(command).strip(" .!?") == self._last_partial_text:
+            self._partial_sent = False
+            self._last_partial_text = ""
+            return
+        self._partial_sent = False
+        self._last_partial_text = ""
+        self._send(command)
+
+    def _on_continuous_partial(self, text: str) -> None:
+        text = (text or "").strip()
+        if not text or self._partial_sent:
+            return
+        if is_stop(text):
+            if self.busy or self._listening or self._transcribing:
+                self._stop_current("Parado (voz)")
+            return
+        has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
+        cand = (rest if has_wake else (text if time.time() < self._followup_until else "")).strip(" ,.!?")
+        if len(cand) < 4 or self.busy or self.rt is None:
+            return
+        try:
+            cmds = self.rt.grammar.match(cand, pointer=self.rt.desktop.cursor_pos(), screen_size=self.rt.desktop.mon_rect()[2:4])
+        except Exception:
+            cmds = None
+        if cmds:
+            self._partial_sent = True
+            self._last_partial_text = fold(cand).strip(" .!?")
+            self._followup_until = 0.0
+            self._add_chip("⚡ executei enquanto você ainda falava", "chip_ok")
+            self._send(cand)
+
     # ------------------------------------------------------------------ lifecycle
     def _quit(self) -> None:
         if self.busy:
             self._stop_current("encerrando…")
         self._closed = True
+        if self.continuous is not None:
+            try:
+                self.continuous.stop()
+            except Exception:
+                pass
+            self.continuous = None
         self._save_position()
         self._clear_annotations()
+        self._hide_subtitle()
+        try:
+            self._resolve_confirm(False)
+        except Exception:
+            pass
         try:
             if self._ctl_server is not None:
                 self._ctl_server.close()
@@ -1214,6 +1517,10 @@ class PopupChat(BaseHUD):
             pass
 
     def run(self) -> int:
+        ok_existing, _reply = popup_control("status", timeout=0.5)
+        if ok_existing:
+            popup_control("show")
+            return 0
         self._setup_tk()
         # Runtime wires desktop + monitor; this popup is the HUD (confirmations show inline).
         self.rt = Runtime(
@@ -1231,7 +1538,8 @@ class PopupChat(BaseHUD):
         self.rt.start()
         self._start_control_server()
         self._refresh_engine_ui()
-        self._show(expand=True)
+        self._start_continuous()
+        self._show(expand=False)
         if self.initial_ask:
             self.root.after(500, lambda: self.q.put(("ctl_ask", self.initial_ask)))
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
