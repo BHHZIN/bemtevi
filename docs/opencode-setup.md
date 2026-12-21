@@ -43,9 +43,10 @@ O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands
 `command/`; no escopo `--project`, em `.opencode/commands/`):
 
 - **`/bemtevi <pedido>`** — entra no **modo bemtevi** no chat atual: instrui o OpenCode a carregar a skill
-  `bemtevi` e operar o desktop pelas ferramentas `bemtevi_*` (MCP). O bemtevi escreve na tela pelo próprio
-  overlay do servidor MCP: uma pílula de status no monitor da janela ativa e balões verdes numerados
-  (`callout #N "frase"`).
+  `bemtevi` e operar o desktop pelas ferramentas `bemtevi_*` (MCP). O template **não tem bloco de shell**:
+  não abre terminal nem janela extra. O app flutuante do bemtevi (barra estilo Skydive no rodapé, onde você
+  digita) sobe junto com o servidor MCP (`popup.autostart=true`); o status e os balões verdes numerados
+  (`callout #N "frase"`) aparecem na tela pelo overlay/app.
 - **`/bemtevi-guia [pedido]`** — **só escreve na tela**: chama `bemtevi_observe` e
   `bemtevi_act(..., mode="guide")` com 1–3 `callout #N "frase"` (ou `callout X Y "frase"`). O modo `guide`
   da política bloqueia click, type, press, drag, scroll e open — nenhum clique, digitação ou tecla é enviado.
@@ -56,12 +57,12 @@ O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands
 /bemtevi-guia onde fica o botão de salvar?
 ```
 
-- Os comandos rodam **no chat atual do OpenCode** e abrem a **pílula flutuante do bemtevi**: o bloco de shell
-  `!`… popup --show --quiet`` roda antes do prompt (se já houver um popup aberto, só o traz de volta). O status,
-  os `callout` e a confirmação ancorada continuam vindo do overlay do MCP (funciona em vários monitores; a pílula
-  do MCP fica logo abaixo da pílula do popup quando os dois estão abertos).
-- Se o comando não abrir a pílula, rode `bemtevi popup --show --quiet` uma vez no terminal e confira
-  `bemtevi popup --transcript`.
+- Os comandos rodam **no chat atual do OpenCode** e NÃO executam shell: nada de terminal aberto. A **barra
+  flutuante do bemtevi** (estilo Skydive) sobe sozinha quando o OpenCode conecta o MCP; se você fechou/ocultou,
+  use `bemtevi_popup(action="show")` pelo agente (ou o ícone do bemtevi na barra de tarefas/bandeja). O status, os
+  `callout` e a confirmação ancorada aparecem na barra e no overlay (funciona em vários monitores).
+- Para testar o app manualmente: `bemtevi popup --show --quiet` (ou `bemtevi popup --expanded`) e confira
+  `bemtevi popup --transcript`. Para desligar o autostart: `bemtevi config set popup.autostart false`.
 - **Sem voz, sem spam de screenshots**: esses comandos não usam microfone nem TTS (voz só no popup
   `bemtevi popup` ou no daemon `bemtevi voice`, ou no overlay quando `voice.always_listen=true`). Cada `bemtevi_observe` ou `bemtevi_act` devolve **um**
   screenshot do monitor ativo (JPEG até 1280px); não há captura contínua. Não precisa chamar `observe` de novo
@@ -71,9 +72,11 @@ O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands
 - Se os comandos não aparecerem no menu `/`, confira `~/.config/opencode/commands/bemtevi*.md` e reinicie
   o OpenCode uma vez (ele recarrega comandos automaticamente ao salvar os arquivos).
 - `@bemtevi` em qualquer prompt do OpenCode carrega a skill sem comando.
-- O popup também tem seu próprio motor OpenCode (`bemtevi popup --engine opencode`): ele chama
-  `opencode run --format json --session/--continue` e mostra a resposta em streaming. Se o `opencode run`
-  estiver indisponível no seu ambiente, use `/bemtevi` dentro do OpenCode ou o motor `Dive`.
+- O app também tem motores próprios: `bemtevi popup --engine opencode` chama `opencode run --format json
+  --session/--continue` e mostra a resposta em streaming na barra; `--engine claude-code` chama
+  `claude -p --output-format json`; `--engine hermes` chama `hermes chat`; `--engine dive` usa o planejador
+  configurado. Se o `opencode run` estiver indisponível no seu ambiente, use `/bemtevi` dentro do OpenCode ou
+  o motor `Dive`.
 
 ## Voz no OpenCode
 

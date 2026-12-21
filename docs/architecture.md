@@ -49,9 +49,9 @@
 | `src/bemtevi/brain/prompts.py` | Prompt do planejador + mensagem de cada turno |
 | `src/bemtevi/brain/providers/*` | `OpenAICompatProvider` (SSE, retries, catálogo), `OllamaProvider`, `FakeProvider`, `registry` (specs, cache, auto-effort) |
 | `src/bemtevi/runtime.py` | Junta tudo, gerencia tarefas em background (`Task`/`snapshot`), consentimento, `run_goal` |
-| `src/bemtevi/mcp_server.py` | Servidor MCP (stdio) com as ferramentas `bemtevi_*` |
-| `src/bemtevi/popup.py` | `PopupChat`: Dive Bar flutuante (Tk) — chat inline com bolhas, chips de ação, confirmação ancorada, voz PTT, motores Dive/OpenCode/Hermes/Live, servidor de controle local (single instance, `--show/--ask/--transcript`) |
-| `src/bemtevi/engines.py` | `HermesStreamParser` (`hermes chat -Q --format stream-json`, `--resume`), `OpenCodeStreamParser` (`opencode run --format json`, `--session/--continue`), builders de comando, `EngineRun` (subprocesso + eventos) |
+| `src/bemtevi/mcp_server.py` | Servidor MCP (stdio) com as ferramentas `bemtevi_*` (inclui `bemtevi_popup`), autostart da barra (`popup.autostart`) |
+| `src/bemtevi/popup.py` | `PopupChat`: barra flutuante estilo Skydive (Tk + Pillow) — composer autoexpansível, drawer de conversa acima, bolhas/chips, confirmação ancorada, voz PTT, motores Dive/OpenCode/Hermes/Claude Code/Live, ícone próprio na barra de tarefas/bandeja, servidor de controle local (`--show/--ask/--transcript/new/reveal`) |
+| `src/bemtevi/engines.py` · `src/bemtevi/bar_ui.py` | `HermesStreamParser`, `OpenCodeStreamParser`, `ClaudeCodeStreamParser` (`claude -p --output-format json`, `--continue`), builders de comando, `EngineRun`; `bar_ui`: superfícies arredondadas/ícones/orbe antialiased (Pillow) |
 | `src/bemtevi/realtime/{protocol,backends,audio,session}.py` | Motor Live: protocolos WebSocket (Gemini Live, OpenAI Realtime, Qwen-Omni), backend fake, áudio PCM (sounddevice), frames ~1 fps e ferramentas `observe_screen`/`act` via Executor/política |
 | `src/bemtevi/voice/*` | `Recorder`, `stt` (local/nuvem), `tts` (SAPI), `VoiceDaemon` (PTT → STT → roteador multi-agente), `OverlayVoice` (voz no MCP/TkHUD: wake word, sim/não, steer, parar), `intents` (respostas de confirmação compartilhadas) |
 | `src/bemtevi/agents.py` | Builder do CLI headless do Claude Code (`claude -p --continue`) para o roteamento de voz |

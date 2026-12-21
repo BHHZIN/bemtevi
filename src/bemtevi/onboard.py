@@ -68,7 +68,7 @@ SAFETY_DESCRIPTIONS = {
     "guide": "Só aponta e explica na tela (balões/realces), nunca age.",
 }
 THEME_LABELS = {"midnight": "Midnight (escuro quente)", "aurora": "Aurora (verde/ciano)", "daylight": "Daylight (claro)"}
-COMPACT_LABELS = {"pill": "Pílula no topo", "orb": "Orbe no canto"}
+COMPACT_LABELS = {"bar": "Barra flutuante (estilo Skydive)", "orb": "Orbe no canto"}
 
 
 def preset_for_spec(spec: str) -> dict[str, Any]:
@@ -134,7 +134,7 @@ def apply_onboarding(
     safety_mode: str = "review",
     theme: str = "midnight",
     language: str = "pt",
-    compact_style: str = "pill",
+    compact_style: str = "bar",
     background: bool = False,
     listen: bool = True,
     consent: bool = False,
@@ -154,7 +154,7 @@ def apply_onboarding(
     cfg.set("safety.mode", mode_obj.value)
     cfg.set("ui.theme", theme if theme in THEMES else "midnight")
     cfg.set("ui.language", language if language in LANGUAGES else "pt")
-    cfg.set("popup.compact_style", compact_style if compact_style in ("pill", "orb") else "pill")
+    cfg.set("popup.compact_style", compact_style if compact_style in ("bar", "orb") else "bar")
     cfg.set("desktop.background", bool(background))
     cfg.set("voice.always_listen", bool(listen))
     if realtime_spec:
@@ -195,7 +195,7 @@ def apply_onboarding(
     return {
         "config_path": str(cfg_path), "planner": planner, "safety_mode": mode_obj.value,
         "theme": str(cfg.get("ui.theme", "midnight")), "language": str(cfg.get("ui.language", "pt")),
-        "compact_style": str(cfg.get("popup.compact_style", "pill")),
+        "compact_style": str(cfg.get("popup.compact_style", "bar")),
         "consents": consents, "installed": installed, "notes": notes,
     }
 
@@ -439,7 +439,8 @@ class SetupApp:
         self.mode_var = tk.StringVar(value=str(self.cfg.get("safety.mode", "review")))
         self.theme_var = tk.StringVar(value=self.theme_name)
         self.lang_var = tk.StringVar(value=str(self.cfg.get("ui.language", "pt")))
-        self.compact_var = tk.StringVar(value=str(self.cfg.get("popup.compact_style", "pill")))
+        _style = str(self.cfg.get("popup.compact_style", "bar") or "bar")
+        self.compact_var = tk.StringVar(value="orb" if _style == "orb" else "bar")
         self.bg_var = tk.BooleanVar(value=bool(self.cfg.get("desktop.background", False)))
         self.listen_var = tk.BooleanVar(value=bool(self.cfg.get("voice.always_listen", True)))
         self.consent_var = tk.BooleanVar(value=False)

@@ -84,10 +84,10 @@ class RemoteHud(BaseHUD):
         try:
             from ..popup import ensure_popup
 
-            ok, _msg = ensure_popup(show=True, quiet=True)
+            ok, _msg = ensure_popup(show=True, quiet=True, extra_args=["--no-activate"])
             if ok:
                 self._call("status", timeout=0.8)
-                self._call("show", timeout=0.6)
+                self._call("reveal", timeout=0.6)
                 if not self._notified_ready:
                     self._notified_ready = True
                     if self.on_remote_ready is not None:

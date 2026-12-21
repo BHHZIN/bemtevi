@@ -41,7 +41,7 @@ hermes skills search bemtevi
 
 O `bemtevi setup hermes` (mesmo sem `--write`) instala um plugin mínimo em
 `$HERMES_HOME/plugins/bemtevi-popup/` (`plugin.yaml` + `__init__.py`) que registra o comando de barra
-`/bemtevi-popup` — ele chama `bemtevi popup --show --quiet` e abre (ou traz) o chat flutuante.
+`/bemtevi-popup` — ele chama `bemtevi popup --show --quiet` e abre (ou traz) a barra flutuante do bemtevi.
 `/bemtevi-popup hide` esconde. Se o comando ainda não aparecer, rode `hermes plugins enable bemtevi-popup`
 e abra uma nova conversa.
 

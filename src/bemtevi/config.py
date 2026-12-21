@@ -124,13 +124,17 @@ DEFAULTS: dict[str, Any] = {
         "opencode_agent": "",
         "opencode_continue_latest": False,
         "hermes_continue_latest": False,
+        "claude_model": "",
         "width": 440,
         "height": 580,
+        "bar_width": 780,
+        "bar_height": 640,
         "speak": True,
         "start_expanded": False,
-        "compact_style": "pill",
+        "compact_style": "bar",
         "tray": True,
         "orb_anchor": "bottom-right",
+        "autostart": True,
     },
 }
 

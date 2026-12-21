@@ -202,10 +202,18 @@ def test_apply_onboarding_saves_config_and_integrates(monkeypatch, tmp_path):
     assert load_secrets().get("BEMTEVI_TEST_OPENAI") == "sk-onboard"
     assert res["installed"]["opencode"]["wrote_config"] is True
     cmd_file = tmp_path / "xdg" / "opencode" / "commands" / "bemtevi.md"
-    assert cmd_file.exists() and "popup --show --quiet" in cmd_file.read_text(encoding="utf-8")
+    cmd_text = cmd_file.read_text(encoding="utf-8")
+    assert cmd_file.exists() and "MODO BEMTEVI" in cmd_text
+    assert "popup --show --quiet" not in cmd_text and "!`" not in cmd_text
+    assert "bemtevi_popup" in cmd_text
     # invalid/empty planner is rejected
     with pytest.raises(ValueError):
         apply_onboarding(Config(), planner_spec="  ")
+
+    # legacy compact_style "pill" migrates to the new floating bar
+    legacy = apply_onboarding(Config(), planner_spec="fake:demo", compact_style="pill")
+    assert legacy["compact_style"] == "bar"
+    assert Config.load().get("popup.compact_style") == "bar"
 
 
 def test_apply_onboarding_only_supports_three_harnesses(monkeypatch, tmp_path):

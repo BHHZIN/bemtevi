@@ -85,7 +85,7 @@
 - **Callouts** (`callout #N "texto"`): balões verdes numerados ancorados no alvo (até ~14 s), desenhados em janelas
   de overlay excluídas da captura (`WDA_EXCLUDEFROMCAPTURE`), como o popup e a cápsula de confirmação. Eles não
   recebem cliques (click-through) e não alteram o app.
-- **Cápsula de confirmação**: aparece ancorada ao alvo mesmo com a pílula recolhida; responde por botões (clique físico),
+- **Cápsula de confirmação**: aparece ancorada ao alvo mesmo com a barra recolhida; responde por botões (clique físico),
   Enter/Esc físicos via hooks globais ou voz; expira em `safety.confirm_timeout_s` → não.
 - **Voz no overlay/MCP**: quando o popup **não** está aberto, `bemtevi mcp` pode ser o dono do microfone
   (`voice.overlay = true`, `voice.always_listen = true`, extra `[voice]`). Ele usa o mesmo STT **local** e a mesma
@@ -103,10 +103,12 @@
 - **Chaves de API / segredos**: o wizard (`bemtevi onboard`/`settings`) pode salvar chaves com DPAPI do Windows em
   `%APPDATA%\bemtevi\secrets.dat`; `apply_secrets_to_env()` só preenche variáveis ausentes no ambiente. Nenhum segredo
   vai para logs/journal. O wizard nunca instala integrações nem aceita consentimento sem a caixa marcada.
-- **RemoteHud (app flutuante)**: servidores MCP podem abrir o app (`ensure_popup`) e enviar status/anotações/pedidos de
-  confirmação pelo canal de controle local autenticado por token; a confirmação continua sendo respondida pelo humano
-  (Enter/Esc/botões/voz) no app. Se o app não responder, as ferramentas caem para o overlay TkHUD local e confirmações
-  negam em timeout.
+- **RemoteHud (app flutuante)**: o app é uma barra flutuante local (Tk + Pillow) que sobe com o MCP
+  (`popup.autostart=true`, sem roubar foco; desligue com `BEMTEVI_NO_AUTOSTART=1`/`popup.autostart=false`) e também pode
+  ser controlado por `bemtevi_popup` (`show/hide/toggle/new/ask/status`). Servidores MCP enviam status/anotações/pedidos
+  de confirmação pelo canal de controle local autenticado por token (`127.0.0.1`); a confirmação continua sendo
+  respondida pelo humano (Enter/Esc/botões/voz) no app. Se o app não responder, as ferramentas caem para o overlay TkHUD
+  local e confirmações negam em timeout. O comando `/bemtevi` do OpenCode não executa shell.
 - **Atalho global de escuta** (`voice.listen_hotkey`, padrão `Ctrl+Shift+Space`) e ícone de bandeja (`popup.tray`) podem
   ser desligados por config; não enviam dados a lugar nenhum.
 

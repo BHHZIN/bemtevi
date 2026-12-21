@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import json
+
+from bemtevi import bar_ui
+from bemtevi.config import Config
+from bemtevi.engines import ClaudeCodeStreamParser, build_claude_code_command
+from bemtevi.mcp_server import _maybe_autostart_popup, popup_tool_action
+from bemtevi.popup import ENGINE_LABEL, ENGINES
+from bemtevi.ui import PALETTES, palette
+
+# ---------------------------------------------------------------------------
+# Floating bar visuals (Pillow only, no Tk display needed)
+# ---------------------------------------------------------------------------
+
+def test_bar_ui_renders_all_themes():
+    for name in PALETTES:
+        pal = palette(name)
+        card = bar_ui.card_surface(780, 122, 24, pal)
+        assert card.size == (780, 122) and card.mode == "RGB"
+        assert card.getpixel((2, 2)) == bar_ui._rgb(pal["BAR_SHADOW"])
+        assert card.getpixel((390, 60)) == bar_ui._rgb(pal["BAR"])
+        inp = bar_ui.input_surface(560, 52, pal, focus=True)
+        assert inp.size == (560, 52)
+        assert inp.getpixel((0, 0)) == bar_ui._rgb(pal["BAR"])
+        assert bar_ui.orb_logo(26, pal).size == (26, 26)
+        assert bar_ui.mic_icon(38, pal, listening=True, recording=False, hover=True).size == (38, 38)
+        assert bar_ui.send_icon(38, pal, mode="send", enabled=True, hover=True).size == (38, 38)
+        assert bar_ui.send_icon(38, pal, mode="stop", enabled=False).size == (38, 38)
+        icon = bar_ui.app_icon(64, pal)
+        assert icon.size == (64, 64) and icon.mode == "RGBA"
+        assert icon.getpixel((0, 0))[3] == 0  # transparent corners
+
+
+def test_bar_ui_color_mix():
+    assert bar_ui.mix("#000000", "#ffffff", 0.5) == "#808080"
+    assert bar_ui.mix("#ffb000", "#ffb000", 1.0) == "#ffb000"
+    assert bar_ui.mix("#ffb000", "#000000", -1.0) == "#ffb000"
+
+
+# ---------------------------------------------------------------------------
+# Floating bar engines (Claude Code added)
+# ---------------------------------------------------------------------------
+
+def test_claude_code_engine_and_command_builder():
+    assert "claude-code" in ENGINES
+    assert ENGINE_LABEL["claude-code"] == "Claude Code"
+    cmd = build_claude_code_command("claude", "abra o bloco de notas")
+    assert cmd == ["claude", "-p", "--output-format", "json", "abra o bloco de notas"]
+    cmd2 = build_claude_code_command("claude", "continua", continue_latest=True, model="sonnet")
+    assert cmd2 == ["claude", "-p", "--output-format", "json", "--continue", "--model", "sonnet", "continua"]
+
+
+def test_claude_code_parser_result_and_errors():
+    p = ClaudeCodeStreamParser()
+    assert p.feed("not json") == []
+    assert p.feed("") == []
+    ev = p.feed(json.dumps({"type": "result", "subtype": "success", "result": "Pronto!", "session_id": "abc"}))
+    assert ev == [{"type": "text_delta", "text": "Pronto!"}]
+    assert p.session_id == "abc" and p.text_chunks == 1
+    # a second result object on the same output must not duplicate the answer
+    assert p.feed(json.dumps({"type": "result", "result": "Pronto!"})) == []
+    err = ClaudeCodeStreamParser().feed(json.dumps({"type": "result", "is_error": True, "result": "sem permissão"}))
+    assert err and err[0]["type"] == "error" and "sem permissão" in err[0]["text"]
+    # list-shaped output (stream-json fallback) is tolerated
+    arr = ClaudeCodeStreamParser().feed(json.dumps([{"type": "result", "result": "Oi", "session_id": "s2"}]))
+    assert arr == [{"type": "text_delta", "text": "Oi"}]
+
+
+# ---------------------------------------------------------------------------
+# MCP bemtevi_popup tool + autostart
+# ---------------------------------------------------------------------------
+
+def test_popup_tool_action_show_hide_ask_and_status(monkeypatch):
+    calls: list[str] = []
+    ensured: list[dict] = []
+
+    def fake_control(cmd, timeout=2.0):
+        calls.append(cmd)
+        if cmd == "hide":
+            return True, "ok"
+        if cmd == "status":
+            return True, "ok pid=1 engine=dive busy=False expanded=0 mode=review"
+        if cmd.startswith("ask "):
+            return True, "ok"
+        if cmd == "new":
+            return True, "ok"
+        return True, "ok"
+
+    def fake_ensure(**kwargs):
+        ensured.append(kwargs)
+        return True, "bemtevi: popup aberto"
+
+    monkeypatch.setattr("bemtevi.popup.popup_control", fake_control)
+    monkeypatch.setattr("bemtevi.popup.ensure_popup", fake_ensure)
+
+    res = json.loads(popup_tool_action("show"))
+    assert res["ok"] is True and res["detail"] == "bemtevi: popup aberto"
+    assert ensured and ensured[-1]["show"] is True
+    assert json.loads(popup_tool_action("hide"))["ok"] is True
+    assert json.loads(popup_tool_action("new"))["ok"] is True
+    sent = json.loads(popup_tool_action("ask", "olá app"))
+    assert sent["ok"] is True and "ask olá app" in calls
+    assert json.loads(popup_tool_action("ask", ""))["ok"] is False
+    st = json.loads(popup_tool_action("status"))
+    assert st["ok"] is True and "expanded=0" in st["detail"]
+    bad = json.loads(popup_tool_action("dance"))
+    assert bad["ok"] is False and "inválida" in bad["detail"]
+    # ask on a non-running popup: ensure_popup launches it, then the message is delivered
+    calls.clear()
+    ensured.clear()
+
+    def control_then_ok(cmd, timeout=2.0):
+        calls.append(cmd)
+        return (True, "ok") if cmd.startswith("ask ") and len(calls) >= 2 else (False, "não está rodando")
+
+    monkeypatch.setattr("bemtevi.popup.popup_control", control_then_ok)
+    again = json.loads(popup_tool_action("ask", "oi"))
+    assert again["ok"] is True and ensured and calls[-1] == "ask oi"
+
+
+def test_mcp_popup_autostart_flags_and_spawn(monkeypatch):
+    monkeypatch.delenv("BEMTEVI_NO_POPUP", raising=False)
+    monkeypatch.delenv("BEMTEVI_NO_AUTOSTART", raising=False)
+    cfg = Config()
+    assert cfg.get("popup.autostart") is True
+    spawned: list[dict] = []
+
+    class ImmediateThread:
+        def __init__(self, target=None, name=None, daemon=None):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr("bemtevi.mcp_server.threading.Thread", ImmediateThread)
+    monkeypatch.setattr("bemtevi.popup.ensure_popup", lambda **kw: spawned.append(kw) or (True, "bemtevi: popup aberto"))
+    monkeypatch.setattr("bemtevi.popup.popup_control", lambda *a, **k: (False, "não está rodando"))
+    assert _maybe_autostart_popup(cfg) is True
+    assert spawned and spawned[0]["show"] is True
+    # already running: do not respawn
+    spawned.clear()
+    monkeypatch.setattr("bemtevi.popup.popup_control", lambda *a, **k: (True, "ok pid=1"))
+    assert _maybe_autostart_popup(cfg) is False and not spawned
+    # explicit opt-outs
+    monkeypatch.setattr("bemtevi.popup.popup_control", lambda *a, **k: (False, "não está rodando"))
+    assert _maybe_autostart_popup(cfg, fake=True) is False
+    assert _maybe_autostart_popup(cfg, headless=True) is False
+    cfg.set("popup.autostart", False)
+    assert _maybe_autostart_popup(cfg) is False
+    cfg.set("popup.autostart", True)
+    monkeypatch.setenv("BEMTEVI_NO_AUTOSTART", "1")
+    assert _maybe_autostart_popup(cfg) is False
+    monkeypatch.delenv("BEMTEVI_NO_AUTOSTART")
+    monkeypatch.setenv("BEMTEVI_NO_POPUP", "1")
+    assert _maybe_autostart_popup(cfg) is False
+    assert not spawned
+
+
+def test_cli_and_defaults_for_floating_bar():
+    from bemtevi.cli import build_parser
+
+    p = build_parser()
+    args = p.parse_args(["popup", "--engine", "claude-code"])
+    assert args.engine == "claude-code" and args.func is not None
+    assert p.parse_args(["popup"]).no_activate is False
+    assert p.parse_args(["popup", "--no-activate"]).no_activate is True
+    cfg = Config()
+    assert cfg.get("popup.compact_style") == "bar"
+    assert cfg.get("popup.bar_width") == 780 and cfg.get("popup.bar_height") == 640
+    assert cfg.get("popup.autostart") is True

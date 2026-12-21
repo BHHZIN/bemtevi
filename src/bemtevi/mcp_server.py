@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import threading
 from typing import Any
 
 from mcp import types as mcp_types
@@ -36,6 +37,84 @@ def _image_content(obs, text: str) -> list[Any]:
     if obs.image:
         out.append(_image(obs.image, obs.image_mime))
     return out
+
+
+def popup_tool_action(action: str = "show", message: str = "") -> str:
+    """Control the floating bemtevi bar from MCP (show/hide/toggle/new/ask/status). Returns JSON text."""
+    act = str(action or "show").strip().lower() or "show"
+    msg = str(message or "").strip()
+    try:
+        from .popup import ensure_popup, popup_control
+    except Exception as exc:
+        return json.dumps({"ok": False, "detail": f"popup indisponível: {exc}"[:180]}, ensure_ascii=False)
+
+    def _reply(ok: bool, detail: str) -> str:
+        return json.dumps({"ok": bool(ok), "detail": str(detail)[:200]}, ensure_ascii=False)
+
+    try:
+        if act in ("show", "open"):
+            ok, reply = ensure_popup(show=True, quiet=True)
+            if ok and msg:
+                ok, reply = popup_control("ask " + msg)
+            return _reply(ok, "bemtevi: popup aberto" if ok and not msg else reply)
+        if act == "hide":
+            ok, reply = popup_control("hide")
+            return _reply(ok, "bemtevi: popup oculto" if ok else reply)
+        if act == "toggle":
+            ok, reply = popup_control("toggle")
+            if ok:
+                return _reply(True, "bemtevi: popup alternado")
+            ok, reply = ensure_popup(show=True, quiet=True)
+            return _reply(ok, "bemtevi: popup aberto" if ok else reply)
+        if act == "new":
+            ok, reply = popup_control("new")
+            if not ok:
+                ok, reply = ensure_popup(show=True, quiet=True)
+            return _reply(ok, "bemtevi: nova conversa" if ok else reply)
+        if act in ("ask", "send"):
+            if not msg:
+                return _reply(False, "message vazia")
+            ok, reply = popup_control("ask " + msg)
+            if not ok:
+                ok, reply = ensure_popup(show=True, quiet=True)
+                if ok:
+                    ok, reply = popup_control("ask " + msg)
+            return _reply(ok, "bemtevi: mensagem enviada ao app" if ok else reply)
+        if act == "status":
+            ok, reply = popup_control("status")
+            return _reply(ok, reply)
+        return _reply(False, "ação inválida (use show, hide, toggle, new, ask ou status)")
+    except Exception as exc:
+        return _reply(False, f"{type(exc).__name__}: {exc}")
+
+
+def _maybe_autostart_popup(cfg, *, fake: bool = False, headless: bool = False) -> bool:
+    """Open the floating bar when an MCP server starts (config popup.autostart), without stealing focus."""
+    if fake or headless:
+        return False
+    if os.environ.get("BEMTEVI_NO_POPUP") == "1" or os.environ.get("BEMTEVI_NO_AUTOSTART") == "1":
+        return False
+    try:
+        if not bool(cfg.get("hud.enabled", True)) or not bool(cfg.get("hud.remote_popup", True)):
+            return False
+        if not bool(cfg.get("popup.autostart", True)):
+            return False
+        from .popup import ensure_popup, popup_control
+
+        ok, _ = popup_control("status", timeout=0.25)
+        if ok:
+            return False
+
+        def _spawn() -> None:
+            try:
+                ensure_popup(show=True, quiet=True, extra_args=["--no-activate"])
+            except Exception:
+                pass
+
+        threading.Thread(target=_spawn, name="bemtevi-popup-autostart", daemon=True).start()
+        return True
+    except Exception:
+        return False
 
 
 def build_server(runtime: Runtime):
@@ -223,6 +302,17 @@ def build_server(runtime: Runtime):
         ok = runtime.hud.ask_confirm(str(question)[:150], timeout_s=timeout)
         return "yes" if ok else "no"
 
+    @srv.tool(
+        name="bemtevi_popup",
+        description=(
+            "Control the floating bemtevi bar (the Skydive-style composer the human types into). action: "
+            "'show' reveals or launches it, 'hide', 'toggle', 'new' resets the conversation, 'ask' sends "
+            "the optional message to the bar, 'status' reports whether it is running."
+        ),
+    )
+    def bemtevi_popup(action: str = "show", message: str = "") -> str:
+        return popup_tool_action(action, message)
+
     return srv
 
 
@@ -248,6 +338,7 @@ def run_mcp(
             remote_hud = RemoteHud(cfg, auto_spawn=True)
         except Exception:
             remote_hud = None
+    _maybe_autostart_popup(cfg, fake=fake, headless=headless)
     rt = Runtime(cfg, fake=fake, headless=headless, no_hooks=no_hooks, assume_yes=assume_yes, hud=remote_hud)
     try:
         rt.start()  # global hooks (Esc×2 stop) + TkHUD thread when available

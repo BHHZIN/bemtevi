@@ -50,28 +50,32 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 
 ## Popup flutuante (Dive Bar), mãos livres e botões
 
-- `bemtevi popup` abre uma **pílula compacta sempre-no-topo** (motor **Dive**, **OpenCode** ou **Hermes**). Ao expandir
-  (`▾`), vira chat com histórico, bolhas, chips de ação (`› click #12 · ok 225ms`), confirmação inline, botão de voz e
-  `■ parar`/`＋ nova`.
+- `bemtevi popup` abre a **barra flutuante estilo Skydive** no rodapé (motores **Dive**, **OpenCode**, **Hermes**,
+  **Claude Code** ou **Live**): campo de mensagem que cresce até 4 linhas (`Enter` envia, `Shift+Enter` quebra linha),
+  botões de microfone e enviar/parar, seletor de motor, botão **Conversa** (abre o histórico acima da barra com bolhas,
+  chips `› click #12 · ok 225ms`, `Recolher`, `＋ Nova`, `■ Parar` e voz) e ícone próprio na barra de tarefas/bandeja.
+  O app **sobe sozinho quando o MCP inicia** (`popup.autostart=true`, sem roubar foco) e também aceita `--orb` (orbe no canto).
 - **Mãos livres**: o usuário pode dizer **“Oi bemtevi, …”** (palavras: bemtevi, bem te vi, hey bemtevi). Depois de uma
   resposta há ~8 s de continuação sem precisar repetir a palavra; durante uma tarefa, falar de novo redireciona e
   “parar”/“pare” interrompe. `Ctrl+Alt+Espaço` (segurar) continua sendo push-to-talk; `Ctrl+Alt+B` mostra/esconde.
-- **Tempo real**: a legenda sob a pílula mostra a transcrição parcial; comandos instantâneos e “parar” rodam antes de a
+- **Tempo real**: a legenda acima da barra mostra a transcrição parcial; comandos instantâneos e “parar” rodam antes de a
   fala terminar; pedidos maiores já começam com a transcrição parcial e recebem o complemento como `USER UPDATE`;
   falar por cima do TTS interrompe a fala do agente; o loop é **reativo** (após ação que muda a tela, o resto do plano é
   cancelado e o planejador reobserva). O chat Dive guarda os últimos turnos como contexto (“agora salve”, “feche isso”).
 - **O agente escreve na tela**: `callout #N "frase curta"` (ou `callout X Y "frase"`) mostra um **balão verde numerado
   ancorado no elemento, com seta** (fica ~14 s) — use para explicar, ensinar ou apontar o próximo passo, em especial
-  no modo `guide` (onde só se aponta, não se age). `say "..."` aparece na legenda sob a pílula e pode ser falado (TTS).
+  no modo `guide` (onde só se aponta, não se age). `say "..."` aparece na legenda acima da barra e pode ser falado (TTS).
   `clear` apaga balões/anotações.
-- Confirmações de risco aparecem numa **cápsula flutuante** (Enter = sim, Esc = não) mesmo com a pílula recolhida.
-- Se o usuário pedir para abrir o bemtevi/popup/modo bemtevi, rode (terminal): `bemtevi popup --show --quiet`.
-  Para mandar uma mensagem direto ao popup: `bemtevi popup --ask "..."`. Para ver a conversa: `bemtevi popup --transcript`.
+- Confirmações de risco aparecem numa **cápsula flutuante** (Enter = sim, Esc = não) mesmo com a barra recolhida.
+- Se o usuário pedir para mostrar/ocultar o app flutuante, prefira a ferramenta MCP `bemtevi_popup` (`action="show"`,
+  `"hide"`, `"toggle"`, `"new"`, `"ask"` com `message` ou `"status"`). Sem MCP, use `bemtevi popup --show --quiet`;
+  para mandar uma mensagem direto ao app: `bemtevi popup --ask "..."`; para ver a conversa: `bemtevi popup --transcript`.
+  Nunca use bloco de shell `!` dentro de comando do OpenCode para abrir o popup (isso abre um terminal visível).
 - No Hermes, `/bemtevi <pedido>` carrega esta skill e entra em modo bemtevi; `/bemtevi-popup` (plugin instalado por
-  `bemtevi setup hermes`) abre a pílula. No OpenCode, `/bemtevi <pedido>` abre a pílula flutuante e ativa o modo
-  bemtevi no chat atual; o agente escreve na tela pelo overlay do MCP (status, balões verdes `callout` e confirmação
-  ancorada); `/bemtevi-guia [pedido]` também abre a pílula e chama `bemtevi_act` com `mode="guide"` (só balões
-  `callout`, sem clicar/digitar).
+  `bemtevi setup hermes`) abre a barra flutuante. No OpenCode, `/bemtevi <pedido>` ativa o modo bemtevi no chat atual
+  **sem bloco de shell e sem terminal**; a barra flutuante sobe junto com o MCP e é onde o usuário digita. O agente
+  escreve na tela pelo overlay do MCP (status, balões verdes `callout` e confirmação ancorada); `/bemtevi-guia [pedido]`
+  chama `bemtevi_act` com `mode="guide"` (só balões `callout`, sem clicar/digitar).
 - **Sem voz**: microfone, wake word e TTS são opcionais — as ferramentas MCP e os comandos do OpenCode funcionam só
   escrevendo na tela. Para o popup também ficar mudo: `bemtevi config set popup.speak false` e
   `bemtevi config set voice.always_listen false` (ou `bemtevi popup --mute --no-listen`).
@@ -91,9 +95,10 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
   UIA/mensagens de janela.
 - **Claude Code**: `bemtevi setup claude-code --write` instala skill, `/bemtevi` + `/bemtevi-guia` e MCP;
   `bemtevi voice --target claude-code` roteia a fala para o CLI headless do agente.
-- **App bemtevi (P2)**: `bemtevi popup` é o app flutuante (pílula ou orbe `--orb`, ícone na bandeja). Servidores MCP de
-  OpenCode/Hermes/Claude Code espelham status/callouts/confirmações nele via `RemoteHud` (abre sozinho no
-  primeiro uso; `hud.remote_popup=false` desliga). `bemtevi onboard`/`bemtevi settings` configuram modelo/provedor (chave
+- **App bemtevi (v0.7.0)**: `bemtevi popup` é a **barra flutuante estilo Skydive** (ou orbe com `--orb`), com ícone
+  próprio na barra de tarefas e bandeja; sobe sozinha com o MCP (`popup.autostart=true`; `BEMTEVI_NO_AUTOSTART=1`
+  desliga) e aceita `bemtevi_popup` para controle. Servidores MCP de OpenCode/Hermes/Claude Code espelham
+  status/callouts/confirmações nela via `RemoteHud`; `hud.remote_popup=false` desliga o bridge remoto. `bemtevi onboard`/`bemtevi settings` configuram modelo/provedor (chave
   via DPAPI), consentimento, segurança, tema/idioma (pt/en/es), estilo compacto e integrações. Atalhos: `Ctrl+Shift+Space`
   liga/desliga escuta (ou Live), `Ctrl+Alt+B` mostra/esconde, `Ctrl+Alt+Espaço` PTT. Confirmação v2 tem anel de contagem
   e pausa com o mouse em cima. `console.store_frames=true` (opt-in) grava frames locais para o replay real do Console.
@@ -110,6 +115,7 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 | `bemtevi_set_mode(mode)` | Troca o modo padrão: `dry-run`, `review`, `auto`, `guide` |
 | `bemtevi_models()` | Mostra papéis configurados (planner/decider/stt) e modelos de visão disponíveis |
 | `bemtevi_confirm(question)` | Pede uma confirmação ao humano pelo pill na tela (retorna yes/no) |
+| `bemtevi_popup(action?, message?)` | Controla a barra flutuante: `show`, `hide`, `toggle`, `new`, `ask` (com `message`) ou `status` |
 
 ## Linguagem de comandos (uma linha por comando)
 

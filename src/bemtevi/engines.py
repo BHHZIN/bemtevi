@@ -66,6 +66,23 @@ def build_opencode_command(
     return cmd
 
 
+def build_claude_code_command(
+    exe: str,
+    text: str,
+    *,
+    continue_latest: bool = False,
+    model: str = "",
+) -> list[str]:
+    """Headless Claude Code one-shot prompt (`claude -p --output-format json [--continue]`)."""
+    cmd = [exe, "-p", "--output-format", "json"]
+    if continue_latest:
+        cmd.append("--continue")
+    if model:
+        cmd += ["--model", str(model)]
+    cmd.append(text)
+    return cmd
+
+
 # ---------------------------------------------------------------------------
 # stream parsers
 # ---------------------------------------------------------------------------
@@ -178,6 +195,52 @@ class OpenCodeStreamParser:
         if text and (t in ("text", "message", "assistant", "delta", "part", "text-delta", "") or "text" in t or "delta" in t):
             self.text_chunks += 1
             events.append({"type": "text_delta", "text": text})
+        return events
+
+
+class ClaudeCodeStreamParser:
+    """Parses `claude -p --output-format json` output (a result object, or a list of events)."""
+
+    def __init__(self) -> None:
+        self.session_id: str | None = None
+        self.text_chunks = 0
+        self._emitted = False
+
+    def feed(self, line: str) -> list[dict[str, Any]]:
+        s = (line or "").strip()
+        if not s or not s.startswith(("{", "[")):
+            return []
+        try:
+            obj = json.loads(s)
+        except Exception:
+            return []
+        items = obj if isinstance(obj, list) else [obj]
+        events: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            sid = item.get("session_id") or item.get("sessionId")
+            if sid:
+                self.session_id = str(sid)
+            is_err = (
+                bool(item.get("is_error"))
+                or str(item.get("subtype") or "").lower() in ("error", "error_max_turns")
+                or item.get("type") == "error"
+            )
+            if is_err:
+                err = item.get("result") or item.get("error") or item.get("message") or "erro"
+                if isinstance(err, dict):
+                    err = err.get("message") or json.dumps(err, ensure_ascii=False)[:200]
+                if str(err).strip():
+                    events.append({"type": "error", "text": str(err)[:400]})
+                continue
+            tx = item.get("result") if isinstance(item.get("result"), str) else None
+            if tx is None and isinstance(item.get("text"), str):
+                tx = item["text"]
+            if tx and not self._emitted:
+                self._emitted = True
+                self.text_chunks += 1
+                events.append({"type": "text_delta", "text": tx})
         return events
 
 

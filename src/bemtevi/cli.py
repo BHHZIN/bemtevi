@@ -648,6 +648,7 @@ def cmd_popup(args: argparse.Namespace) -> int:
         no_listen=bool(getattr(args, "no_listen", False)),
         background=getattr(args, "background", None),
         orb=bool(getattr(args, "orb", False)),
+        no_activate=bool(getattr(args, "no_activate", False)),
     )
     return popup.run()
 
@@ -1028,7 +1029,7 @@ def build_parser() -> argparse.ArgumentParser:
     st.set_defaults(func=cmd_selftest)
 
     pp = sub.add_parser("popup", aliases=["chat"], help="chat flutuante (Dive Bar) com motores Dive, Hermes, OpenCode e Live (realtime)")
-    pp.add_argument("--engine", choices=["dive", "opencode", "hermes", "live"], help="motor do chat (padrão: config popup.engine = dive)")
+    pp.add_argument("--engine", choices=["dive", "opencode", "hermes", "claude-code", "live"], help="motor da barra flutuante (padrão: config popup.engine = dive)")
     pp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVEDOR:MODELO", help="planejador do motor Dive (ou provedor:modelo realtime no motor Live)")
     pp.add_argument("--decider", metavar="SPEC", help="decisor rápido do motor Dive")
     pp.add_argument("--mode", choices=[m.value for m in Mode], help="modo de segurança do motor Dive")
@@ -1041,6 +1042,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--foreground", dest="background", action="store_false", help="motor Dive usa o cursor físico (padrão)")
     pp.add_argument("--expanded", action="store_true", help="abre já com o chat expandido (padrão: pílula compacta)")
     pp.add_argument("--orb", action="store_true", help="usa o estilo orbe no canto (equivale a popup.compact_style = orb)")
+    pp.add_argument("--no-activate", dest="no_activate", action="store_true", help=argparse.SUPPRESS)
     pp.add_argument("--fake", action="store_true")
     pp.add_argument("--ask", metavar="TEXTO", help="envia uma mensagem ao popup (abre um novo se não houver)")
     pp.add_argument("--ask-here", dest="ask_here", metavar="TEXTO", help=argparse.SUPPRESS)

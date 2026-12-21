@@ -24,21 +24,25 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
 
+from . import bar_ui
+from .bar_ui import mix
 from .config import Config, data_dir
 from .core.overlay import BaseHUD
 from .core.policy import mode_from_str
 from .core.types import Mode
 from .core.winapi import IS_WINDOWS, enable_dpi_awareness
 from .engines import (
+    ClaudeCodeStreamParser,
     EngineRun,
     HermesStreamParser,
     OpenCodeStreamParser,
+    build_claude_code_command,
     build_hermes_command,
     build_opencode_command,
     find_exe,
 )
 from .runtime import Runtime
-from .ui import tr
+from .ui import palette, tr
 from .voice.continuous import ContinuousListener, SegmenterConfig, fold, is_stop, split_wake
 
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -56,10 +60,19 @@ USER_BG = "#22314d"
 OK = "#5ad67d"
 ERR = "#ff6b6b"
 WARN = "#ffd166"
-_KEY = "#010203"
+KEY = "#010203"
+_KEY = KEY  # legacy transparent-color key (subtitle capsule)
+BAR = "#11151f"
+BAR_INPUT = "#0b0f17"
+BAR_HOVER = "#1a2130"
+BAR_SHADOW = "#04060a"
+ACCENT_FG = "#1c1300"
+MUTED = "#6d788e"
 
-ENGINES = ("dive", "opencode", "hermes", "live")
-ENGINE_LABEL = {"dive": "Dive", "opencode": "OpenCode", "hermes": "Hermes", "live": "Live"}
+ENGINES = ("dive", "opencode", "hermes", "claude-code", "live")
+ENGINE_LABEL = {
+    "dive": "Dive", "opencode": "OpenCode", "hermes": "Hermes", "claude-code": "Claude Code", "live": "Live",
+}
 
 _REQUEST_VERBS = {
     "abra", "abre", "abrir", "open", "clique", "clica", "clicar", "click", "feche", "fecha", "fechar", "close",
@@ -138,6 +151,44 @@ def ensure_popup(show: bool = True, quiet: bool = False, extra_args: list[str] |
         return False, f"bemtevi: não consegui abrir o popup ({exc})"
 
 
+def _add_taskbar_tab(hwnd: int) -> bool:
+    """Force a taskbar button for the borderless bar via ITaskbarList.AddTab (Windows)."""
+    if not IS_WINDOWS or not hwnd:
+        return False
+    try:
+        import ctypes
+        from ctypes import POINTER, WINFUNCTYPE, Structure, byref, c_ulong, c_void_p, wintypes
+
+        class _GUID(Structure):
+            _fields_ = [
+                ("Data1", c_ulong), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+            def __init__(self, text: str):
+                text = text.strip("{}").replace("-", "")
+                super().__init__()
+                self.Data1 = int(text[0:8], 16)
+                self.Data2 = int(text[8:12], 16)
+                self.Data3 = int(text[12:16], 16)
+                for i in range(8):
+                    self.Data4[i] = int(text[16 + i * 2:18 + i * 2], 16)
+
+        clsid = _GUID("{56FDF344-FD6D-11D0-958A-006097C9A090}")  # CLSID_TaskbarList
+        iid = _GUID("{56FDF342-FD6D-11D0-958A-006097C9A090}")  # IID_ITaskbarList
+        obj = c_void_p()
+        if ctypes.windll.ole32.CoCreateInstance(byref(clsid), None, 1, byref(iid), byref(obj)) != 0 or not obj:
+            return False
+        vtable = ctypes.cast(obj, POINTER(POINTER(c_void_p)))[0]
+        hr_init = WINFUNCTYPE(ctypes.c_long, c_void_p)(vtable[3])
+        add_tab = WINFUNCTYPE(ctypes.c_long, c_void_p, wintypes.HWND)(vtable[4])
+        if hr_init(obj) != 0:
+            return False
+        return add_tab(obj, hwnd) == 0
+    except Exception:
+        return False
+
+
 # ---------------------------------------------------------------------------
 # PopupChat
 # ---------------------------------------------------------------------------
@@ -161,17 +212,20 @@ class PopupChat(BaseHUD):
         no_listen: bool = False,
         background: bool | None = None,
         orb: bool = False,
+        no_activate: bool = False,
     ):
         self.cfg = config or Config.load()
         self.background_override = background
+        self.no_activate = bool(no_activate)
         from .ui import apply_theme, set_language
 
         set_language(str(self.cfg.get('ui.language', 'pt') or 'pt'))
         self.theme_name = str(self.cfg.get('ui.theme', 'midnight') or 'midnight')
         apply_theme(sys.modules[__name__], self.theme_name)
-        self.compact_style = 'orb' if orb else str(self.cfg.get('popup.compact_style', 'pill') or 'pill')
-        if self.compact_style not in ('pill', 'orb'):
-            self.compact_style = 'pill'
+        self._pal = palette(self.theme_name)
+        self.compact_style = 'orb' if orb else str(self.cfg.get('popup.compact_style', 'bar') or 'bar')
+        if self.compact_style not in ('bar', 'orb'):
+            self.compact_style = 'bar'
         self.q: queue.Queue = queue.Queue()
         self.engine = (engine or str(self.cfg.get("popup.engine", "dive")) or "dive").lower()
         if self.engine not in ENGINES:
@@ -212,6 +266,10 @@ class PopupChat(BaseHUD):
         self.oc_session: str | None = None
         self.oc_continue = bool(self.cfg.get("popup.opencode_continue_latest", False))
         self.hermes_continue = bool(self.cfg.get("popup.hermes_continue_latest", False))
+        self.claude_started = False
+        self._claude_used_continue = False
+        self._engine_retried = False
+        self._engine_input_text = ""
 
         # Runtime state
         self.busy = False
@@ -316,172 +374,499 @@ class PopupChat(BaseHUD):
     def _setup_tk(self) -> None:
         import tkinter as tk
 
+        from . import bar_ui
+
         self._tk = tk
+        self._bar_ui = bar_ui
+        self._images: dict[str, Any] = {}
+        self._focus_in = False
+        self._mic_hover = False
+        self._send_hover = False
+        self._input_h = 52
+        self._input_key: tuple[int, int, bool] | None = None
+        self._composer_lines = 1
+        self._last_size: tuple[int, int] | None = None
+        self._last_mode: str | None = None
+        self._bg_photo = None
+        self._bg_key: tuple[int, int, str] | None = None
+        self._input_photo = None
         enable_dpi_awareness()
         root = tk.Tk()
         self.root = root
         root.title("bemtevi")
         root.overrideredirect(True)
         root.attributes("-topmost", True)
-        root.configure(bg=BORDER)
+        root.configure(bg=BAR_SHADOW)
+        if IS_WINDOWS:
+            try:
+                import ctypes
+
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BHHZIN.bemtevi")
+            except Exception:
+                pass
         try:
-            root.attributes("-alpha", 0.97)
+            from PIL import ImageTk
+
+            self._app_icon_photo = ImageTk.PhotoImage(bar_ui.app_icon(64, self._pal))
+            root.iconphoto(True, self._app_icon_photo)
+        except Exception:
+            self._app_icon_photo = None
+        try:
+            root.attributes("-alpha", 0.99)
+            root.attributes("-transparentcolor", BAR_SHADOW)
         except Exception:
             pass
-        self._w = int(self.cfg.get("popup.width", 440) or 440)
-        self._h = int(self.cfg.get("popup.height", 580) or 580)
+        self._w = max(620, int(self.cfg.get("popup.bar_width", 780) or 780))
+        self._h = max(460, int(self.cfg.get("popup.bar_height", 640) or 640))
 
-        outer = tk.Frame(root, bg=BORDER, padx=1, pady=1)
-        outer.pack(fill="both", expand=True)
-        main = tk.Frame(outer, bg=BG)
-        main.pack(fill="both", expand=True)
-        self._main = main
+        self._canvas = tk.Canvas(root, bg=BAR_SHADOW, highlightthickness=0, bd=0)
+        self._canvas.pack(fill="both", expand=True)
+        self._bg_item = self._canvas.create_image(0, 0, anchor="nw")
+        self._main = tk.Frame(self._canvas, bg=BAR, padx=0, pady=0)
+        self._main.place(x=10, y=10, width=self._w - 20, height=110)
 
-        # ---- header: compact pill when collapsed, full bar when expanded
-        header = tk.Frame(main, bg=BG, padx=8, pady=5)
-        header.pack(fill="x")
-        self._header = header
-        grip = tk.Label(header, text="⠿", bg=BG, fg=DIM, font=("Segoe UI", 9), cursor="fleur")
-        grip.pack(side="left")
-        title = tk.Label(header, text="🐦 bemtevi", bg=BG, fg=ACCENT, font=("Segoe UI", 10, "bold"), cursor="fleur")
-        title.pack(side="left", padx=(4, 6))
-        self._dot = tk.Label(header, text="●", bg=BG, fg=DIM, font=("Segoe UI", 8))
-        self._dot.pack(side="left")
-        self.pill_lbl = tk.Label(header, text="", bg=BG, fg=DIM, font=("Segoe UI", 9), anchor="w", cursor="hand2")
-        self.pill_lbl.pack(side="left", padx=(4, 6))
-        self.pill_lbl.bind("<Button-1>", lambda _e: self._set_expanded(True))
+        # ---------------- composer (always visible: collapsed bar, or at the bottom of the drawer)
+        composer = tk.Frame(self._main, bg=BAR)
+        self._composer = composer
+        composer.pack(side="bottom", fill="x")
 
-        close_btn = tk.Label(header, text="✕", bg=PANEL2, fg=DIM, font=("Segoe UI", 9), padx=6, pady=2, cursor="hand2")
-        close_btn.pack(side="right", padx=(4, 0))
-        close_btn.bind("<Button-1>", lambda _e: self._hide())
-        self.btn_expand = tk.Label(header, text="▾", bg=PANEL2, fg=FG, font=("Segoe UI", 9, "bold"), padx=6, pady=2, cursor="hand2")
-        self.btn_expand.pack(side="right", padx=(4, 0))
+        top = tk.Frame(composer, bg=BAR)
+        top.pack(fill="x", padx=14, pady=(9, 1))
+        self._header = top  # legacy alias
+
+        self._logo_lbl = tk.Label(top, bg=BAR, bd=0)
+        self._logo_lbl.pack(side="left")
+        brand = tk.Label(top, text="bemtevi", bg=BAR, fg=FG, font=("Segoe UI", 10, "bold"), cursor="fleur")
+        brand.pack(side="left", padx=(7, 0))
+        self._dot = tk.Canvas(top, width=10, height=10, bg=BAR, highlightthickness=0, bd=0)
+        self._dot.pack(side="left", padx=(9, 0))
+        self._dot_id = self._dot.create_oval(2, 2, 8, 8, fill=DIM, outline="")
+        self.pill_lbl = tk.Label(
+            top, text="", bg=BAR, fg=MUTED, font=("Segoe UI", 9), anchor="w", cursor="fleur",
+        )
+        self.pill_lbl.pack(side="left", padx=(6, 6), fill="x", expand=True)
+
+        # right controls (packed right-to-left)
+        self._menu_btn = tk.Label(
+            top, text="⋯", bg=BAR_HOVER, fg=DIM, font=("Segoe UI", 11, "bold"), padx=8, pady=0, cursor="hand2",
+        )
+        self._menu_btn.pack(side="right", padx=(6, 0))
+        self._menu_btn.bind("<Button-1>", lambda _e: self._show_main_menu())
+        self._menu_btn.bind("<Enter>", lambda _e: self._hover_label(self._menu_btn, True))
+        self._menu_btn.bind("<Leave>", lambda _e: self._hover_label(self._menu_btn, False))
+        self.btn_expand = tk.Label(
+            top, text=tr("bar.conversation") + " ⌃", bg=BAR_HOVER, fg=FG,
+            font=("Segoe UI", 8, "bold"), padx=10, pady=4, cursor="hand2",
+        )
+        self.btn_expand.pack(side="right", padx=(6, 0))
         self.btn_expand.bind("<Button-1>", lambda _e: self._set_expanded(not self.expanded))
-        self.btn_mic = tk.Label(header, text="🎤", bg=PANEL2, fg=FG, font=("Segoe UI", 9), padx=6, pady=2, cursor="hand2")
-        self.btn_mic.pack(side="right", padx=(4, 0))
-        self.btn_mic.bind("<Button-1>", lambda _e: self._toggle_listen())
+        self.btn_expand.bind("<Enter>", lambda _e: self._hover_label(self.btn_expand, True))
+        self.btn_expand.bind("<Leave>", lambda _e: self._hover_label(self.btn_expand, False))
+        self.engine_btn = tk.Label(
+            top, text=ENGINE_LABEL.get(self.engine, "Dive") + " ▾", bg=BAR_HOVER, fg=FG,
+            font=("Segoe UI", 8, "bold"), padx=10, pady=4, cursor="hand2",
+        )
+        self.engine_btn.pack(side="right", padx=(6, 0))
+        self.engine_btn.bind("<Button-1>", lambda _e: self._show_engine_menu())
+        self.engine_btn.bind("<Enter>", lambda _e: self._hover_label(self.engine_btn, True))
+        self.engine_btn.bind("<Leave>", lambda _e: self._hover_label(self.engine_btn, False))
 
-        for w in (grip, title, self.pill_lbl, header):
+        # legacy hidden refs kept for older helpers/scripts
+        self._engine_bar = tk.Frame(composer, bg=BAR)
+        self.status_lbl = self.pill_lbl
+
+        # message composer row (auto-growing text field + mic + send)
+        row = tk.Frame(composer, bg=BAR)
+        row.pack(fill="x", padx=14, pady=(5, 9))
+        self._input_row = row
+        self._input_canvas = tk.Canvas(row, bg=BAR, highlightthickness=0, bd=0, height=self._input_h, cursor="xterm")
+        self._input_canvas.pack(side="left", fill="x", expand=True)
+        self._input_bg_item = self._input_canvas.create_image(0, 0, anchor="nw")
+        self._input_canvas.bind("<Configure>", lambda _e: self._layout_input())
+        self._input_canvas.bind("<Button-1>", lambda _e: self._focus_entry())
+
+        self.entry = tk.Text(
+            self._input_canvas, height=1, bg=BAR_INPUT, fg=FG, insertbackground=ACCENT,
+            selectbackground=BAR_HOVER, selectforeground=FG,
+            relief="flat", bd=0, highlightthickness=0, wrap="word", undo=True,
+            font=("Segoe UI", 11), padx=0, pady=0, spacing1=0, spacing2=0, spacing3=0,
+        )
+        self.entry.bind("<Return>", self._on_entry_return)
+        self.entry.bind("<KP_Enter>", self._on_entry_return)
+        self.entry.bind("<Escape>", self._on_escape)
+        self.entry.bind("<KeyRelease>", lambda _e: self._sync_composer())
+        self.entry.bind("<<Paste>>", lambda _e: self._sync_composer_soon())
+        self.entry.bind("<<Cut>>", lambda _e: self._sync_composer_soon())
+        self.entry.bind("<FocusIn>", self._on_entry_focus_in)
+        self.entry.bind("<FocusOut>", self._on_entry_focus_out)
+        self._entry_win = self._input_canvas.create_window(18, 12, anchor="nw", window=self.entry, width=420, height=28)
+        self._placeholder_lbl = tk.Label(
+            self._input_canvas, text=tr("bar.placeholder"), bg=BAR_INPUT, fg=MUTED,
+            font=("Segoe UI", 11), anchor="w", cursor="xterm",
+        )
+        self._placeholder_lbl.bind("<Button-1>", lambda _e: self._focus_entry())
+        self._placeholder_win = self._input_canvas.create_window(20, 16, anchor="nw", window=self._placeholder_lbl)
+        self._entry_frame = self._input_canvas  # legacy alias
+
+        self.btn_send = tk.Label(row, bg=BAR, bd=0, cursor="hand2")
+        self.btn_send.pack(side="right")
+        self.btn_send.bind("<Button-1>", lambda _e: self._on_send_click())
+        self.btn_send.bind("<Enter>", lambda _e: self._set_hover("send", True))
+        self.btn_send.bind("<Leave>", lambda _e: self._set_hover("send", False))
+        self.btn_mic = tk.Label(row, bg=BAR, bd=0, cursor="hand2")
+        self.btn_mic.pack(side="right", padx=(8, 0))
+        self.btn_mic.bind("<Button-1>", lambda _e: self._toggle_listen())
+        self.btn_mic.bind("<Enter>", lambda _e: self._set_hover("mic", True))
+        self.btn_mic.bind("<Leave>", lambda _e: self._set_hover("mic", False))
+
+        for w in (self._logo_lbl, brand, self.pill_lbl, self._dot, top):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
             w.bind("<ButtonRelease-1>", self._drag_end)
+        for w in (self._logo_lbl, brand, self._dot, self.pill_lbl):
+            try:
+                w.bind("<Double-Button-1>", lambda _e: self._set_expanded(not self.expanded))
+            except Exception:
+                pass
+        composer.bind("<Button-1>", lambda _e: self._focus_entry())
 
-        # ---- body (hidden when collapsed)
-        body = tk.Frame(main, bg=BG)
-        self._body = body
-
-        # engine chips row (only when expanded): lives in the body so the header stays uncluttered
-        self._engine_bar = tk.Frame(body, bg=BG)
-        for eng in ENGINES:
-            b = tk.Label(self._engine_bar, text=ENGINE_LABEL[eng], bg=PANEL, fg=DIM, font=('Segoe UI', 8, 'bold'), padx=7, pady=3, cursor='hand2')
-            b.pack(side='left', padx=(4, 0))
-            b.bind('<Button-1>', lambda _e, e=eng: self._set_engine(e))
-            self.engine_btns[eng] = b
-
-        # second row inside body: status + new/stop buttons
-        bar = tk.Frame(body, bg=BG)
-        self._bar = bar
-        bar.pack(fill="x", padx=10, pady=(0, 4))
-        self.status_lbl = tk.Label(bar, text="", bg=BG, fg=DIM, font=("Segoe UI", 8), anchor="w", justify="left")
-        self.status_lbl.pack(side="left", fill="x", expand=True)
-        self.btn_stop = tk.Label(bar, text="■ parar", bg="#3a1515", fg="#ffb3b3", font=("Segoe UI", 8, "bold"), padx=7, pady=2, cursor="hand2")
-        self.btn_stop.pack(side="right", padx=(4, 0))
-        self.btn_stop.bind("<Button-1>", lambda _e: self._stop_current("parado por você"))
-        self.btn_new = tk.Label(bar, text="＋ nova", bg=PANEL2, fg=FG, font=("Segoe UI", 8), padx=7, pady=2, cursor="hand2")
-        self.btn_new.pack(side="right", padx=(4, 0))
-        self.btn_new.bind("<Button-1>", lambda _e: self._new_chat())
-        self.btn_speak = tk.Label(bar, text="🔊" if self.speak_enabled else "🔇", bg=PANEL2, fg=FG, font=("Segoe UI", 8), padx=7, pady=2, cursor="hand2")
-        self.btn_speak.pack(side="right", padx=(4, 0))
+        # ---------------- drawer (conversation above the composer when expanded)
+        drawer = tk.Frame(self._main, bg=BAR)
+        self._drawer = drawer
+        self._body = drawer  # legacy alias
+        head = tk.Frame(drawer, bg=BAR)
+        head.pack(fill="x", padx=16, pady=(12, 8))
+        self._drawer_title = tk.Label(head, text=tr("bar.conversation"), bg=BAR, fg=FG, font=("Segoe UI", 11, "bold"))
+        self._drawer_title.pack(side="left")
+        self._drawer_sub = tk.Label(head, text="", bg=BAR, fg=MUTED, font=("Segoe UI", 8))
+        self._drawer_sub.pack(side="left", padx=(8, 0), pady=(3, 0))
+        self.btn_speak = tk.Label(
+            head, text="🔊" if self.speak_enabled else "🔇", bg=BAR_HOVER, fg=FG,
+            font=("Segoe UI", 8), padx=8, pady=3, cursor="hand2",
+        )
+        self.btn_speak.pack(side="right", padx=(6, 0))
         self.btn_speak.bind("<Button-1>", lambda _e: self._toggle_speak())
+        self.btn_stop = tk.Label(
+            head, text=tr("bar.stop"), bg=BAR_HOVER, fg=MUTED, font=("Segoe UI", 8, "bold"),
+            padx=9, pady=3, cursor="hand2",
+        )
+        self.btn_stop.pack(side="right", padx=(6, 0))
+        self.btn_stop.bind("<Button-1>", lambda _e: self._stop_current("parado por você"))
+        self.btn_new = tk.Label(
+            head, text=tr("bar.new"), bg=BAR_HOVER, fg=FG, font=("Segoe UI", 8, "bold"),
+            padx=9, pady=3, cursor="hand2",
+        )
+        self.btn_new.pack(side="right")
+        self.btn_new.bind("<Button-1>", lambda _e: self._new_chat())
 
-        # transcript (Text + scrollbar)
-        tf = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
-        tf.pack(fill="both", expand=True, padx=10)
+        bar = tk.Frame(drawer, bg=BAR)
+        self._bar = bar
+
+        tf = tk.Frame(drawer, bg=BORDER, padx=1, pady=1)
+        tf.pack(fill="both", expand=True, padx=14, pady=(0, 6))
+        self._text_frame = tf
+        txt_wrap = tk.Frame(tf, bg=BAR_INPUT)
+        txt_wrap.pack(fill="both", expand=True)
         self.text = tk.Text(
-            tf, bg=PANEL, fg=FG, bd=0, padx=8, pady=8, wrap="word", font=("Segoe UI", 10),
-            cursor="arrow", insertwidth=0, state="disabled", highlightthickness=0, spacing1=0, spacing3=0,
+            txt_wrap, bg=BAR_INPUT, fg=FG, bd=0, padx=14, pady=10, wrap="word",
+            font=("Segoe UI", 10), cursor="arrow", insertwidth=0, state="disabled",
+            highlightthickness=0, spacing1=0, spacing3=0, selectbackground=BAR_HOVER, selectforeground=FG,
         )
-        sb = tk.Scrollbar(tf, command=self.text.yview, width=10, bg=PANEL, troughcolor=PANEL, bd=0, relief="flat", highlightthickness=0)
-        self.text.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
         self.text.pack(side="left", fill="both", expand=True)
-        self.text.tag_configure("user", background=USER_BG, foreground="#eef4ff", lmargin1=96, lmargin2=96, rmargin=4, spacing1=5, spacing3=5)
-        self.text.tag_configure("assistant", foreground=FG, lmargin1=4, lmargin2=4, rmargin=64, spacing1=5, spacing3=3)
-        self.text.tag_configure("chip", foreground=DIM, font=("Consolas", 8), lmargin1=8, lmargin2=8, rmargin=4, spacing1=1, spacing3=1)
-        self.text.tag_configure("chip_ok", foreground="#7aa88a", font=("Consolas", 8), lmargin1=8, lmargin2=8, spacing1=1, spacing3=1)
-        self.text.tag_configure("chip_warn", foreground=WARN, font=("Consolas", 8), lmargin1=8, lmargin2=8, spacing1=1, spacing3=1)
-        self.text.tag_configure("chip_err", foreground=ERR, font=("Consolas", 8), lmargin1=8, lmargin2=8, spacing1=1, spacing3=1)
-        self.text.tag_configure("error", foreground=ERR, lmargin1=4, lmargin2=4, rmargin=48, spacing1=5, spacing3=4)
-        self.text.tag_configure("note", foreground=DIM, font=("Segoe UI", 9), lmargin1=4, lmargin2=4, spacing1=4, spacing3=2)
+        self.text.bind("<MouseWheel>", self._on_text_wheel)
+        self._configure_text_tags()
 
-        # inline confirmation bar (hidden unless a confirmation is pending)
-        self.confirm_bar = tk.Frame(body, bg="#3a2a00", padx=10, pady=8)
-        self.confirm_lbl = tk.Label(self.confirm_bar, text="", bg="#3a2a00", fg="#fff4d6", font=("Segoe UI", 9, "bold"), anchor="w", justify="left", wraplength=self._w - 150)
-        self.confirm_lbl.pack(side="left", fill="x", expand=True)
-        no_b = tk.Label(self.confirm_bar, text="Não (Esc)", bg="#2a2d35", fg=FG, font=("Segoe UI", 8), padx=7, pady=3, cursor="hand2")
-        no_b.pack(side="right", padx=(4, 0))
-        no_b.bind("<Button-1>", lambda _e: self._resolve_confirm(False))
-        yes_b = tk.Label(self.confirm_bar, text="Sim (Enter)", bg=ACCENT, fg="#201600", font=("Segoe UI", 8, "bold"), padx=7, pady=3, cursor="hand2")
-        yes_b.pack(side="right", padx=(4, 0))
-        yes_b.bind("<Button-1>", lambda _e: self._resolve_confirm(True))
+        # inline confirmation bar (legacy, hidden; confirmations use the floating capsule)
+        self.confirm_bar = tk.Frame(drawer, bg="#3a2a00", padx=10, pady=8)
+        self.confirm_lbl = tk.Label(self.confirm_bar, text="", bg="#3a2a00", fg="#fff4d6", font=("Segoe UI", 9, "bold"))
 
-        # input row
-        footer = tk.Frame(body, bg=BG, padx=10, pady=8)
-        footer.pack(fill="x")
-        self._entry_frame = tk.Frame(footer, bg=PANEL2, highlightthickness=1, highlightbackground=BORDER)
-        self._entry_frame.pack(side="left", fill="x", expand=True)
-        self.entry = tk.Entry(
-            self._entry_frame, bg=PANEL2, fg=FG, insertbackground=ACCENT, relief="flat", bd=0,
-            font=("Segoe UI", 10), highlightthickness=0,
+        # optional orb compact style (popup.compact_style = orb)
+        self._orb_frame = tk.Frame(self._canvas, bg=BAR_SHADOW)
+        self._orb_canvas = tk.Canvas(
+            self._orb_frame, width=76, height=76, bg=BAR_SHADOW, highlightthickness=0, bd=0, cursor="hand2",
         )
-        self.entry.pack(fill="x", padx=8, pady=7)
-        self.entry.bind("<Return>", self._on_entry_return)
-        self.entry.bind("<Escape>", self._on_escape)
-        send_btn = tk.Label(footer, text="➤", bg=ACCENT, fg="#1a1200", font=("Segoe UI", 11, "bold"), padx=12, pady=6, cursor="hand2")
-        send_btn.pack(side="right", padx=(6, 0))
-        send_btn.bind("<Button-1>", lambda _e: self._send_from_entry())
-        hint = tk.Label(body, text='Enter envia · mãos livres: diga "oi bemtevi" · Ctrl+Alt+Espaço (segurar) · Ctrl+Alt+B abre/fecha', bg=BG, fg="#5f677a", font=("Segoe UI", 7))
-        hint.pack(fill="x", padx=12, pady=(0, 6))
-
-        # ---- orb compact style (shown only when collapsed + compact_style == 'orb')
-        self._orb_frame = tk.Frame(main, bg=BG)
-        self._orb_canvas = tk.Canvas(self._orb_frame, width=76, height=76, bg=BG, highlightthickness=0, bd=0, cursor='hand2')
         self._orb_canvas.pack()
-        self._orb_outer = self._orb_canvas.create_oval(6, 6, 70, 70, fill=PANEL, outline=BORDER, width=3)
-        self._orb_inner = self._orb_canvas.create_oval(14, 14, 62, 62, fill=PANEL2, outline='')
-        self._orb_glyph = self._orb_canvas.create_text(38, 36, text='🐦', fill=FG, font=('Segoe UI Emoji', 24))
-        self._orb_dot = self._orb_canvas.create_oval(52, 54, 66, 68, fill=ACCENT, outline=BG, width=2)
-        self._orb_canvas.bind('<ButtonPress-1>', self._orb_drag_start)
-        self._orb_canvas.bind('<B1-Motion>', self._orb_drag_move)
-        self._orb_canvas.bind('<ButtonRelease-1>', self._orb_drag_end)
-        self._orb_canvas.bind('<Button-3>', self._orb_menu)
+        self._orb_outer = self._orb_canvas.create_oval(5, 5, 71, 71, fill=PANEL, outline=ACCENT, width=3)
+        self._orb_inner = self._orb_canvas.create_oval(14, 14, 62, 62, fill=PANEL2, outline="")
+        self._orb_glyph = self._orb_canvas.create_text(38, 36, text="🐦", fill=FG, font=("Segoe UI Emoji", 24))
+        self._orb_dot = self._orb_canvas.create_oval(51, 53, 65, 67, fill=ACCENT, outline=BAR_SHADOW, width=2)
+        self._orb_canvas.bind("<ButtonPress-1>", self._orb_drag_start)
+        self._orb_canvas.bind("<B1-Motion>", self._orb_drag_move)
+        self._orb_canvas.bind("<ButtonRelease-1>", self._orb_drag_end)
+        self._orb_canvas.bind("<Button-3>", self._orb_menu)
         self._orb_menu_obj = tk.Menu(
-            self.root, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground='#1a1200', font=('Segoe UI', 9)
+            self.root, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=ACCENT_FG,
+            font=("Segoe UI", 9),
         )
-        self._orb_menu_obj.add_command(label=tr('tray.console', self._lang()), command=lambda: self._spawn_cli('console'))
-        self._orb_menu_obj.add_command(label=tr('tray.settings', self._lang()), command=lambda: self._spawn_cli('settings'))
-        self._orb_menu_obj.add_command(label=tr('tray.onboard', self._lang()), command=lambda: self._spawn_cli('onboard'))
+        self._orb_menu_obj.add_command(label=tr("bar.conversation"), command=lambda: self._set_expanded(True))
+        self._orb_menu_obj.add_command(label=tr("tray.console"), command=lambda: self._spawn_cli("console"))
+        self._orb_menu_obj.add_command(label=tr("tray.settings"), command=lambda: self._spawn_cli("settings"))
+        self._orb_menu_obj.add_command(label=tr("tray.onboard"), command=lambda: self._spawn_cli("onboard"))
         self._orb_menu_obj.add_separator()
-        self._orb_menu_obj.add_command(label=tr('tray.listen', self._lang()), command=self._on_listen_hotkey)
-        self._orb_menu_obj.add_command(label=tr('tray.stop', self._lang()), command=lambda: self._stop_current('Parado (orbe)'))
+        self._orb_menu_obj.add_command(label=tr("tray.listen"), command=self._on_listen_hotkey)
+        self._orb_menu_obj.add_command(label=tr("tray.stop"), command=lambda: self._stop_current("Parado (orbe)"))
         self._orb_menu_obj.add_separator()
-        self._orb_menu_obj.add_command(label=tr('tray.quit', self._lang()), command=self._quit)
+        self._orb_menu_obj.add_command(label=tr("tray.quit"), command=self._quit)
 
-        try:
-            from .ui import rounded_window
-
-            rounded_window(self.root)
-        except Exception:
-            pass
+        # engine picker + main menu
+        self._engine_menu_obj = tk.Menu(
+            self.root, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=ACCENT_FG,
+            font=("Segoe UI", 9),
+        )
+        for eng in ENGINES:
+            self._engine_menu_obj.add_command(label=ENGINE_LABEL[eng], command=lambda e=eng: self._set_engine(e))
+        self._main_menu_obj = tk.Menu(
+            self.root, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=ACCENT_FG,
+            font=("Segoe UI", 9),
+        )
+        self._main_menu_obj.add_command(
+            label=tr("bar.conversation") + " / " + tr("bar.collapse"),
+            command=lambda: self._set_expanded(not self.expanded),
+        )
+        self._main_menu_obj.add_command(label=tr("tray.console"), command=lambda: self._spawn_cli("console"))
+        self._main_menu_obj.add_command(label=tr("tray.settings"), command=lambda: self._spawn_cli("settings"))
+        self._main_menu_obj.add_command(label=tr("tray.onboard"), command=lambda: self._spawn_cli("onboard"))
+        self._main_menu_obj.add_separator()
+        self._main_menu_obj.add_command(label=tr("bar.hide"), command=self._hide)
+        self._main_menu_obj.add_command(label=tr("tray.quit"), command=self._quit)
 
         root.bind("<Escape>", self._on_escape)
         from .core.annotations import AnnotationLayer
 
         self._ann_layer = AnnotationLayer(root, tk)
         self._restore_position()
+        self._paint_controls()
         self._refresh_engine_ui()
+        self._sync_composer()
         self._set_expanded(self._want_expanded, first=True)
-        self._add_assistant("Pronto. Diga ou digite o que você quer fazer no computador — eu opero e mostro cada passo aqui.", tag="note")
+        self._add_assistant(
+            "Pergunte ou diga o que fazer no computador — eu opero e mostro cada passo aqui.", tag="note",
+        )
+
+    def _configure_text_tags(self) -> None:
+        dark = self.theme_name != "daylight"
+        user_fg = "#f2f6ff" if dark else FG
+        mono = ("Cascadia Mono", 8)
+        self.text.tag_configure(
+            "user", background=USER_BG, foreground=user_fg, font=("Segoe UI", 10), justify="right",
+            lmargin1=230, lmargin2=230, rmargin=16, spacing1=8, spacing3=8,
+        )
+        self.text.tag_configure(
+            "assistant", foreground=FG, font=("Segoe UI", 10), lmargin1=6, lmargin2=6, rmargin=104,
+            spacing1=8, spacing3=6,
+        )
+        self.text.tag_configure("chip", foreground=MUTED, font=mono, lmargin1=10, lmargin2=10, rmargin=6, spacing1=2, spacing3=2)
+        self.text.tag_configure(
+            "chip_ok", foreground=mix(OK, DIM, 0.35), font=mono, lmargin1=10, lmargin2=10, rmargin=6, spacing1=2, spacing3=2,
+        )
+        self.text.tag_configure("chip_warn", foreground=WARN, font=mono, lmargin1=10, lmargin2=10, rmargin=6, spacing1=2, spacing3=2)
+        self.text.tag_configure("chip_err", foreground=ERR, font=mono, lmargin1=10, lmargin2=10, rmargin=6, spacing1=2, spacing3=2)
+        self.text.tag_configure(
+            "error", foreground=ERR, font=("Segoe UI", 10), lmargin1=6, lmargin2=6, rmargin=80, spacing1=8, spacing3=6,
+        )
+        self.text.tag_configure(
+            "note", foreground=MUTED, font=("Segoe UI", 9), lmargin1=6, lmargin2=6, rmargin=80, spacing1=6, spacing3=4,
+        )
+
+    # ------------------------------------------------------------------ composer / painter helpers
+    def _photo(self, key: str, maker) -> Any:
+        photo = self._images.get(key)
+        if photo is None:
+            from PIL import ImageTk
+
+            photo = ImageTk.PhotoImage(maker())
+            self._images[key] = photo
+        return photo
+
+    def _hover_label(self, widget, inside: bool) -> None:
+        try:
+            widget.configure(bg=mix(BAR_HOVER, FG, 0.10) if inside else BAR_HOVER)
+        except Exception:
+            pass
+
+    def _set_hover(self, which: str, on: bool) -> None:
+        if which == "mic":
+            self._mic_hover = bool(on)
+        elif which == "send":
+            self._send_hover = bool(on)
+        self._paint_controls()
+
+    def _paint_controls(self) -> None:
+        if getattr(self, "root", None) is None or self._logo_lbl is None:
+            return
+        try:
+            pal = getattr(self, "_pal", None) or palette(self.theme_name)
+            logo = self._photo("logo", lambda: bar_ui.orb_logo(26, pal))
+            self._logo_lbl.configure(image=logo)
+            self._logo_lbl.image = logo
+            try:
+                content = self.entry.get("1.0", "end-1c").strip()
+            except Exception:
+                content = ""
+            listening = bool(self._listening or self._transcribing)
+            recording = bool(self._listening)
+            mkey = f"mic:{int(listening)}:{int(recording)}:{int(self._mic_hover)}"
+            mimg = self._photo(
+                mkey, lambda: bar_ui.mic_icon(38, pal, listening=listening, recording=recording, hover=self._mic_hover),
+            )
+            self.btn_mic.configure(image=mimg)
+            self.btn_mic.image = mimg
+            stop_mode = bool(self.busy and not content)
+            enabled = bool(content) or stop_mode
+            mode = "stop" if stop_mode else "send"
+            skey = f"send:{mode}:{int(enabled)}:{int(self._send_hover)}"
+            simg = self._photo(
+                skey, lambda: bar_ui.send_icon(38, pal, mode=mode, enabled=enabled, hover=self._send_hover),
+            )
+            self.btn_send.configure(image=simg)
+            self.btn_send.image = simg
+        except Exception:
+            pass
+
+    def _show_engine_menu(self) -> None:
+        try:
+            self._engine_menu_obj.tk_popup(
+                self.engine_btn.winfo_rootx(), self.engine_btn.winfo_rooty() + self.engine_btn.winfo_height() + 2,
+            )
+        except Exception:
+            pass
+
+    def _show_main_menu(self) -> None:
+        try:
+            self._main_menu_obj.tk_popup(
+                self._menu_btn.winfo_rootx(), self._menu_btn.winfo_rooty() + self._menu_btn.winfo_height() + 2,
+            )
+        except Exception:
+            pass
+
+    def _focus_entry(self) -> None:
+        try:
+            self.entry.focus_set()
+        except Exception:
+            pass
+
+    def _on_send_click(self) -> None:
+        try:
+            empty = not self.entry.get("1.0", "end-1c").strip()
+        except Exception:
+            empty = True
+        if self.busy and empty:
+            self._stop_current("parado por você")
+        else:
+            self._send_from_entry()
+
+    def _on_entry_focus_in(self, _event=None) -> None:
+        self._focus_in = True
+        self._layout_input()
+
+    def _on_entry_focus_out(self, _event=None) -> None:
+        self._focus_in = False
+        self._layout_input()
+
+    def _sync_composer_soon(self) -> None:
+        try:
+            self.root.after_idle(self._sync_composer)
+        except Exception:
+            pass
+
+    def _sync_composer(self, _event=None) -> None:
+        if getattr(self, "entry", None) is None or getattr(self, "root", None) is None:
+            return
+        try:
+            text = self.entry.get("1.0", "end-1c")
+        except Exception:
+            text = ""
+        empty = not text.strip()
+        try:
+            if empty:
+                self._placeholder_lbl.configure(text=tr("bar.placeholder"))
+                self._input_canvas.itemconfigure(self._placeholder_win, state="normal")
+            else:
+                self._input_canvas.itemconfigure(self._placeholder_win, state="hidden")
+        except Exception:
+            pass
+        old_lines = int(getattr(self, "_composer_lines", 1) or 1)
+        lines = 1
+        try:
+            self.entry.update_idletasks()
+            res = self.entry.count("1.0", "end-1c", "displaylines")
+            val = res[0] if isinstance(res, (tuple, list)) else res
+            logical = int(text.count("\n") + 1)
+            lines = max(1, min(4, max(int(val or 0), logical)))
+        except Exception:
+            lines = max(1, min(4, int(text.count("\n") + 1)))
+        self._composer_lines = lines
+        entry_h = max(28, lines * 21 + 2)
+        self._input_h = entry_h + 24
+        try:
+            if int(float(self._input_canvas.cget("height"))) != self._input_h:
+                self._input_canvas.configure(height=self._input_h)
+        except Exception:
+            pass
+        self._layout_input(entry_h=entry_h)
+        self._paint_controls()
+        if lines != old_lines and not self._closed and self.root.winfo_exists():
+            try:
+                self.root.after_idle(self._place)
+            except Exception:
+                pass
+
+    def _layout_input(self, entry_h: int | None = None) -> None:
+        if getattr(self, "_input_canvas", None) is None:
+            return
+        entry_h = int(entry_h or max(28, self._composer_lines * 21 + 2))
+        canvas_h = int(getattr(self, "_input_h", entry_h + 24))
+        try:
+            w = int(self._input_canvas.winfo_width())
+        except Exception:
+            w = 0
+        if w <= 4:
+            w = max(200, int(self._w) - 28 - 38 * 2 - 16 - 20)
+        key = (w, canvas_h, bool(self._focus_in))
+        try:
+            if getattr(self, "_input_key", None) != key:
+                from PIL import ImageTk
+
+                pal = getattr(self, "_pal", None) or palette(self.theme_name)
+                img = bar_ui.input_surface(w, canvas_h, pal, focus=bool(self._focus_in))
+                self._input_photo = ImageTk.PhotoImage(img)
+                self._input_canvas.itemconfigure(self._input_bg_item, image=self._input_photo)
+                self._input_canvas.coords(self._input_bg_item, 0, 0)
+                self._input_key = key
+            self._input_canvas.itemconfigure(self._entry_win, width=max(80, w - 36), height=max(24, entry_h - 2))
+            self._placeholder_lbl.configure(text=tr("bar.placeholder"))
+            self._input_canvas.coords(self._placeholder_win, 22, 12 + max(0, (entry_h - 22) // 2))
+        except Exception:
+            pass
+
+    def _update_drawer_header(self) -> None:
+        if getattr(self, "_drawer_title", None) is None:
+            return
+        try:
+            self._drawer_title.configure(text=tr("bar.conversation") + " · " + ENGINE_LABEL.get(self.engine, self.engine))
+            sub = {
+                "dive": str(self.planner or ""),
+                "opencode": str(self.cfg.get("popup.opencode_agent", "") or "opencode run"),
+                "hermes": "hermes chat",
+                "claude-code": str(self.cfg.get("popup.claude_model", "") or "claude -p"),
+                "live": "realtime",
+            }.get(self.engine, "")
+            self._drawer_sub.configure(text=str(sub)[:48])
+        except Exception:
+            pass
+
+    def _scroll_transcript_end(self) -> None:
+        try:
+            self.text.see("end")
+        except Exception:
+            pass
+
+    def _on_text_wheel(self, event) -> str:
+        try:
+            self.text.yview_scroll(-3 if getattr(event, "delta", 0) > 0 else 3, "units")
+        except Exception:
+            pass
+        return "break"
 
     # ------------------------------------------------------------------ drag / position
     def _drag_start(self, event) -> None:
@@ -489,11 +874,19 @@ class PopupChat(BaseHUD):
         self._drag["y"] = event.y_root - self.root.winfo_y()
 
     def _drag_move(self, event) -> None:
-        nx = max(0, event.x_root - self._drag["x"])
-        ny = max(0, event.y_root - self._drag["y"])
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        ww, hh = max(80, self.root.winfo_width()), max(40, self.root.winfo_height())
+        nx = max(0, min(event.x_root - self._drag["x"], max(0, sw - ww)))
+        ny = max(0, min(event.y_root - self._drag["y"], max(0, sh - hh)))
         self.root.geometry(f"+{int(nx)}+{int(ny)}")
+        if not self._use_orb():
+            self._pos = (int(nx), int(ny))
 
     def _drag_end(self, _event) -> None:
+        try:
+            self._pos = (int(self.root.winfo_x()), int(self.root.winfo_y()))
+        except Exception:
+            pass
         self._save_position()
 
     def _lang(self) -> str:
@@ -513,90 +906,168 @@ class PopupChat(BaseHUD):
                 data = {}
             if self._use_orb():
                 data["orb_x"], data["orb_y"] = int(self.root.winfo_x()), int(self.root.winfo_y())
-            else:
-                data["x"], data["y"] = int(self.root.winfo_x()), int(self.root.winfo_y())
+            elif getattr(self, "_last_mode", None) == "bar":
+                x, y = getattr(self, "_pos", (self.root.winfo_x(), self.root.winfo_y()))
+                data["bar_x"], data["bar_y"] = int(x), int(y)
+                data["bar_style"] = "skydive"
             _ui_file().write_text(json.dumps(data), encoding="utf-8")
         except Exception:
             pass
 
     def _restore_position(self) -> None:
-        x = y = None
-        orb_pos: tuple[int, int] | None = None
+        d: dict[str, Any] = {}
         try:
-            d = json.loads(_ui_file().read_text(encoding="utf-8"))
-            x, y = int(d.get("x")), int(d.get("y"))
-            if d.get("orb_x") is not None and d.get("orb_y") is not None:
-                orb_pos = (int(d["orb_x"]), int(d["orb_y"]))
+            loaded = json.loads(_ui_file().read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                d = loaded
+        except Exception:
+            d = {}
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        w = int(self._w)
+        h = max(112, int(self._composer_height()))
+        x, y = d.get("bar_x"), d.get("bar_y")
+        if d.get("bar_style") == "skydive" and x is not None and y is not None:
+            try:
+                x, y = int(x), int(y)
+                x = max(6, min(x, max(6, sw - w - 6)))
+                y = max(6, min(y, max(6, sh - h - 6)))
+            except Exception:
+                x = y = None
+        else:
+            x = y = None
+        if x is None or y is None:
+            # Skydive-style default: bottom-center, floating just above the taskbar.
+            x = max(6, (sw - w) // 2)
+            y = max(6, sh - h - 54)
+        self._pos = (int(x), int(y))
+        ox, oy = d.get("orb_x"), d.get("orb_y")
+        try:
+            if ox is not None and oy is not None:
+                self._orb_pos = (int(ox), int(oy))
+            else:
+                raise ValueError
+        except Exception:
+            self._orb_pos = (max(8, sw - 104), max(8, sh - 156))
+
+    def _composer_height(self) -> int:
+        try:
+            self._composer.update_idletasks()
+            return int(self._composer.winfo_reqheight()) + 20
+        except Exception:
+            return 112
+
+    def _estimated_height(self) -> int:
+        comp = self._composer_height()
+        if self.expanded:
+            return max(int(self._h), comp + 260)
+        return comp
+
+    def _layout_card(self, w: int, h: int) -> None:
+        if self._use_orb():
+            try:
+                self._canvas.itemconfigure(self._bg_item, state="hidden")
+            except Exception:
+                pass
+            try:
+                self._main.place_forget()
+            except Exception:
+                pass
+            self._orb_frame.place(x=0, y=0, width=76, height=76)
+            self._orb_frame.lift()
+            return
+        try:
+            self._orb_frame.place_forget()
         except Exception:
             pass
-        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        if x is None or y is None:
-            x, y = max(0, (sw - self._w) // 2), 22
-        x = min(max(0, x), max(0, sw - self._w))
-        y = min(max(0, y), max(0, sh - 120))
-        self._pos = (x, y)
-        self._orb_pos = orb_pos or (max(8, sw - 104), max(8, sh - 156))
+        key = (int(w), int(h), str(self.theme_name))
+        try:
+            if getattr(self, "_bg_key", None) != key:
+                from PIL import ImageTk
+
+                pal = getattr(self, "_pal", None) or palette(self.theme_name)
+                img = bar_ui.card_surface(int(w), int(h), 24, pal)
+                self._bg_photo = ImageTk.PhotoImage(img)
+                self._canvas.itemconfigure(self._bg_item, image=self._bg_photo)
+                self._bg_key = key
+            self._canvas.itemconfigure(self._bg_item, state="normal")
+            self._canvas.coords(self._bg_item, 0, 0)
+            self._main.place(x=10, y=10, width=max(80, int(w) - 20), height=max(40, int(h) - 20))
+            self._main.lift()
+        except Exception:
+            pass
 
     def _place(self) -> None:
-        if self._use_orb():
+        if self.root is None:
+            return
+        try:
             sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        except Exception:
+            return
+        if self._use_orb():
             ox, oy = getattr(self, "_orb_pos", None) or (max(8, sw - 104), max(8, sh - 156))
             ox = max(0, min(int(ox), max(0, sw - 76)))
             oy = max(0, min(int(oy), max(0, sh - 76)))
+            self._orb_pos = (ox, oy)
             self.root.geometry(f"76x76+{ox}+{oy}")
+            self._last_size = (76, 76)
+            self._last_mode = "orb"
+            self._layout_card(76, 76)
             return
-        h = self._h if self.expanded else self._header_h()
-        w = self._w if self.expanded else self._pill_w
-        x, y = getattr(self, "_pos", (40, 22))
+        w = int(self._w)
+        try:
+            h = int(self._estimated_height())
+        except Exception:
+            h = int(getattr(self, "_h", 640) if self.expanded else 116)
+        h = max(100, min(h, max(160, sh - 70)))
+        x, y = getattr(self, "_pos", (max(6, (sw - w) // 2), max(6, sh - h - 54)))
+        prev = getattr(self, "_last_size", None)
+        prev_mode = getattr(self, "_last_mode", None)
+        if prev and prev_mode == "bar" and prev[0] == w:
+            # Keep the bottom edge anchored while the composer grows/shrinks or the drawer opens/closes.
+            y = int(y) + int(prev[1]) - h
+        x = max(6, min(int(x), max(6, sw - w - 6)))
+        y = max(6, min(int(y), max(6, sh - h - 6)))
+        self._pos = (x, y)
         self.root.geometry(f"{w}x{h}+{x}+{y}")
-        self.root.update_idletasks()
+        self._last_size = (w, h)
+        self._last_mode = "bar"
+        self._layout_card(w, h)
+        try:
+            self.root.update_idletasks()
+        except Exception:
+            pass
         self._position_subtitle()
 
     def _header_h(self) -> int:
-        try:
-            self.root.update_idletasks()
-            return max(38, self._header.winfo_reqheight() + 2)
-        except Exception:
-            return 38
+        return 40
 
     # ------------------------------------------------------------------ visibility / expand
     def _set_expanded(self, flag: bool, first: bool = False) -> None:
         self.expanded = bool(flag)
-        orb = self._use_orb()
         try:
-            if orb:
-                if self._orb_frame is not None and self._orb_frame.winfo_manager() != "pack":
-                    self._orb_frame.pack(fill="both", expand=True)
-                if self._header.winfo_manager() == "pack":
-                    self._header.pack_forget()
-                if self._body.winfo_manager() == "pack":
-                    self._body.pack_forget()
-                self._update_orb()
+            if self.expanded:
+                if self._drawer.winfo_manager() != "pack":
+                    self._drawer.pack(side="top", fill="both", expand=True, before=self._composer)
+                if self._composer.winfo_manager() != "pack":
+                    self._composer.pack(side="bottom", fill="x")
             else:
-                if self._orb_frame is not None and self._orb_frame.winfo_manager() == "pack":
-                    self._orb_frame.pack_forget()
-                if self._header.winfo_manager() != "pack":
-                    self._header.pack(fill="x")
-                if self.expanded:
-                    if self._engine_bar.winfo_manager() != "pack":
-                        self._engine_bar.pack(fill="x", padx=10, pady=(6, 2), before=self._bar)
-                    if self._body.winfo_manager() != "pack":
-                        self._body.pack(fill="both", expand=True)
-                else:
-                    if self._body.winfo_manager() == "pack":
-                        self._body.pack_forget()
-                    if self._engine_bar.winfo_manager() == "pack":
-                        self._engine_bar.pack_forget()
+                if self._drawer.winfo_manager() == "pack":
+                    self._drawer.pack_forget()
+                if self._composer.winfo_manager() != "pack":
+                    self._composer.pack(side="bottom", fill="x")
         except Exception:
             pass
-        self._place()
         try:
-            self.btn_expand.configure(text="▴" if self.expanded else "▾")
+            self.btn_expand.configure(text=(tr("bar.collapse") + " ⌄") if self.expanded else (tr("bar.conversation") + " ⌃"))
         except Exception:
             pass
-        self._position_subtitle()
+        self._update_drawer_header()
+        self._place()
         if self.expanded and not first:
-            self._show(expand=False)
+            self._show(expand=False, focus=True)
+            self._scroll_transcript_end()
+        elif not first and not self.expanded:
+            self._hide_subtitle()
 
     # ------------------------------------------------------------------ orb style / tray / shortcuts
     def _orb_menu(self, event) -> None:
@@ -696,27 +1167,13 @@ class PopupChat(BaseHUD):
             return
         try:
             import pystray
-            from PIL import Image, ImageDraw, ImageFont
         except Exception:
             return
         trf = self._tray_lang()
         lang = self._lang()
 
         def _img():
-            img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-            d = ImageDraw.Draw(img)
-            d.ellipse((2, 2, 62, 62), fill=(14, 16, 20, 255), outline=(255, 176, 0, 255), width=3)
-            drawn = False
-            try:
-                font = ImageFont.truetype("seguiemj.ttf", 36)
-                d.text((32, 33), "🐦", font=font, anchor="mm", embedded_color=True)
-                drawn = True
-            except Exception:
-                drawn = False
-            if not drawn:
-                d.ellipse((20, 20, 44, 44), fill=(255, 176, 0, 255))
-                d.polygon([(44, 28), (56, 32), (44, 36)], fill=(255, 176, 0, 255))
-            return img
+            return bar_ui.app_icon(64, palette(self.theme_name))
 
         def _item(label_key: str, action: str, default: bool = False):
             return pystray.MenuItem(trf(label_key, lang), lambda _icon, _item: self.q.put((action, None)), default=default)
@@ -748,14 +1205,15 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
 
-    def _show(self, expand: bool = True) -> None:
+    def _show(self, expand: bool = True, focus: bool = True, activate: bool = True) -> None:
         if expand and not self.expanded:
             self._set_expanded(True)
         self.root.deiconify()
         self.root.attributes("-topmost", True)
         self.root.lift()
+        self._ensure_taskbar_button()
         self._exclude_capture(self.root)
-        if IS_WINDOWS:
+        if activate and IS_WINDOWS:
             try:
                 from .core.windows import bring_to_front
 
@@ -766,9 +1224,29 @@ class PopupChat(BaseHUD):
                 bring_to_front(hwnd, wait_s=0.25)
             except Exception:
                 pass
-        try:
-            if expand and self.expanded:
+        if focus:
+            try:
                 self.entry.focus_set()
+            except Exception:
+                pass
+
+    def _ensure_taskbar_button(self) -> None:
+        """Give the borderless bar a real taskbar button + icon (Windows), like a regular app window."""
+        if not IS_WINDOWS:
+            return
+        try:
+            import ctypes
+
+            self.root.update_idletasks()
+            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+            ex = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
+            new_ex = (ex & ~0x00000080) | 0x00040000  # drop WS_EX_TOOLWINDOW, add WS_EX_APPWINDOW
+            if new_ex != ex:
+                ctypes.windll.user32.SetWindowLongW(hwnd, -20, new_ex)
+                ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0037)
+            if getattr(self, "_taskbar_hwnd", None) != hwnd or getattr(self, "_taskbar_tab_ok", False) is False:
+                self._taskbar_hwnd = hwnd
+                self._taskbar_tab_ok = _add_taskbar_tab(hwnd)
         except Exception:
             pass
 
@@ -836,8 +1314,8 @@ class PopupChat(BaseHUD):
     # ------------------------------------------------------------------ header/status/engine UI
     def _idle_hint(self) -> str:
         if self.listen_enabled:
-            return 'diga "oi bemtevi"'
-        return "Ctrl+Alt+Espaço p/ falar"
+            return tr("bar.ready_voice")
+        return tr("bar.ready")
 
     def _start_listen_anim(self, base: str) -> None:
         self._anim_base = base or "Ouvindo"
@@ -872,7 +1350,7 @@ class PopupChat(BaseHUD):
             self._anim_job = None
 
     def _set_status(self, text: str, state: str = "info") -> None:
-        color = {"info": DIM, "working": ACCENT, "listening": "#ff5d5d", "ok": OK, "error": ERR, "confirm": WARN}.get(state, DIM)
+        color = {"info": MUTED, "working": ACCENT, "listening": "#ff6b6b", "ok": OK, "error": ERR, "confirm": WARN}.get(state, MUTED)
         if state == "listening":
             self._start_listen_anim(str(text).split("(")[0].strip().rstrip("… .") or "Ouvindo")
         else:
@@ -882,30 +1360,26 @@ class PopupChat(BaseHUD):
         for pre in ("bemtevi: ", "bemtevi está ", "bemtevi "):
             if short.startswith(pre):
                 short = short[len(pre):]
-        short = short.replace("pensando…", "pensando…").strip("… ")
-        if len(short) > 34:
-            short = short[:33] + "…"
+        short = short.strip("… ")
+        if len(short) > 66:
+            short = short[:65] + "…"
         self._status_state = state
         self._status_text = t
         try:
-            self.status_lbl.configure(text=t[:130], fg=color)
-            self.pill_lbl.configure(text=short, fg=color if state != "info" else DIM)
-            self._dot.configure(fg=color)
+            self.pill_lbl.configure(text=short, fg=color if state != "info" else MUTED)
+            if self._dot is not None and getattr(self, "_dot_id", None) is not None:
+                self._dot.itemconfigure(self._dot_id, fill=color)
         except Exception:
             pass
         self._update_orb()
 
     def _refresh_engine_ui(self) -> None:
-        for eng, b in self.engine_btns.items():
-            active = eng == self.engine
-            try:
-                b.configure(bg=ACCENT if active else PANEL, fg="#1a1200" if active else DIM)
-            except Exception:
-                pass
         try:
-            self.btn_mic.configure(bg="#1d3a26" if self.listen_enabled else PANEL2, fg="#9ff0b5" if self.listen_enabled else DIM)
+            self.engine_btn.configure(text=f"{ENGINE_LABEL.get(self.engine, self.engine)} ▾")
         except Exception:
             pass
+        self._update_drawer_header()
+        self._paint_controls()
         self._set_status(self._idle_hint(), "info")
 
     def _set_engine(self, eng: str) -> None:
@@ -915,8 +1389,13 @@ class PopupChat(BaseHUD):
             self._add_chip("pare a tarefa atual antes de trocar de motor (■ parar ou Esc×2)", "chip_warn")
             return
         self.engine = eng
+        try:
+            self.cfg.set("popup.engine", eng)
+            self.cfg.save()
+        except Exception:
+            pass
         self._refresh_engine_ui()
-        self._add_assistant(f"— motor: {ENGINE_LABEL[eng]} —", tag="note")
+        self._add_assistant(f"— motor: {ENGINE_LABEL.get(eng, eng)} —", tag="note")
         if eng == "live":
             self._start_live()
         try:
@@ -925,7 +1404,13 @@ class PopupChat(BaseHUD):
             pass
 
     # ------------------------------------------------------------------ sending
-    def _on_entry_return(self, _event=None):
+    def _on_entry_return(self, event=None):
+        if event is not None:
+            try:
+                if int(getattr(event, "state", 0)) & 0x0001:  # Shift+Enter inserts a new line
+                    return None
+            except Exception:
+                pass
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._resolve_confirm(True)
             return "break"
@@ -945,17 +1430,20 @@ class PopupChat(BaseHUD):
 
     def _send_from_entry(self) -> None:
         try:
-            text = self.entry.get().strip()
+            text = self.entry.get("1.0", "end-1c").strip()
         except Exception:
             return
         if not text:
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
+            self._add_chip("responda a confirmação primeiro (Enter = sim, Esc = não)", "chip_warn")
             return
         try:
-            self.entry.delete(0, "end")
+            self.entry.delete("1.0", "end")
+            self.entry.edit_modified(False)
         except Exception:
             pass
+        self._sync_composer()
         self._send(text)
 
     def _send(self, text: str) -> None:
@@ -971,6 +1459,8 @@ class PopupChat(BaseHUD):
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._add_chip("responda a confirmação primeiro (Enter = sim, Esc = não)", "chip_warn")
             return
+        if not self.expanded:
+            self._set_expanded(True)
         if self.engine == "live":
             if self._live is not None:
                 self._add_user(text)
@@ -1006,10 +1496,11 @@ class PopupChat(BaseHUD):
         self._turn_text = ""
         self._turn_error = False
         self._stream_open = False
+        self._engine_retried = False
         if self.engine == "dive":
             self._start_dive(text)
-        elif self.engine == "hermes":
-            self._start_engine("hermes", text)
+        elif self.engine in ("hermes", "opencode", "claude-code"):
+            self._start_engine(self.engine, text)
         else:
             self._start_engine("opencode", text)
 
@@ -1029,11 +1520,13 @@ class PopupChat(BaseHUD):
             )
         except Exception as exc:
             self._finish_busy()
+            self._set_status("falhou ao iniciar", "error")
             self._add_assistant(f"erro ao iniciar a tarefa: {type(exc).__name__}: {exc}", "error")
             return
         if res.get("status") == "failed" and not res.get("task_id"):
             self._finish_busy()
             msg = str(res.get("summary", "falha ao iniciar"))
+            self._set_status("falhou ao iniciar", "error")
             self._add_assistant("não consegui iniciar: " + msg, "error")
             if "consent" in msg.lower() or "consentimento" in msg.lower():
                 self._add_chip("dica: rode `bemtevi consent --yes` uma vez (ou inicie o popup com --yes)", "chip_warn")
@@ -1105,6 +1598,7 @@ class PopupChat(BaseHUD):
 
     # ------------------------------------------------------------------ hermes / opencode engines
     def _start_engine(self, kind: str, text: str) -> None:
+        self._engine_input_text = text
         if kind == "hermes":
             exe = find_exe("hermes")
             if not exe:
@@ -1115,6 +1609,21 @@ class PopupChat(BaseHUD):
             cmd = build_hermes_command(exe, text, session_id=sid, cwd=None if sid else self.cwd)
             parser = HermesStreamParser()
             label = "Hermes"
+            run_cwd = None
+        elif kind == "claude-code":
+            exe = find_exe("claude")
+            if not exe:
+                self._finish_busy()
+                self._add_assistant("não encontrei o comando `claude` no PATH. Instale/abra o Claude Code ou use o motor Dive.", "error")
+                return
+            self._claude_used_continue = bool(self.claude_started)
+            cmd = build_claude_code_command(
+                exe, text, continue_latest=self._claude_used_continue,
+                model=str(self.cfg.get("popup.claude_model", "") or ""),
+            )
+            parser = ClaudeCodeStreamParser()
+            label = "Claude Code"
+            run_cwd = self.cwd
         else:
             exe = find_exe("opencode")
             if not exe:
@@ -1127,6 +1636,7 @@ class PopupChat(BaseHUD):
             )
             parser = OpenCodeStreamParser()
             label = "OpenCode"
+            run_cwd = self.cwd
         self._turn_text = ""
         self._last_engine_text = ""
         self._turn_error = False
@@ -1136,9 +1646,15 @@ class PopupChat(BaseHUD):
         def on_ev(ev: dict[str, Any]) -> None:
             self.q.put(("engine_event", (kind, ev)))
 
-        run = EngineRun(cmd, parser, cwd=self.cwd if kind == "opencode" else None, on_event=on_ev)
+        run = EngineRun(cmd, parser, cwd=run_cwd, on_event=on_ev)
         self._engine_run = run
-        self._add_chip(f"{label} · {'sessão ' + (self.hermes_session or self.oc_session) if (self.hermes_session or self.oc_session) else 'nova sessão'}", "chip")
+        sid_txt = ""
+        if kind == "hermes" and self.hermes_session:
+            sid_txt = "sessão " + self.hermes_session
+        elif kind == "opencode" and self.oc_session:
+            sid_txt = "sessão " + self.oc_session
+        mode_txt = sid_txt or ("continuação" if kind == "claude-code" and self._claude_used_continue else "nova sessão")
+        self._add_chip(f"{label} · {mode_txt}", "chip")
         run.start()
         self._sync_buttons()
 
@@ -1162,7 +1678,7 @@ class PopupChat(BaseHUD):
                 self._add_assistant(txt)
             dur = ev.get("duration_ms")
             toks = (ev.get("tokens") or {}).get("total") if isinstance(ev.get("tokens"), dict) else None
-            bits = ["hermes"]
+            bits = [ENGINE_LABEL.get(kind, kind).lower()]
             if dur is not None:
                 bits.append(f"{int(dur)} ms")
             if toks:
@@ -1178,10 +1694,22 @@ class PopupChat(BaseHUD):
             if sid:
                 if kind == "hermes":
                     self.hermes_session = str(sid)
-                else:
+                elif kind == "opencode":
                     self.oc_session = str(sid)
             code = int(ev.get("code", 0))
             cancelled = bool(ev.get("cancelled"))
+            if (
+                kind == "claude-code" and code != 0 and self._claude_used_continue and not cancelled
+                and not self._turn_error and not getattr(self, "_engine_retried", False) and self._engine_input_text
+            ):
+                # `--continue` had no previous Claude Code session in this directory: retry as a fresh session.
+                self._engine_retried = True
+                self.claude_started = False
+                self._claude_used_continue = False
+                self._engine_run = None
+                self._add_chip("Claude Code: sem sessão anterior; iniciando nova…", "chip_warn")
+                self._start_engine("claude-code", self._engine_input_text)
+                return
             if cancelled:
                 self._add_chip("parado", "chip_warn")
             elif code != 0 and not self._turn_error:
@@ -1190,14 +1718,17 @@ class PopupChat(BaseHUD):
                 if kind == "opencode":
                     msg += " — se o CLI do OpenCode estiver com problema, use o motor Dive ou digite /bemtevi dentro do OpenCode."
                 self._add_assistant(msg, "error")
-            elif kind == "opencode" and not self._turn_text.strip() and not self._turn_error:
-                self._add_chip("OpenCode terminou sem texto de resposta", "chip")
+            elif kind in ("opencode", "claude-code") and not self._turn_text.strip() and not self._turn_error:
+                self._add_chip(f"{ENGINE_LABEL[kind]} terminou sem texto de resposta", "chip")
             if code == 0 and not cancelled and not self._turn_error:
+                if kind == "claude-code":
+                    self.claude_started = True
                 self._set_status("concluído", "ok")
                 final_text = (self._last_engine_text or self._turn_text or "").strip()
                 if final_text:
                     self._show_subtitle(final_text)
                     self._speak(final_text)
+            self._engine_retried = False
             self._last_engine_text = ""
             self._engine_run = None
             self._arm_followup()
@@ -1434,11 +1965,12 @@ class PopupChat(BaseHUD):
     def _sync_buttons(self) -> None:
         try:
             if self.busy:
-                self.btn_stop.configure(bg="#5a1c1c", fg="#ffd6d6")
+                self.btn_stop.configure(bg=mix(ERR, BAR, 0.62), fg="#ffe8e8")
             else:
-                self.btn_stop.configure(bg=PANEL, fg="#5f677a")
+                self.btn_stop.configure(bg=BAR_HOVER, fg=MUTED)
         except Exception:
             pass
+        self._paint_controls()
 
     def _finish_busy(self) -> None:
         self.busy = False
@@ -1495,6 +2027,10 @@ class PopupChat(BaseHUD):
             return
         self.hermes_session = None
         self.oc_session = None
+        self.claude_started = False
+        self._claude_used_continue = False
+        self._engine_retried = False
+        self._engine_input_text = ""
         self.oc_continue = False
         self._dive_memory = []
         self._dive_goal_text = ""
@@ -1562,10 +2098,14 @@ class PopupChat(BaseHUD):
             else:
                 try:
                     x = self.root.winfo_x() + self.root.winfo_width() // 2 - w // 2
-                    y = self.root.winfo_y() + self.root.winfo_height() + 10
+                    if getattr(self, "_last_mode", None) == "bar":
+                        y = self.root.winfo_y() - h - 12
+                    else:
+                        y = self.root.winfo_y() + self.root.winfo_height() + 10
                 except Exception:
                     x, y = (sw - w) // 2, 80
                 x = max(8, min(x, sw - w - 8))
+                y = max(8, min(y, sh - h - 8))
             win.geometry(f"{w}x{h}+{x}+{y}")
         except Exception:
             pass
@@ -1643,7 +2183,7 @@ class PopupChat(BaseHUD):
             self._exclude_capture(win)
         except Exception:
             pass
-        self._set_status("aguardando confirmação… (Enter = sim, Esc = não, ou diga sim/não)", "confirm")
+        self._set_status("aguardando confirmação…", "confirm")
         if self._confirm_tick_job is not None:
             try:
                 self.root.after_cancel(self._confirm_tick_job)
@@ -1699,7 +2239,7 @@ class PopupChat(BaseHUD):
         self._show(expand=False)
         self._set_status("Ouvindo… solte para enviar (Esc cancela)", "listening")
         try:
-            self.btn_mic.configure(bg="#7a1f1f", fg="#ffffff")
+            self._paint_controls()
         except Exception:
             pass
 
@@ -1718,7 +2258,7 @@ class PopupChat(BaseHUD):
         self._transcribing = True
         self._set_status("Transcrevendo…", "working")
         try:
-            self.btn_mic.configure(bg=PANEL2, fg=FG)
+            self._paint_controls()
         except Exception:
             pass
 
@@ -1746,7 +2286,7 @@ class PopupChat(BaseHUD):
             except Exception:
                 pass
         try:
-            self.btn_mic.configure(bg=PANEL2, fg=FG)
+            self._paint_controls()
         except Exception:
             pass
         self._set_status("gravação cancelada", "info")
@@ -1791,14 +2331,20 @@ class PopupChat(BaseHUD):
                 if tok != self._token:
                     conn.sendall(b"err token\n")
                     return
-                if verb in ("show", "toggle", "hide", "quit"):
+                if verb in ("show", "reveal", "toggle", "hide", "quit"):
                     self.q.put(("ctl", verb))
                     conn.sendall(b"ok\n")
                 elif verb == "ask":
                     self.q.put(("ctl_ask", arg))
                     conn.sendall(b"ok\n")
                 elif verb == "status":
-                    conn.sendall(f"ok pid={os.getpid()} engine={self.engine} busy={self.busy}\n".encode())
+                    conn.sendall(
+                        f"ok pid={os.getpid()} engine={self.engine} busy={self.busy} "
+                        f"expanded={int(bool(self.expanded))} mode={self.mode.value}\n".encode()
+                    )
+                elif verb == "new":
+                    self.q.put(("new_chat", None))
+                    conn.sendall(b"ok\n")
                 elif verb == "transcript":
                     fut: Future = Future()
                     self.q.put(("ctl_transcript", fut))
@@ -1941,7 +2487,7 @@ class PopupChat(BaseHUD):
             self._listening = False
             self._transcribing = False
             try:
-                self.btn_mic.configure(bg=PANEL2, fg=FG)
+                self._paint_controls()
             except Exception:
                 pass
             self._set_status(str(payload)[:120], "error")
@@ -1962,7 +2508,7 @@ class PopupChat(BaseHUD):
         elif kind == "voice_text":
             self._transcribing = False
             try:
-                self.btn_mic.configure(bg=PANEL2, fg=FG)
+                self._paint_controls()
             except Exception:
                 pass
             text = str(payload or "").strip()
@@ -1975,8 +2521,10 @@ class PopupChat(BaseHUD):
         elif kind == "ctl_ask":
             text = str(payload or "").strip()
             if text:
-                self._show(expand=False)
+                self._show(expand=False, focus=False)
                 self._send(text)
+        elif kind == "new_chat":
+            self._new_chat()
         elif kind == "ctl_transcript":
             try:
                 payload.set_result(self.text.get("1.0", "end"))
@@ -1984,7 +2532,9 @@ class PopupChat(BaseHUD):
                 pass
         elif kind == "ctl":
             if payload == "show":
-                self._show(expand=False)
+                self._show(expand=False, focus=True)
+            elif payload == "reveal":
+                self._show(expand=False, focus=False, activate=False)
             elif payload == "hide":
                 self._hide()
             elif payload == "toggle":
@@ -2074,12 +2624,15 @@ class PopupChat(BaseHUD):
             h = int(getattr(self, "_subtitle_h", 44))
             try:
                 cx = self.root.winfo_x() + self.root.winfo_width() // 2
-                y = self.root.winfo_y() + self.root.winfo_height() + 8
+                if getattr(self, "_last_mode", None) == "bar":
+                    y = self.root.winfo_y() - h - 10
+                else:
+                    y = self.root.winfo_y() + self.root.winfo_height() + 8
             except Exception:
                 cx, y = self.root.winfo_screenwidth() // 2, 70
             sw = self.root.winfo_screenwidth()
             x = max(8, min(cx - w // 2, sw - w - 8))
-            win.geometry(f"{w}x{h}+{x}+{y}")
+            win.geometry(f"{w}x{h}+{x}+{max(8, y)}")
         except Exception:
             pass
 
@@ -2425,7 +2978,7 @@ class PopupChat(BaseHUD):
         self._start_tray()
         self._refresh_engine_ui()
         self._start_continuous()
-        self._show(expand=False)
+        self._show(expand=False, focus=False, activate=not self.no_activate)
         if self.engine == "live" and not self.initial_ask:
             self.root.after(600, self._ensure_live)
         if self.initial_ask:
