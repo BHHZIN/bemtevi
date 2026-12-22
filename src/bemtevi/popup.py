@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import queue
 import socket
@@ -208,6 +209,18 @@ def _add_taskbar_tab(hwnd: int) -> bool:
 # PopupChat
 # ---------------------------------------------------------------------------
 
+MINI_CHROME_W = 124  # pill padding + mic + send + conversation icon buttons
+MINI_MIN_INPUT_PX = 56.0
+
+
+def mini_width_for_px(text_px: float, max_w: int = 420, *, voice: bool = False) -> int:
+    """Window width for the tiny mini pill: starts small, grows with the input text (4px steps) up to max_w."""
+    need = 54.0 if voice else max(MINI_MIN_INPUT_PX, float(text_px) + 14.0)
+    cap = max(MINI_MIN_INPUT_PX, float(max_w) - MINI_CHROME_W)
+    need = min(cap, need)
+    return int(MINI_CHROME_W + math.ceil(need / 4.0) * 4)
+
+
 class PopupChat(BaseHUD):
     def __init__(
         self,
@@ -242,9 +255,21 @@ class PopupChat(BaseHUD):
         self.compact_style = 'orb' if orb else str(self.cfg.get('popup.compact_style', 'bar') or 'bar')
         if self.compact_style not in ('bar', 'orb'):
             self.compact_style = 'bar'
-        self.mini = bool(self.cfg.get('popup.mini', False)) and self.compact_style == 'bar'
-        self._mini_w = max(320, int(self.cfg.get('popup.mini_width', 420) or 420))
-        self._mini_h = max(56, int(self.cfg.get('popup.mini_height', 64) or 64))
+        # Two-mode bar UI: no intermediate compact bar anymore — either the mini orb/chat or the expanded Conversa.
+        self.mini = bool(self.cfg.get('popup.mini', True)) and self.compact_style == 'bar' and not expanded
+        # mini unit: tiny capsule that hugs the input text, orb badge on top, caption below
+        self._mini_max_w = max(320, int(self.cfg.get('popup.mini_width', 420) or 420))
+        self._mini_w = 180
+        self._mini_h = max(90, int(self.cfg.get('popup.mini_height', 90) or 90))
+        self._mini_orb_size = 40
+        self._mini_pill_h = max(46, self._mini_h - 44)
+        self._mini_measure_font = None
+        self._mini_widgets_ready = False
+        # hover-to-reveal chat: collapsed to just the orb unless hovered/clicked (or typing/voice)
+        self._mini_open = False
+        self._mini_hover = False
+        self._mini_pinned = False
+        self._mini_last_inside = 0.0
         self.q: queue.Queue = queue.Queue()
         self.engine = (engine or str(self.cfg.get("popup.engine", "dive")) or "dive").lower()
         if self.engine not in ENGINES:
@@ -258,8 +283,10 @@ class PopupChat(BaseHUD):
         self.no_hooks = no_hooks
         self.assume_yes = assume_yes
         self.expanded = False
-        self._want_expanded = bool(expanded) and not self.mini
-        self._pre_mini_expanded = bool(expanded) and not self.mini
+        self._want_expanded = bool(expanded) or (self.compact_style == 'bar' and not self.mini)
+        self._pre_mini_expanded = False
+        self._mini_anchor: tuple[int, int] | None = None
+        self._bar_placed_pos: tuple[int, int] | None = None
         self.initial_ask = (initial_ask or "").strip() or None
         self._pill_w = 380
         self.speak_enabled = bool(self.cfg.get("popup.speak", True)) and not mute
@@ -497,12 +524,7 @@ class PopupChat(BaseHUD):
         self.engine_btn.bind("<Leave>", lambda _e: self._hover_label(self.engine_btn, False))
         self._set_pill(self.engine_btn, ENGINE_LABEL.get(self.engine, "Dive"), kind="normal", height=28, font_size=8, chevron=True)
         self._set_pill(self.btn_expand, tr("bar.conversation"), kind="normal", height=28, font_size=8)
-        self.btn_mini = tk.Label(top, bg=BAR, fg=FG, bd=0, cursor="hand2")
-        self.btn_mini.pack(side="right", padx=(6, 0))
-        self.btn_mini.bind("<Button-1>", lambda _e: self._set_mini(True))
-        self.btn_mini.bind("<Enter>", lambda _e: self._hover_label(self.btn_mini, True))
-        self.btn_mini.bind("<Leave>", lambda _e: self._hover_label(self.btn_mini, False))
-        self._set_pill(self.btn_mini, "mini", kind="normal", height=28, font_size=8)
+        self.btn_mini = None  # legacy: the mini unit is the only compact mode now (Recolher collapses to it)
 
         # legacy hidden refs kept for older helpers/scripts
         self._engine_bar = tk.Frame(composer, bg=BAR)
@@ -657,27 +679,78 @@ class PopupChat(BaseHUD):
         self._main_menu_obj.add_command(label=tr("bar.hide"), command=self._hide)
         self._main_menu_obj.add_command(label=tr("tray.quit"), command=self._quit)
 
-        # ---------------- mini pill mode (tiny bar; Conversa opens the big history view)
-        self._mini_frame = tk.Frame(self._main, bg=BAR)
-        self.mini_logo = tk.Label(self._mini_frame, bg=BAR, bd=0)
-        self.mini_logo.pack(side="left", padx=(10, 7), pady=7)
-        self.mini_status = tk.Label(
-            self._mini_frame, text="bemtevi", bg=BAR, fg=MUTED, font=("Segoe UI", 9), anchor="w", cursor="hand2",
+        # ---------------- mini chat (Skydive style): orb badge on top, tiny chat pill below that grows with the input
+        self.mini_orb_canvas = tk.Canvas(
+            self._canvas, width=40, height=40, bg=BAR_SHADOW, highlightthickness=0, bd=0, cursor="fleur",
         )
-        self.mini_status.pack(side="left", fill="x", expand=True)
+        self._mini_orb_item = self.mini_orb_canvas.create_image(20, 20, anchor="center")
+        self._mini_orb_frames: dict[str, list[Any]] = {}
+        self._mini_orb_phase = 0
+        self._mini_orb_job = None
+        self._mini_orb_bg = BAR_SHADOW
+        self._mini_frame = tk.Frame(self._main, bg=BAR)
         self._mini_chat_btn = tk.Label(self._mini_frame, bg=BAR, bd=0, cursor="hand2")
-        self._mini_chat_btn.pack(side="right", padx=(4, 8))
+        self._mini_chat_btn.pack(side="right", padx=(2, 6))
         self._mini_chat_btn.bind("<Button-1>", lambda _e: self._mini_open_chat())
-        self._mini_bar_btn = tk.Label(self._mini_frame, bg=BAR, bd=0, cursor="hand2")
-        self._mini_bar_btn.pack(side="right", padx=(4, 0))
-        self._mini_bar_btn.bind("<Button-1>", lambda _e: self._mini_open_bar())
-        self._set_pill(self._mini_chat_btn, tr("bar.conversation"), kind="normal", height=26, font_size=8, pad_x=9)
-        self._set_pill(self._mini_bar_btn, "Barra", kind="normal", height=26, font_size=8, pad_x=9)
-        for _mw in (self._mini_frame, self.mini_logo, self.mini_status):
+        self._mini_chat_btn.bind("<Enter>", lambda _e: self._set_mini_hover("chat", True))
+        self._mini_chat_btn.bind("<Leave>", lambda _e: self._set_mini_hover("chat", False))
+        self.mini_send_btn = tk.Label(self._mini_frame, bg=BAR, bd=0, cursor="hand2")
+        self.mini_send_btn.pack(side="right", padx=(2, 0))
+        self.mini_send_btn.bind("<Button-1>", lambda _e: self._on_mini_send_click())
+        self.mini_send_btn.bind("<Enter>", lambda _e: self._set_mini_hover("send", True))
+        self.mini_send_btn.bind("<Leave>", lambda _e: self._set_mini_hover("send", False))
+        self.mini_mic_btn = tk.Label(self._mini_frame, bg=BAR, bd=0, cursor="hand2")
+        self.mini_mic_btn.pack(side="right", padx=(2, 0))
+        self.mini_mic_btn.bind("<Button-1>", lambda _e: self._toggle_listen())
+        self.mini_mic_btn.bind("<Enter>", lambda _e: self._set_mini_hover("mic", True))
+        self.mini_mic_btn.bind("<Leave>", lambda _e: self._set_mini_hover("mic", False))
+        self._mini_mic_hover = False
+        self._mini_send_hover = False
+        self._mini_chat_hover = False
+        self.mini_input_canvas = tk.Canvas(
+            self._mini_frame, bg=BAR, highlightthickness=0, bd=0, height=34, cursor="xterm",
+        )
+        self.mini_input_canvas.pack(side="left", fill="x", expand=True, padx=(10, 2), pady=0)
+        self._mini_focus_line = self.mini_input_canvas.create_line(
+            0, 0, 0, 0, fill=ACCENT, width=2, state="hidden",
+        )
+        self._mini_wave_items = [
+            self.mini_input_canvas.create_line(0, 0, 0, 0, fill=ACCENT, width=3, capstyle="round", state="hidden")
+            for _ in range(6)
+        ]
+        self._mini_wave_phase = 0.0
+        self.mini_entry = tk.Text(
+            self.mini_input_canvas, height=1, bg=BAR, fg=FG, insertbackground=ACCENT,
+            selectbackground=BAR_HOVER, selectforeground=FG, relief="flat", bd=0, highlightthickness=0,
+            wrap="none", undo=True, font=("Segoe UI", 10), padx=0, pady=0,
+        )
+        self.mini_entry.bind("<Return>", self._on_mini_return)
+        self.mini_entry.bind("<KP_Enter>", self._on_mini_return)
+        self.mini_entry.bind("<KeyRelease>", lambda _e: self._sync_mini_composer())
+        self.mini_entry.bind("<FocusIn>", lambda _e: self._layout_mini_input())
+        self.mini_entry.bind("<FocusOut>", self._on_mini_focus_out)
+        self._mini_entry_win = self.mini_input_canvas.create_window(
+            3, 7, anchor="nw", window=self.mini_entry, width=180, height=20,
+        )
+        self.mini_placeholder = tk.Label(
+            self.mini_input_canvas, text="Digite…", bg=BAR, fg=MUTED,
+            font=("Segoe UI", 9), anchor="w", cursor="xterm",
+        )
+        self.mini_placeholder.bind("<Button-1>", lambda _e: self._focus_mini_entry())
+        self._mini_placeholder_win = self.mini_input_canvas.create_window(
+            4, 8, anchor="nw", window=self.mini_placeholder,
+        )
+        self.mini_input_canvas.bind("<Configure>", lambda _e: self._layout_mini_input())
+        self.mini_input_canvas.bind("<Button-1>", lambda _e: self._focus_mini_entry())
+        for _mw in (self._mini_frame, self.mini_orb_canvas):
             _mw.bind("<ButtonPress-1>", self._mini_press)
             _mw.bind("<B1-Motion>", self._mini_motion)
             _mw.bind("<ButtonRelease-1>", self._mini_release)
+        self.mini_orb_canvas.bind("<Enter>", lambda _e: self._mini_on_pointer_enter())
+        self._mini_frame.bind("<Enter>", lambda _e: self._mini_note_hover())
         self._mini_drag: dict[str, Any] | None = None
+        self._mini_status_state = "info"
+        self._mini_widgets_ready = True
         root.bind("<Escape>", self._on_escape)
         from .core.annotations import AnnotationLayer
 
@@ -686,7 +759,9 @@ class PopupChat(BaseHUD):
             from .core.skydive_ui import CaptionOverlay, PresenceOrb
 
             root._bemtevi_pal = self._pal
-            self._caption = CaptionOverlay(root, tk, cfg=self.cfg, bounds_fn=self._overlay_bounds)
+            self._caption = CaptionOverlay(
+                root, tk, cfg=self.cfg, bounds_fn=self._overlay_bounds, anchor_fn=self._caption_anchor,
+            )
             self._presence = PresenceOrb(
                 root, tk, cfg=self.cfg, bounds_fn=self._overlay_bounds, pal=self._pal,
             )
@@ -823,12 +898,42 @@ class PopupChat(BaseHUD):
             )
             self.btn_send.configure(image=simg)
             self.btn_send.image = simg
-            mlogo = self._photo("logo_mini", lambda: bar_ui.orb_logo(26, pal))
-            if getattr(self, "mini_logo", None) is not None:
-                self.mini_logo.configure(image=mlogo)
-                self.mini_logo.image = mlogo
+            if getattr(self, "mini_mic_btn", None) is not None:
+                try:
+                    mcontent = self.mini_entry.get("1.0", "end-1c").strip()
+                except Exception:
+                    mcontent = ""
+                mlistening = bool(self._listening or self._transcribing)
+                mrecording = bool(self._listening)
+                mmkey = f"minimic:{int(mlistening)}:{int(mrecording)}:{int(self._mini_mic_hover)}"
+                mmimg = self._photo(
+                    mmkey, lambda: bar_ui.mic_icon(28, pal, listening=mlistening, recording=mrecording, hover=self._mini_mic_hover),
+                )
+                self.mini_mic_btn.configure(image=mmimg)
+                self.mini_mic_btn.image = mmimg
+                mstop = bool(self.busy and not mcontent)
+                menabled = bool(mcontent) or mstop
+                mmode = "stop" if mstop else "send"
+                msimg = self._photo(
+                    f"minisend:{mmode}:{int(menabled)}:{int(self._mini_send_hover)}",
+                    lambda: bar_ui.send_icon(28, pal, mode=mmode, enabled=menabled, hover=self._mini_send_hover),
+                )
+                self.mini_send_btn.configure(image=msimg)
+                self.mini_send_btn.image = msimg
+                mcimg = self._photo(
+                    f"minichat:{int(self._mini_chat_hover)}",
+                    lambda: bar_ui.chat_icon(28, pal, hover=self._mini_chat_hover),
+                )
+                self._mini_chat_btn.configure(image=mcimg)
+                self._mini_chat_btn.image = mcimg
         except Exception:
             pass
+        if getattr(self, "mini", False):
+            try:
+                self._update_mini_width()
+                self._layout_mini_input()
+            except Exception:
+                pass
         self._sync_presence()
 
     def _show_engine_menu(self) -> None:
@@ -1062,6 +1167,8 @@ class PopupChat(BaseHUD):
 
     def _engine_caption_stream(self, chunk: str | None = None) -> None:
         """Stream the harness answer into the on-screen response caption (Skydive-style)."""
+        if getattr(self, "expanded", False) and not getattr(self, "mini", False):
+            return  # the expanded drawer already streams the transcript
         cap = getattr(self, "_caption", None)
         if cap is not None and chunk:
             try:
@@ -1152,6 +1259,13 @@ class PopupChat(BaseHUD):
                 x, y = getattr(self, "_pos", (self.root.winfo_x(), self.root.winfo_y()))
                 data["bar_x"], data["bar_y"] = int(x), int(y)
                 data["bar_style"] = "skydive"
+                data.pop("bar_center", None)
+                if getattr(self, "_last_mode", None) == "mini":
+                    # orb stays fixed at the top-center of the unit while the pill opens/grows
+                    ww = int((getattr(self, "_last_size", None) or (self._mini_w, self._mini_h))[0])
+                    data["bar_x"] = int(x) + ww // 2
+                    data["bar_y"] = int(y)
+                    data["bar_center"] = True
             _ui_file().write_text(json.dumps(data), encoding="utf-8")
         except Exception:
             pass
@@ -1166,8 +1280,7 @@ class PopupChat(BaseHUD):
             d = {}
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         if getattr(self, "mini", False):
-            w = int(getattr(self, "_mini_w", 420))
-            h = int(getattr(self, "_mini_h", 64))
+            w, h = self._mini_visible_size()
         else:
             w = int(self._w)
             h = max(112, int(self._composer_height()))
@@ -1175,6 +1288,8 @@ class PopupChat(BaseHUD):
         if d.get("bar_style") == "skydive" and x is not None and y is not None:
             try:
                 x, y = int(x), int(y)
+                if d.get("bar_center"):
+                    x, y = x - w // 2, y
                 x = max(6, min(x, max(6, sw - w - 6)))
                 y = max(6, min(y, max(6, sh - h - 6)))
             except Exception:
@@ -1184,7 +1299,10 @@ class PopupChat(BaseHUD):
         if x is None or y is None:
             # Skydive-style default: bottom-center, floating just above the taskbar.
             x = max(6, (sw - w) // 2)
-            y = max(6, sh - h - 54)
+            if getattr(self, "mini", False):
+                y = max(6, sh - int(getattr(self, "_mini_h", 90)) - 54)
+            else:
+                y = max(6, sh - h - 54)
         self._pos = (int(x), int(y))
         ox, oy = d.get("orb_x"), d.get("orb_y")
         try:
@@ -1214,10 +1332,12 @@ class PopupChat(BaseHUD):
                 self._canvas.itemconfigure(self._bg_item, state="hidden")
             except Exception:
                 pass
-            try:
-                self._main.place_forget()
-            except Exception:
-                pass
+            for wid in (self._main, getattr(self, "mini_orb_canvas", None)):
+                try:
+                    if wid is not None:
+                        wid.place_forget()
+                except Exception:
+                    pass
             self._orb_frame.place(x=0, y=0, width=76, height=76)
             self._orb_frame.lift()
             return
@@ -1225,7 +1345,45 @@ class PopupChat(BaseHUD):
             self._orb_frame.place_forget()
         except Exception:
             pass
-        key = (int(w), int(h), str(self.theme_name))
+        if getattr(self, "mini", False):
+            if not getattr(self, "_mini_open", False):
+                try:
+                    self._canvas.itemconfigure(self._bg_item, state="hidden")
+                    self._main.place_forget()
+                    sz = int(getattr(self, "_mini_orb_size", 40))
+                    self.mini_orb_canvas.place(x=0, y=0, width=sz, height=sz)
+                    self.mini_orb_canvas.lift()
+                except Exception:
+                    pass
+                return
+            try:
+                from PIL import ImageTk
+
+                w, h = int(w), int(h)
+                pill_h = max(56, int(getattr(self, "_mini_pill_h", 56)))
+                pill_y = max(0, h - pill_h)
+                key = ("mini", w, pill_h, str(self.theme_name))
+                if getattr(self, "_bg_key", None) != key:
+                    pal = getattr(self, "_pal", None) or palette(self.theme_name)
+                    img = bar_ui.card_surface(w, pill_h, pill_h // 2, pal)
+                    self._bg_photo = ImageTk.PhotoImage(img)
+                    self._canvas.itemconfigure(self._bg_item, image=self._bg_photo)
+                    self._bg_key = key
+                self._canvas.itemconfigure(self._bg_item, state="normal")
+                self._canvas.coords(self._bg_item, 0, pill_y)
+                self._main.place(x=8, y=pill_y + 6, width=max(80, w - 16), height=max(30, pill_h - 12))
+                self._main.lift()
+                sz = int(getattr(self, "_mini_orb_size", 40))
+                self.mini_orb_canvas.place(x=max(0, (w - sz) // 2), y=0, width=sz, height=sz)
+                self.mini_orb_canvas.lift()
+            except Exception:
+                pass
+            return
+        try:
+            self.mini_orb_canvas.place_forget()
+        except Exception:
+            pass
+        key = (int(w), int(h), str(self.theme_name), 24)
         try:
             if getattr(self, "_bg_key", None) != key:
                 from PIL import ImageTk
@@ -1260,18 +1418,22 @@ class PopupChat(BaseHUD):
             self._layout_card(76, 76)
             return
         if getattr(self, "mini", False):
-            w = int(getattr(self, "_mini_w", 420))
-            h = int(getattr(self, "_mini_h", 64))
+            w, h = self._mini_visible_size()
             prev = getattr(self, "_last_size", None)
             prev_mode = getattr(self, "_last_mode", None)
-            x, y = getattr(self, "_pos", (max(6, (sw - w) // 2), max(6, sh - h - 54)))
-            if prev and prev_mode in ("bar", "mini") and (prev[0] != w or prev[1] != h):
+            x, y = getattr(self, "_pos", (max(6, (sw - w) // 2), max(6, sh - getattr(self, "_mini_h", 90) - 54)))
+            x, y = int(x), int(y)
+            if prev and prev_mode == "mini":
+                # orb is the anchor: keep its center x and top y fixed while the pill opens/grows/shrinks
+                x = x + int(prev[0]) // 2 - w // 2
+            elif prev and prev_mode == "bar" and (prev[0] != w or prev[1] != h):
                 cx = int(x) + int(prev[0]) // 2
                 bottom = int(y) + int(prev[1])
                 x, y = cx - w // 2, bottom - h
-            x = max(6, min(int(x), max(6, sw - w - 6)))
-            y = max(6, min(int(y), max(6, sh - h - 6)))
+            x = max(6, min(x, max(6, sw - w - 6)))
+            y = max(6, min(y, max(6, sh - h - 6)))
             self._pos = (x, y)
+            self._mini_anchor = (x + w // 2, y)
             self.root.geometry(f"{w}x{h}+{x}+{y}")
             self._last_size = (w, h)
             self._last_mode = "mini"
@@ -1281,6 +1443,7 @@ class PopupChat(BaseHUD):
             except Exception:
                 pass
             self._position_subtitle()
+            self._refresh_caption_anchor()
             return
         w = int(self._w)
         try:
@@ -1291,14 +1454,19 @@ class PopupChat(BaseHUD):
         x, y = getattr(self, "_pos", (max(6, (sw - w) // 2), max(6, sh - h - 54)))
         prev = getattr(self, "_last_size", None)
         prev_mode = getattr(self, "_last_mode", None)
-        if prev and prev_mode in ("bar", "mini") and (prev[0] != w or prev[1] != h):
-            # Keep bottom-center anchored while the composer grows/shrinks, drawer opens/closes or mini morphs.
+        if prev and prev_mode == "mini" and (prev[0] != w or prev[1] != h):
+            # Expanded Conversa opens upward from the orb's bottom edge (there is no compact bar in between).
+            cx = int(x) + int(prev[0]) // 2
+            orb_bottom = int(y) + int(getattr(self, "_mini_orb_size", 40))
+            x, y = cx - w // 2, orb_bottom - h
+        elif prev and prev_mode == "bar" and (prev[0] != w or prev[1] != h):
             cx = int(x) + int(prev[0]) // 2
             bottom = int(y) + int(prev[1])
             x, y = cx - w // 2, bottom - h
         x = max(6, min(int(x), max(6, sw - w - 6)))
         y = max(6, min(int(y), max(6, sh - h - 6)))
         self._pos = (x, y)
+        self._bar_placed_pos = (x, y)
         self.root.geometry(f"{w}x{h}+{x}+{y}")
         self._last_size = (w, h)
         self._last_mode = "bar"
@@ -1308,11 +1476,155 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         self._position_subtitle()
+        self._refresh_caption_anchor()
 
     def _header_h(self) -> int:
         return 40
 
     # ------------------------------------------------------------------ visibility / expand + mini
+    def _mini_visible_size(self) -> tuple[int, int]:
+        """Visible mini unit size: just the orb when collapsed, orb + tiny chat pill when revealed."""
+        if getattr(self, "_mini_open", False):
+            return int(getattr(self, "_mini_w", 184)), int(getattr(self, "_mini_h", 90))
+        orb = int(getattr(self, "_mini_orb_size", 40))
+        return orb, orb
+
+    def _mini_has_text(self) -> bool:
+        try:
+            return bool(self.mini_entry.get("1.0", "end-1c").strip())
+        except Exception:
+            return False
+
+    def _mini_note_hover(self) -> None:
+        self._mini_hover = True
+        self._mini_last_inside = time.monotonic()
+
+    def _mini_on_pointer_enter(self) -> None:
+        if not getattr(self, "mini", False):
+            return
+        self._mini_note_hover()
+        if not getattr(self, "_mini_open", False):
+            self._set_mini_open(True)
+
+    def _mini_poll_pointer(self) -> None:
+        """Hover-to-reveal: chat pill shows while the pointer is on the orb/chat and hides after leaving."""
+        if not getattr(self, "mini", False):
+            return
+        try:
+            r = self.root
+            if not r.winfo_viewable():
+                return
+            px, py = r.winfo_pointerxy()
+            x, y = int(r.winfo_x()), int(r.winfo_y())
+            w, h = int(r.winfo_width()), int(r.winfo_height())
+            inside = (x <= px < x + w) and (y <= py < y + h)
+        except Exception:
+            inside = False
+        now = time.monotonic()
+        if inside:
+            self._mini_hover = True
+            self._mini_last_inside = now
+            if not getattr(self, "_mini_open", False):
+                self._set_mini_open(True)
+        elif getattr(self, "_mini_hover", False) and (now - float(getattr(self, "_mini_last_inside", 0.0))) > 0.24:
+            self._mini_hover = False
+            self._mini_after_leave()
+
+    def _mini_after_leave(self) -> None:
+        if not getattr(self, "mini", False):
+            return
+        if getattr(self, "_mini_pinned", False) and not self._mini_entry_focused() and not self._mini_has_text():
+            self._mini_pinned = False
+        self._mini_eval_open()
+
+    def _mini_eval_open(self) -> None:
+        if not getattr(self, "mini", False):
+            return
+        want = bool(
+            getattr(self, "_mini_hover", False) or getattr(self, "_mini_pinned", False)
+            or self._mini_voice_on() or self._mini_has_text()
+        )
+        if want != bool(getattr(self, "_mini_open", False)):
+            self._set_mini_open(want)
+
+    def _on_mini_focus_out(self, _event=None) -> None:
+        self._layout_mini_input()
+        try:
+            self.root.after(180, self._mini_after_focus_out)
+        except Exception:
+            pass
+
+    def _mini_after_focus_out(self) -> None:
+        if not getattr(self, "mini", False):
+            return
+        if self._mini_entry_focused() or self._mini_has_text() or getattr(self, "_mini_hover", False):
+            return
+        self._mini_pinned = False
+        self._mini_eval_open()
+
+    def _mini_orb_click(self) -> None:
+        self._mini_pinned = True
+        self._mini_note_hover()
+        if not getattr(self, "_mini_open", False):
+            self._set_mini_open(True)
+        self._focus_mini_entry()
+
+    def _set_mini_open(self, flag: bool) -> None:
+        if not getattr(self, "mini", False):
+            return
+        flag = bool(flag)
+        if flag == bool(getattr(self, "_mini_open", False)):
+            return
+        if flag:
+            try:
+                text = self.mini_entry.get("1.0", "end-1c")
+            except Exception:
+                text = ""
+            voice = self._mini_voice_on()
+            if voice:
+                px = 0.0
+            elif text.strip():
+                px = self._mini_measure(text.rstrip()) + 4.0
+            else:
+                px = self._mini_measure(self._mini_placeholder_text())
+            self._mini_w = mini_width_for_px(px, getattr(self, "_mini_max_w", 420), voice=voice)
+        self._mini_open = flag
+        self._apply_mini_layout()
+        self._place()
+        if flag:
+            self._update_mini_ui()
+            try:
+                self.root.after_idle(self._layout_mini_input)
+                self.root.after_idle(self._update_mini_orb)
+            except Exception:
+                pass
+
+    def _caption_anchor(self) -> tuple[int, int] | None:
+        """Below the movable mini unit while in mini mode (None -> caption stays top-center)."""
+        if not getattr(self, "mini", False):
+            return None
+        r = getattr(self, "root", None)
+        if r is None:
+            return None
+        try:
+            w, h = self._mini_visible_size()
+            # _pos is updated synchronously while dragging (winfo_x/y lag behind during motion events)
+            pos = getattr(self, "_pos", None)
+            if pos is None:
+                pos = (int(r.winfo_x()), int(r.winfo_y()))
+            x, y = int(pos[0]), int(pos[1])
+            return x + w // 2, y + h + 6
+        except Exception:
+            return None
+
+    def _refresh_caption_anchor(self) -> None:
+        cap = getattr(self, "_caption", None)
+        if cap is not None:
+            try:
+                cap.refresh_anchor()
+            except Exception:
+                pass
+
     def _apply_mini_layout(self) -> None:
         try:
             if getattr(self, "_mini_frame", None) is None:
@@ -1324,9 +1636,16 @@ class PopupChat(BaseHUD):
                     self._composer.pack_forget()
                 if self._mini_frame.winfo_manager() != "pack":
                     self._mini_frame.pack(fill="both", expand=True)
+                try:
+                    self.root.after_idle(self._layout_mini_input)
+                    self.root.after_idle(self._sync_mini_composer)
+                    self.root.after_idle(self._update_mini_orb)
+                except Exception:
+                    pass
             else:
                 if self._mini_frame.winfo_manager() == "pack":
                     self._mini_frame.pack_forget()
+                self._stop_mini_orb()
                 if self._composer.winfo_manager() != "pack":
                     self._composer.pack(side="bottom", fill="x")
                 if self.expanded:
@@ -1337,79 +1656,408 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
 
-    def _update_mini_ui(self) -> None:
-        try:
-            if not getattr(self, "mini", False) or getattr(self, "mini_status", None) is None:
-                return
-            txt = str(getattr(self, "_status_text", "") or self._idle_hint()).strip()
+    def _mini_placeholder_text(self) -> str:
+        if (
+            getattr(self, "busy", False) or getattr(self, "_listening", False)
+            or getattr(self, "_transcribing", False)
+            or (self._confirm_fut is not None and not self._confirm_fut.done())
+        ):
+            txt = str(getattr(self, "_status_text", "") or "").strip()
             for pre in ("bemtevi: ", "bemtevi está ", "bemtevi "):
                 if txt.startswith(pre):
                     txt = txt[len(pre):]
-            limit = 30
-            if len(txt) > limit:
-                txt = txt[: limit - 1].rstrip("… ") + "…"
-            self.mini_status.configure(text="bemtevi · " + txt, fg=MUTED if self._status_state == "info" else self._status_fg())
+            if len(txt) > 34:
+                txt = txt[:33].rstrip("… ") + "…"
+            if txt:
+                return txt
+        return "Digite…"
+
+    def _mini_orb_visual_state(self) -> str:
+        if self._confirm_fut is not None and not self._confirm_fut.done():
+            return "confirm"
+        paused = False
+        try:
+            rt = getattr(self, "rt", None)
+            paused = bool(rt is not None and getattr(rt, "human_paused", None) is not None and rt.human_paused.is_set())
+        except Exception:
+            paused = False
+        if paused:
+            return "paused"
+        if getattr(self, "_listening", False) or getattr(self, "_transcribing", False):
+            return "listening"
+        if getattr(self, "busy", False):
+            return "working"
+        if getattr(self, "_status_state", "info") == "error":
+            return "error"
+        if getattr(self, "_status_state", "info") == "ok":
+            return "ok"
+        return "idle"
+
+    def _mini_orb_image(self, state: str):
+        from PIL import ImageTk
+
+        from .core.skydive_ui import orb_badge_frame
+
+        pal = getattr(self, "_pal", None) or palette(self.theme_name)
+        bg = BAR_SHADOW  # transparent key -> the orb floats above the pill
+        frames = self._mini_orb_frames.get(state)
+        if not frames or getattr(self, "_mini_orb_bg", bg) != bg:
+            frames = []
+            for i in range(24):
+                frames.append(ImageTk.PhotoImage(orb_badge_frame(40, pal, phase=i / 24.0, state=state, bg=bg)))
+            self._mini_orb_frames[state] = frames
+            self._mini_orb_bg = bg
+        return frames
+
+    def _update_mini_orb(self) -> None:
+        cv = getattr(self, "mini_orb_canvas", None)
+        if cv is None:
+            return
+        try:
+            state = self._mini_orb_visual_state()
+            frames = self._mini_orb_image(state)
+            if frames:
+                cv.itemconfigure(self._mini_orb_item, image=frames[self._mini_orb_phase % len(frames)])
+            self._schedule_mini_orb()
         except Exception:
             pass
+
+    def _schedule_mini_orb(self) -> None:
+        if self._mini_orb_job is not None or getattr(self, "_closed", False):
+            return
+        try:
+            self._mini_orb_job = self.root.after(90, self._mini_orb_tick)
+        except Exception:
+            self._mini_orb_job = None
+
+    def _stop_mini_orb(self) -> None:
+        job = getattr(self, "_mini_orb_job", None)
+        self._mini_orb_job = None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+
+    def _mini_orb_tick(self) -> None:
+        self._mini_orb_job = None
+        if getattr(self, "_closed", False):
+            return
+        if not getattr(self, "mini", False):
+            return
+        try:
+            state = self._mini_orb_visual_state()
+            frames = self._mini_orb_image(state)
+            if frames:
+                speed = 3 if state in ("listening", "confirm") else (2 if state == "working" else 1)
+                self._mini_orb_phase = (self._mini_orb_phase + speed) % len(frames)
+                self.mini_orb_canvas.itemconfigure(self._mini_orb_item, image=frames[self._mini_orb_phase])
+            self._mini_status_state = state
+            if self._mini_voice_on():
+                self._mini_wave_phase = getattr(self, "_mini_wave_phase", 0.0) + 0.9
+                self._update_mini_wave()
+            self._mini_poll_pointer()
+        except Exception:
+            pass
+        self._schedule_mini_orb()
+
+    def _mini_entry_focused(self) -> bool:
+        try:
+            return self.root.focus_get() is getattr(self, "mini_entry", None)
+        except Exception:
+            return False
+
+    def _mini_voice_on(self) -> bool:
+        return bool(getattr(self, "_listening", False) or getattr(self, "_transcribing", False))
+
+    def _mini_measure(self, text: str) -> float:
+        f = getattr(self, "_mini_measure_font", None)
+        if f is None:
+            try:
+                from tkinter import font as tkfont
+
+                f = tkfont.Font(root=self.root, family="Segoe UI", size=10)
+            except Exception:
+                f = False
+            self._mini_measure_font = f
+        if f:
+            try:
+                return float(f.measure(text))
+            except Exception:
+                pass
+        return len(text) * 7.2
+
+    def _update_mini_width(self) -> None:
+        """Tiny pill hugs its content: shrinks when empty, grows with the text typed (up to popup.mini_width)."""
+        if not getattr(self, "mini", False) or not getattr(self, "_mini_open", False):
+            return
+        if not getattr(self, "_mini_widgets_ready", False):
+            return
+        try:
+            text = self.mini_entry.get("1.0", "end-1c")
+        except Exception:
+            text = ""
+        voice = self._mini_voice_on()
+        if voice:
+            px = 0.0
+        elif text.strip():
+            px = self._mini_measure(text.rstrip()) + 4.0
+        else:
+            px = self._mini_measure(self._mini_placeholder_text())
+        new_w = mini_width_for_px(px, getattr(self, "_mini_max_w", 420), voice=voice)
+        if new_w == int(getattr(self, "_mini_w", 0)):
+            return
+        self._mini_w = new_w
+        self._place()
+
+    def _update_mini_wave(self) -> None:
+        cv = getattr(self, "mini_input_canvas", None)
+        if cv is None:
+            return
+        try:
+            w = max(40, int(cv.winfo_width()))
+            h = max(24, int(cv.winfo_height()))
+            cy = h / 2.0 - 0.5
+            cx = w / 2.0
+            ph = float(getattr(self, "_mini_wave_phase", 0.0))
+            for i, it in enumerate(getattr(self, "_mini_wave_items", [])):
+                env = 0.55 + 0.45 * abs(math.sin(ph * 0.55 + i * 0.35))
+                amp = 1.2 + (h * 0.36) * env * abs(math.sin(ph * 1.7 + i * 1.05))
+                x = cx + (i - 2.5) * 7.0
+                cv.coords(it, x, cy - amp, x, cy + amp)
+        except Exception:
+            pass
+
+    def _layout_mini_input(self) -> None:
+        cv = getattr(self, "mini_input_canvas", None)
+        if cv is None:
+            return
+        try:
+            w = max(40, int(cv.winfo_width()))
+            h = max(24, int(cv.winfo_height()))
+            focus = self._mini_entry_focused()
+            voice = self._mini_voice_on()
+            if voice:
+                cv.itemconfigure(self._mini_entry_win, state="hidden")
+                cv.itemconfigure(self._mini_placeholder_win, state="hidden")
+                for it in self._mini_wave_items:
+                    cv.itemconfigure(it, state="normal")
+                self._update_mini_wave()
+            else:
+                cv.itemconfigure(self._mini_entry_win, state="normal")
+                cv.coords(self._mini_entry_win, 2, max(2, (h - 20) // 2))
+                cv.itemconfigure(self._mini_entry_win, width=max(30, w - 4))
+                self.mini_placeholder.configure(text=self._mini_placeholder_text(), fg=MUTED)
+                cv.coords(self._mini_placeholder_win, 3, max(3, (h - 18) // 2))
+                for it in self._mini_wave_items:
+                    cv.itemconfigure(it, state="hidden")
+                try:
+                    empty = not self.mini_entry.get("1.0", "end-1c").strip()
+                except Exception:
+                    empty = True
+                cv.itemconfigure(self._mini_placeholder_win, state="normal" if empty else "hidden")
+            if focus and not voice:
+                cv.coords(self._mini_focus_line, 2, h - 1, w - 2, h - 1)
+                cv.itemconfigure(self._mini_focus_line, state="normal")
+            else:
+                cv.itemconfigure(self._mini_focus_line, state="hidden")
+        except Exception:
+            pass
+
+    def _sync_mini_composer(self) -> None:
+        try:
+            self._update_mini_width()
+            self._layout_mini_input()
+        except Exception:
+            pass
+        self._paint_controls()
+
+    def _update_mini_ui(self) -> None:
+        if not getattr(self, "mini", False):
+            return
+        try:
+            self._update_mini_width()
+            if getattr(self, "mini_placeholder", None) is not None:
+                self._layout_mini_input()
+            self._update_mini_orb()
+        except Exception:
+            pass
+
+    def _focus_mini_entry(self) -> None:
+        if getattr(self, "mini", False) and not getattr(self, "_mini_open", False):
+            self._mini_orb_click()
+            return
+        try:
+            self.mini_entry.focus_set()
+        except Exception:
+            pass
+
+    def _on_mini_send_click(self) -> None:
+        try:
+            empty = not self.mini_entry.get("1.0", "end-1c").strip()
+        except Exception:
+            empty = True
+        if self.busy and empty:
+            self._stop_current("parado por você")
+            self._paint_controls()
+            return
+        self._mini_send_from_entry()
+
+    def _mini_send_from_entry(self) -> None:
+        try:
+            text = self.mini_entry.get("1.0", "end-1c").strip()
+        except Exception:
+            text = ""
+        if not text:
+            return
+        try:
+            self.mini_entry.delete("1.0", "end")
+        except Exception:
+            pass
+        self._sync_mini_composer()
+        self._send(text)
+        self._paint_controls()
+        try:
+            self.mini_entry.focus_set()
+        except Exception:
+            pass
+
+    def _on_mini_return(self, _event=None):
+        self._mini_send_from_entry()
+        return "break"
+
+    def _set_mini_hover(self, which: str, on: bool) -> None:
+        if which == "mic":
+            self._mini_mic_hover = bool(on)
+        elif which == "chat":
+            self._mini_chat_hover = bool(on)
+        else:
+            self._mini_send_hover = bool(on)
+        self._paint_controls()
 
     def _status_fg(self) -> str:
         return {
             "info": MUTED, "working": ACCENT, "listening": "#ff6b6b", "ok": OK, "error": ERR, "confirm": WARN,
         }.get(getattr(self, "_status_state", "info"), MUTED)
 
-    def _set_mini(self, flag: bool, *, save: bool = True) -> None:
-        flag = bool(flag)
-        if flag == bool(getattr(self, "mini", False)):
+    def _enter_mini(self, *, first: bool = False) -> None:
+        """Collapse to the mini unit (orb only; hover/click reveals the tiny chat pill). There is no compact bar."""
+        if self.compact_style != "bar":
             return
-        if flag:
-            self._pre_mini_expanded = bool(self.expanded)
-            self.mini = True
-            self.expanded = False
-        else:
-            self.mini = False
-            self.expanded = bool(getattr(self, "_pre_mini_expanded", False))
+        was_expanded = bool(getattr(self, "expanded", False))
+        self.expanded = False
+        self.mini = True
+        self._mini_open = False
+        self._mini_hover = False
+        self._mini_pinned = False
+        self._mini_last_inside = 0.0
+        if was_expanded:
+            # If the expanded chat was not dragged, put the orb back exactly where it was before expanding.
+            anchor = getattr(self, "_mini_anchor", None)
+            cur = getattr(self, "_pos", None)
+            placed = getattr(self, "_bar_placed_pos", None)
+            if anchor is not None and cur is not None and placed is not None and tuple(cur) == tuple(placed):
+                self._pos = (int(anchor[0]) - int(getattr(self, "_mini_orb_size", 40)) // 2, int(anchor[1]))
+                self._last_mode = None  # use _pos verbatim, do not re-anchor from the old bar rectangle
         self._apply_mini_layout()
-        if save:
-            try:
-                self.cfg.set("popup.mini", bool(flag))
-                self.cfg.save()
-            except Exception:
-                pass
         try:
-            self._set_pill(
-                self.btn_expand, tr("bar.collapse") if self.expanded else tr("bar.conversation"),
-                kind="normal", height=28, font_size=8,
-            )
+            self._set_pill(self.btn_expand, tr("bar.conversation"), kind="normal", height=28, font_size=8)
         except Exception:
             pass
         self._update_drawer_header()
         self._update_mini_ui()
         self._place()
-        if not flag and self.expanded:
+        if not first:
             try:
-                self._show(expand=False, focus=True)
-                self._scroll_transcript_end()
+                self.root.after_idle(self._layout_mini_input)
+                self.root.after_idle(self._update_mini_orb)
             except Exception:
                 pass
 
-    def _mini_open_bar(self) -> None:
-        self._pre_mini_expanded = False
-        self._set_mini(False)
-        self.expanded = False
-        self._apply_mini_layout()
+    def _set_expanded(self, flag: bool, first: bool = False) -> None:
+        flag = bool(flag)
+        if not flag:
+            if self.compact_style == "bar":
+                # No intermediate compact bar: collapsing the conversation returns to the mini unit.
+                if getattr(self, "mini", False) and not getattr(self, "expanded", False):
+                    self._update_drawer_header()
+                    self._update_mini_ui()
+                    self._place()
+                    return
+                self._enter_mini(first=first)
+                return
+            self.expanded = False
+            try:
+                if self._drawer.winfo_manager() == "pack":
+                    self._drawer.pack_forget()
+                if self._composer.winfo_manager() != "pack":
+                    self._composer.pack(side="bottom", fill="x")
+            except Exception:
+                pass
+            try:
+                self._set_pill(self.btn_expand, tr("bar.conversation"), kind="normal", height=28, font_size=8)
+            except Exception:
+                pass
+            self._update_drawer_header()
+            self._place()
+            if not first:
+                self._hide_subtitle()
+            return
+        # expanding the conversation leaves mini mode
+        if getattr(self, "mini", False):
+            self.mini = False
+            self._mini_open = False
+            self._mini_hover = False
+            self._mini_pinned = False
+            self._apply_mini_layout()
+        self.expanded = True
+        try:
+            if self._drawer.winfo_manager() != "pack":
+                self._drawer.pack(side="top", fill="both", expand=True, before=self._composer)
+            if self._composer.winfo_manager() != "pack":
+                self._composer.pack(side="bottom", fill="x")
+        except Exception:
+            pass
+        try:
+            self._set_pill(self.btn_expand, tr("bar.collapse"), kind="normal", height=28, font_size=8)
+        except Exception:
+            pass
+        self._update_drawer_header()
         self._place()
-        self._show(expand=False, focus=True)
+        if not first:
+            cap = getattr(self, "_caption", None)
+            if cap is not None:
+                try:
+                    cap.hide_now()
+                except Exception:
+                    pass
+            self._show(expand=False, focus=True)
+            self._scroll_transcript_end()
+
+    def _set_mini(self, flag: bool, *, save: bool = True) -> None:
+        """Control verb: true collapses to the mini orb; false opens the expanded Conversa chat."""
+        if self.compact_style != "bar":
+            return
+        if flag:
+            if getattr(self, "mini", False) and not getattr(self, "expanded", False):
+                return
+            self._enter_mini(first=False)
+        else:
+            if getattr(self, "expanded", False) and not getattr(self, "mini", False):
+                return
+            self._set_expanded(True)
+        _ = save  # popup.mini only selects the startup mode; switching mini <-> expanded is transient
+
+    def _mini_open_bar(self) -> None:
+        self._set_expanded(True)
 
     def _mini_open_chat(self) -> None:
-        self._pre_mini_expanded = True
-        self._set_mini(False)
-        self.expanded = True
-        self._apply_mini_layout()
-        self._place()
-        self._show(expand=False, focus=True)
-        self._scroll_transcript_end()
+        self._set_expanded(True)
 
     def _mini_press(self, event) -> None:
+        self._mini_note_hover()
+        if getattr(self, "mini", False) and not getattr(self, "_mini_open", False):
+            self._set_mini_open(True)
         self._mini_drag = {
             "x": event.x_root - self.root.winfo_x(),
             "y": event.y_root - self.root.winfo_y(),
@@ -1426,63 +2074,21 @@ class PopupChat(BaseHUD):
             d["moved"] = True
         if d["moved"]:
             sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-            w, h = int(getattr(self, "_mini_w", 420)), int(getattr(self, "_mini_h", 64))
+            w, h = self._mini_visible_size()
             nx = max(6, min(int(nx), max(6, sw - w - 6)))
             ny = max(6, min(int(ny), max(6, sh - h - 6)))
             self._pos = (nx, ny)
             self.root.geometry(f"+{nx}+{ny}")
+            self._refresh_caption_anchor()
 
     def _mini_release(self, _event) -> None:
         d = getattr(self, "_mini_drag", None)
         self._mini_drag = None
         if d and d.get("moved"):
+            self._mini_note_hover()
             self._save_position()
         else:
-            self._mini_open_bar()
-
-    # ------------------------------------------------------------------ visibility / expand
-    def _set_expanded(self, flag: bool, first: bool = False) -> None:
-        if getattr(self, "mini", False):
-            if not flag:
-                self.expanded = False
-                self._update_drawer_header()
-                return
-            # expanding the history leaves mini mode
-            self.mini = False
-            try:
-                self.cfg.set("popup.mini", False)
-                self.cfg.save()
-            except Exception:
-                pass
-            self._apply_mini_layout()
-        self.expanded = bool(flag)
-        try:
-            if self.expanded:
-                if self._drawer.winfo_manager() != "pack":
-                    self._drawer.pack(side="top", fill="both", expand=True, before=self._composer)
-                if self._composer.winfo_manager() != "pack":
-                    self._composer.pack(side="bottom", fill="x")
-            else:
-                if self._drawer.winfo_manager() == "pack":
-                    self._drawer.pack_forget()
-                if self._composer.winfo_manager() != "pack":
-                    self._composer.pack(side="bottom", fill="x")
-        except Exception:
-            pass
-        try:
-            self._set_pill(
-                self.btn_expand, tr("bar.collapse") if self.expanded else tr("bar.conversation"),
-                kind="normal", height=28, font_size=8,
-            )
-        except Exception:
-            pass
-        self._update_drawer_header()
-        self._place()
-        if self.expanded and not first:
-            self._show(expand=False, focus=True)
-            self._scroll_transcript_end()
-        elif not first and not self.expanded:
-            self._hide_subtitle()
+            self._mini_orb_click()
 
     # ------------------------------------------------------------------ orb style / tray / shortcuts
     def _orb_menu(self, event) -> None:
@@ -1641,7 +2247,14 @@ class PopupChat(BaseHUD):
                 pass
         if focus:
             try:
-                self.entry.focus_set()
+                is_mini = bool(getattr(self, "mini", False))
+                if is_mini and not getattr(self, "_mini_open", False):
+                    self._mini_pinned = True
+                    self._mini_note_hover()
+                    self._set_mini_open(True)
+                target = getattr(self, "mini_entry", None) if is_mini else self.entry
+                if target is not None:
+                    target.focus_set()
             except Exception:
                 pass
 
@@ -1667,6 +2280,12 @@ class PopupChat(BaseHUD):
 
     def _hide(self) -> None:
         try:
+            if getattr(self, "mini", False):
+                self._mini_hover = False
+                self._mini_pinned = False
+                self._mini_last_inside = 0.0
+                if getattr(self, "_mini_open", False):
+                    self._set_mini_open(False)
             self._save_position()
             self.root.withdraw()
         except Exception:
@@ -1854,6 +2473,8 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         compact = self._is_harness_engine() and bool(self.cfg.get("popup.harness_compact", True))
+        if compact and self.compact_style == "bar" and (getattr(self, "expanded", False) or not getattr(self, "mini", False)):
+            self._enter_mini(first=False)
         self._show(expand=not compact, focus=True)
         ctx = self._context_summary()
         self._set_status(f"bemtevi conectado · {ctx}", "info")
@@ -1911,6 +2532,15 @@ class PopupChat(BaseHUD):
             self.q.put(("cancel_record", None))
         elif self.busy:
             self._stop_current("parado por você (Esc)")
+        elif getattr(self, "mini", False) and getattr(self, "_mini_open", False):
+            self._mini_pinned = False
+            self._mini_hover = False
+            self._mini_last_inside = 0.0
+            try:
+                self.root.focus_set()
+            except Exception:
+                pass
+            self._set_mini_open(False)
         else:
             self._hide()
         return "break"
@@ -2078,6 +2708,11 @@ class PopupChat(BaseHUD):
             if status == "done":
                 if summary and summary != self._last_say:
                     self._add_chip(f"✓ {summary[:160]}", "chip_ok")
+                    if summary:
+                        try:
+                            self._show_subtitle(summary[:240])
+                        except Exception:
+                            pass
                 elif summary:
                     self._add_chip("✓ concluído", "chip_ok")
                 self._set_status("concluído", "ok")
@@ -3265,10 +3900,41 @@ class PopupChat(BaseHUD):
         if layer is not None:
             layer.clear()
 
+    def _pinned_annotations_enabled(self) -> bool:
+        try:
+            return str(self.cfg.get("overlay.annotations", "off") or "off").strip().lower() in (
+                "on", "1", "true", "yes", "always",
+            )
+        except Exception:
+            return False
+
     def _apply_annotate(self, items: list[dict[str, Any]], ttl_s: float) -> None:
         layer = getattr(self, "_ann_layer", None)
-        if layer is not None:
-            layer.show(items, ttl_s)
+        if layer is None:
+            return
+        if not self._pinned_annotations_enabled():
+            keep: list[dict[str, Any]] = []
+            texts: list[str] = []
+            for it in items or []:
+                if not isinstance(it, dict):
+                    continue
+                k = str(it.get("kind") or "")
+                if k == "callout":
+                    t = str(it.get("text") or "").strip()
+                    if t:
+                        texts.append(t)
+                if k in ("callout", "point", "rect"):
+                    continue  # no pinned observation markers on screen
+                keep.append(it)
+            for t in texts:
+                try:
+                    self._show_subtitle(t)
+                except Exception:
+                    pass
+            items = keep
+            if not items:
+                return
+        layer.show(items, ttl_s)
 
     # ------------------------------------------------------------------ TTS / subtitle / continuous listening
     def _toggle_speak(self) -> None:
@@ -3648,7 +4314,7 @@ class PopupChat(BaseHUD):
                 icon.stop()
             except Exception:
                 pass
-        for job_attr in ('_orb_job', '_remote_reset_job'):
+        for job_attr in ('_orb_job', '_remote_reset_job', '_mini_orb_job'):
             job = getattr(self, job_attr, None)
             if job:
                 try:

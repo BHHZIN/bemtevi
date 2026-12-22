@@ -226,8 +226,11 @@ def test_add_stream_keeps_turn_text_across_tool_chips():
 
 def test_mini_mode_defaults_and_no_auto_expand():
     cfg = Config()
-    assert cfg.get("popup.mini") is False
-    assert cfg.get("popup.mini_width") == 420 and cfg.get("popup.mini_height") == 64
+    assert cfg.get("popup.mini") is True
+    assert cfg.get("popup.mini_width") == 420 and cfg.get("popup.mini_height") == 90
+    assert cfg.get("overlay.presence") == "off" and cfg.get("overlay.annotations") == "off"
+    assert cfg.get("overlay.cursor_ttl_s") == 1.2
+    assert cfg.get("popup.caption_font_px") == 15
     p = object.__new__(PopupChat)
     p.cfg = cfg
     p.engine = "dive"
@@ -236,3 +239,295 @@ def test_mini_mode_defaults_and_no_auto_expand():
     assert p._should_expand_on_send() is False
     p.mini = False
     assert p._should_expand_on_send() is True
+
+
+def test_caption_style_helpers_and_idle_orb():
+    from bemtevi.core.skydive_ui import clamp_caption_style, orb_frame
+    from bemtevi.ui import palette
+
+    assert clamp_caption_style(9999, 99) == (1100, 28)
+    assert clamp_caption_style(10, 1) == (240, 11)
+    assert clamp_caption_style(520, 20) == (520, 20)
+    pal = palette("midnight")
+    img = orb_frame(32, pal, phase=0.25, state="idle", bg=pal["BAR"])
+    assert img.size == (32, 32)
+    assert img.getpixel((1, 1))[:3] == tuple(int(pal["BAR"].lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def test_legacy_config_migration_preserves_custom_values(tmp_path, monkeypatch):
+    from bemtevi.config import Config
+
+    monkeypatch.setenv("BEMTEVI_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text(
+        '[overlay]\npresence = "auto"\ncursor_ttl_s = 4.0\n[popup]\nmini = false\nbar_width = 900\n',
+        encoding="utf-8",
+    )
+    cfg = Config.load()
+    assert cfg.get("overlay.presence") == "off"
+    assert cfg.get("overlay.cursor_ttl_s") == 1.2
+    assert cfg.get("overlay.annotations") == "off"
+    assert cfg.get("popup.mini") is True
+    assert cfg.get("popup.bar_width") == 900
+    assert cfg.get("popup.mini_height") == 90
+    assert cfg.get("meta.schema") == 14
+    # once saved with the new schema, an explicit "bar" choice stays put after reload
+    cfg.set("popup.mini", False)
+    cfg.save()
+    assert Config.load().get("popup.mini") is False
+    # explicit legacy custom values are never overwritten by the migration
+    (tmp_path / "config.toml").write_text(
+        '[overlay]\npresence = "always"\ncursor_ttl_s = 2.5\n[popup]\nmini = true\n', encoding="utf-8"
+    )
+    cfg3 = Config.load()
+    assert cfg3.get("overlay.presence") == "always" and cfg3.get("overlay.cursor_ttl_s") == 2.5
+    assert cfg3.get("popup.mini") is True
+    # schema-13 file (v0.13 dev): only mini_height is migrated; explicit mini=false is respected
+    (tmp_path / "config.toml").write_text(
+        '[meta]\nschema = 13\n[overlay]\npresence = "auto"\n[popup]\nmini = false\nmini_height = 100\n',
+        encoding="utf-8",
+    )
+    cfg4 = Config.load()
+    assert cfg4.get("popup.mini") is False
+    assert cfg4.get("overlay.presence") == "auto"
+    assert cfg4.get("popup.mini_height") == 90
+    assert cfg4.get("meta.schema") == 14
+
+
+def test_pinned_annotations_off_routes_callout_to_caption_and_drops_markers():
+    from bemtevi.popup import PopupChat
+
+    p = object.__new__(PopupChat)
+    p.cfg = Config({"overlay": {"annotations": "off"}})
+    shown: list = []
+    captions: list[str] = []
+
+    class _Layer:
+        def show(self, items, ttl):
+            shown.append((list(items), ttl))
+
+    p._ann_layer = _Layer()
+    p._show_subtitle = lambda t, *a, **k: captions.append(str(t))
+    p._apply_annotate(
+        [
+            {"kind": "callout", "text": "botão Salvar", "x": 1, "y": 2},
+            {"kind": "point", "x": 3, "y": 4},
+            {"kind": "rect", "l": 0, "t": 0, "r": 10, "b": 10},
+            {"kind": "ripple", "x": 5, "y": 6},
+        ],
+        3.0,
+    )
+    assert captions == ["botão Salvar"]
+    assert shown and [it["kind"] for it in shown[0][0]] == ["ripple"]
+    # pinned annotations can be re-enabled explicitly
+    p.cfg.set("overlay.annotations", "on")
+    shown.clear()
+    p._apply_annotate([{"kind": "point", "x": 1, "y": 1}], 2.0)
+    assert shown and shown[0][0][0]["kind"] == "point"
+
+
+def test_caption_attaches_under_mini_pill_and_recenters_when_free():
+    from bemtevi.core.skydive_ui import CaptionOverlay
+
+    c = object.__new__(CaptionOverlay)
+    c.bounds_fn = lambda: (0, 0, 1920, 1080)
+    c._top_offset = 74
+    c.anchor_fn = lambda: (900, 700)
+    assert c._place(320, 60) == (740, 700)
+    # clamps to the right edge when the mini pill is near the screen border
+    c.anchor_fn = lambda: (1880, 300)
+    assert c._place(320, 60) == (1920 - 320 - 4, 300)
+    # no anchor (bar mode): classic centered top bubble
+    c.anchor_fn = lambda: None
+    assert c._place(320, 60) == ((1920 - 320) // 2, 74)
+
+
+def test_caption_anchor_under_mini_chat():
+    from bemtevi.popup import PopupChat
+
+    class _Root:
+        def __init__(self, x, y):
+            self._x, self._y = x, y
+
+        def winfo_x(self):
+            return self._x
+
+        def winfo_y(self):
+            return self._y
+
+    p = object.__new__(PopupChat)
+    p.mini = True
+    p._mini_w = 184
+    p._mini_h = 90
+    p._mini_orb_size = 40
+    p._mini_open = False
+    p._pos = (940, 936)
+    p.root = _Root(0, 0)  # logical _pos wins over winfo_x/y (which lag during drags)
+    # collapsed orb: caption hangs directly under the 40px orb badge, centered on it
+    assert p._caption_anchor() == (940 + 20, 936 + 40 + 6)
+    p.mini = False
+    assert p._caption_anchor() is None
+
+
+def test_caption_stream_skips_when_expanded_drawer_visible():
+    from bemtevi.popup import PopupChat
+
+    class _Cap:
+        def append_stream(self, chunk):
+            raise AssertionError("caption should stay hidden while the big drawer is open")
+
+    p = object.__new__(PopupChat)
+    p.expanded = True
+    p.mini = False
+    p._caption = _Cap()
+    p._turn_text = "resposta"
+    p._engine_caption_stream("resposta")
+    # mini is never expanded -> guard does not apply
+    assert (p.expanded and not p.mini) is True
+
+
+def test_mini_pill_width_hugs_the_input():
+    from bemtevi.popup import MINI_CHROME_W, mini_width_for_px
+
+    empty = mini_width_for_px(46)            # placeholder "Digite…"
+    short = mini_width_for_px(18)            # "oi"
+    medium = mini_width_for_px(120)          # a short sentence
+    long = mini_width_for_px(2000)           # capped at popup.mini_width
+    voice = mini_width_for_px(0, voice=True)
+    assert empty == 184 and short == 180     # base tiny pill (about 43% of the old 420 bar)
+    assert medium == MINI_CHROME_W + 136 and medium > empty
+    assert long == 420 and voice == 180
+    assert mini_width_for_px(400, 520) > mini_width_for_px(400)  # max width is configurable
+
+
+def test_orb_badge_frame_flattens_edges_on_key():
+    from bemtevi.core.skydive_ui import orb_badge_frame
+    from bemtevi.ui import palette
+
+    key = "#04060a"
+    img = orb_badge_frame(40, palette("midnight"), phase=0.25, state="idle", bg=key)
+    assert img.size == (40, 40)
+    for xy in ((0, 0), (39, 0), (0, 39), (39, 39)):
+        assert img.getpixel(xy) == (4, 6, 10)   # exact transparent key, no dark fringe
+    assert img.getpixel((20, 20)) != (4, 6, 10)
+
+
+def test_mini_collapses_to_orb_and_reveals_on_hover_or_click():
+    from bemtevi.popup import PopupChat
+
+    p = object.__new__(PopupChat)
+    p.mini = True
+    p._mini_w, p._mini_h, p._mini_orb_size = 184, 90, 40
+    p._mini_open = False
+    assert p._mini_visible_size() == (40, 40)
+    p._mini_open = True
+    assert p._mini_visible_size() == (184, 90)
+
+    # caption hangs below the orb when collapsed and below the pill when revealed
+    class _Root:
+        def winfo_x(self):
+            return 0
+
+        def winfo_y(self):
+            return 0
+
+    p.root = _Root()
+    p._mini_open = False
+    p._pos = (940, 936)
+    assert p._caption_anchor() == (960, 936 + 40 + 6)
+    p._mini_open = True
+    p._pos = (868, 936)
+    assert p._caption_anchor() == (960, 936 + 90 + 6)
+
+    # open-state decision: hover, click-pin, voice or typed text reveal it
+    p._mini_open = False
+    p._mini_voice_on = lambda: False
+    p._mini_has_text = lambda: False
+    calls = []
+    p._set_mini_open = lambda flag: calls.append(bool(flag))
+    p._mini_hover, p._mini_pinned = True, False
+    p._mini_eval_open()
+    p._mini_hover, p._mini_pinned = False, True
+    p._mini_eval_open()
+    p._mini_hover, p._mini_pinned = False, False
+    p._mini_eval_open()
+    assert calls == [True, True]
+    p._mini_has_text = lambda: True
+    p._mini_eval_open()
+    assert calls == [True, True, True]
+
+
+def test_two_modes_only_mini_or_expanded_no_compact_bar():
+    from bemtevi.popup import PopupChat
+
+    p = object.__new__(PopupChat)
+    p.compact_style = "bar"
+    calls: list = []
+    p._enter_mini = lambda first=False: calls.append(("mini", first))
+    p._update_drawer_header = lambda: calls.append("drawer")
+    p._update_mini_ui = lambda: calls.append("mini_ui")
+    p._place = lambda: calls.append("place")
+
+    # collapsing the expanded Conversa goes straight to the mini unit (never to a compact bar)
+    p.mini, p.expanded = False, True
+    p._set_expanded(False)
+    assert calls[0] == ("mini", False)
+
+    # _set_mini(False) (control verb "bar") opens the expanded Conversa; _set_mini(True) returns to mini
+    calls.clear()
+    p.mini, p.expanded = False, True
+    p._set_mini(False)                     # already expanded -> no-op
+    assert calls == []
+    p.mini, p.expanded = True, False
+    p._set_mini(True)                      # already mini -> no-op
+    assert calls == []
+    p._set_expanded = lambda flag, first=False: calls.append(("exp", flag))
+    p._set_mini(False)
+    assert calls == [("exp", True)]
+    calls.clear()
+    p.mini, p.expanded = False, True
+    p._set_mini(True)
+    assert calls == [("mini", False)]
+    assert p.btn_mini is None if hasattr(p, "btn_mini") else True
+
+
+def test_enter_mini_restores_orb_anchor_when_bar_not_dragged():
+    from bemtevi.popup import PopupChat
+
+    p = object.__new__(PopupChat)
+    p.compact_style = "bar"
+    p.expanded = True
+    p.mini = False
+    p._mini_orb_size = 40
+    p._mini_anchor = (994, 118)
+    p._pos = (604, 6)              # bar placed by _place at this spot
+    p._bar_placed_pos = (604, 6)   # and not dragged since
+    p._last_mode = "bar"
+    calls: list = []
+    for name in ("_apply_mini_layout", "_update_drawer_header", "_update_mini_ui"):
+        setattr(p, name, lambda _n=name: calls.append(_n))
+    p._place = lambda: calls.append("place")
+    p.btn_expand = None
+    p._set_pill = lambda *a, **k: None
+    p._enter_mini()
+    assert p.mini is True and p.expanded is False
+    assert p._mini_open is False and p._mini_hover is False and p._mini_pinned is False
+    assert p._pos == (994 - 20, 118)   # orb returns to its exact pre-expand spot (no drift)
+    assert p._last_mode is None         # tells _place to use _pos verbatim
+    assert "place" in calls
+    # if the user dragged the big chat elsewhere, the orb follows the bar instead of the old anchor
+    p2 = object.__new__(PopupChat)
+    p2.compact_style = "bar"
+    p2.expanded = True
+    p2.mini = False
+    p2._mini_orb_size = 40
+    p2._mini_anchor = (994, 118)
+    p2._pos = (300, 200)
+    p2._bar_placed_pos = (604, 6)
+    p2._last_mode = "bar"
+    for name in ("_apply_mini_layout", "_update_drawer_header", "_update_mini_ui"):
+        setattr(p2, name, lambda: None)
+    p2._place = lambda: None
+    p2.btn_expand = None
+    p2._set_pill = lambda *a, **k: None
+    p2._enter_mini()
+    assert p2._pos == (300, 200) and p2._last_mode == "bar"   # _place then re-anchors from the bar rect

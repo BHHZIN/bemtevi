@@ -298,6 +298,43 @@ def send_icon(
     return _down(img, (s, s))
 
 
+def chat_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.Image:
+    """Circular conversation/history button (speech bubble with dots; RGB on the bar background)."""
+    s = max(22, int(size))
+    ss = _SS
+    S = s * ss
+    img = Image.new("RGB", (S, S), pal["BAR"])
+    d = ImageDraw.Draw(img)
+    m = S * 0.08
+    if hover:
+        fill = mix(pal["BAR_HOVER"], pal["FG"], 0.06)
+        outline = mix(pal["BORDER"], pal["FG"], 0.18)
+        fg = mix(pal["DIM"], pal["FG"], 0.45)
+    else:
+        fill = pal["BAR_HOVER"]
+        outline = mix(pal["BORDER"], pal["FG"], 0.02)
+        fg = mix(pal["DIM"], pal["FG"], 0.26)
+    d.ellipse((m, m, S - m, S - m), fill=fill, outline=outline, width=max(ss, round(S * 0.035)))
+    cx, cy = S / 2.0, S / 2.0 - S * 0.01
+    bw, bh = S * 0.46, S * 0.33
+    d.rounded_rectangle((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), radius=S * 0.11, fill=fg)
+    # little tail bottom-left
+    d.polygon(
+        [
+            (cx - bw * 0.24, cy + bh / 2 - S * 0.03),
+            (cx - bw * 0.42, cy + bh / 2 + S * 0.115),
+            (cx - bw * 0.02, cy + bh / 2 - S * 0.015),
+        ],
+        fill=fg,
+    )
+    # three dots punched in the button fill colour
+    r = S * 0.036
+    for k in (-1, 0, 1):
+        dx = cx + k * S * 0.125
+        d.ellipse((dx - r, cy - r, dx + r, cy + r), fill=fill)
+    return _down(img, (s, s))
+
+
 def app_icon(size: int = 64, pal: dict[str, str] | None = None) -> Image.Image:
     """RGBA application/tray icon: dark rounded badge with the glowing bemtevi orb."""
     pal = pal or {}

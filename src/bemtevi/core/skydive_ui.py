@@ -24,11 +24,29 @@ CAPTION_FG = "#f4f6fb"
 CAPTION_PAD_X = 16
 CAPTION_PAD_Y = 11
 CAPTION_MAX_W = 460
+CAPTION_MIN_W = 240
+CAPTION_MAX_SCALE_W = 1100
+CAPTION_FONT_PX = 15
+CAPTION_MIN_FONT_PX = 11
+CAPTION_MAX_FONT_PX = 28
 CAPTION_LINE_H = 21
 CAPTION_RADIUS = 14
 CAPTION_TOP_OFFSET = 74
 ORB_SIZE = 46
 ORB_LABEL_H = 24
+
+
+def clamp_caption_style(width: float, font_px: float) -> tuple[int, int]:
+    """Clamp the user-resizable caption width (px) and font size (px)."""
+    try:
+        w = int(round(float(width)))
+    except Exception:
+        w = CAPTION_MAX_W
+    try:
+        f = int(round(float(font_px)))
+    except Exception:
+        f = CAPTION_FONT_PX
+    return max(CAPTION_MIN_W, min(CAPTION_MAX_SCALE_W, w)), max(CAPTION_MIN_FONT_PX, min(CAPTION_MAX_FONT_PX, f))
 
 
 # ---------------------------------------------------------------------------
@@ -170,7 +188,7 @@ def _pil_font(size: int, bold: bool = False):
 
 
 def bubble_surface(width: int, height: int, *, fill: str = CAPTION_BG, outline: str = CAPTION_BORDER,
-                   radius: int = CAPTION_RADIUS) -> Any:
+                   radius: int = CAPTION_RADIUS, grip: bool = True) -> Any:
     """Antialiased rounded bubble RGB image on the transparent key color (for Tk -transparentcolor)."""
     from PIL import Image, ImageDraw
 
@@ -187,11 +205,18 @@ def bubble_surface(width: int, height: int, *, fill: str = CAPTION_BG, outline: 
         d.arc((ss * 2, ss * 2, W - 1 - ss * 2, H - 1 - ss * 2), start=200, end=340, fill=hi, width=ss)
     except Exception:
         pass
+    if grip and w >= 70 and h >= 34:
+        # tiny diagonal resize grip at the bottom-right corner
+        gc = "#77839a"
+        gr = max(1, int(1.6 * ss))
+        for ox, oy in ((21, 9), (15, 15), (9, 21)):
+            cx, cy = W - ox * ss, H - oy * ss
+            d.ellipse((cx - gr, cy - gr, cx + gr, cy + gr), fill=gc)
     return img.resize((w, h), Image.Resampling.LANCZOS)
 
 
-def orb_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "working") -> Any:
-    """Breathing orb image on the transparent key color. ``phase`` in [0,1)."""
+def orb_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "working", bg: str = KEY) -> Any:
+    """Breathing orb image (transparent key or a matching bar background). ``phase`` in [0,1)."""
     import math
 
     from PIL import Image, ImageDraw
@@ -199,7 +224,7 @@ def orb_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "
     s = max(24, int(size))
     ss = 3
     S = s * ss
-    img = Image.new("RGB", (S, S), KEY)
+    img = Image.new("RGB", (S, S), bg)
     d = ImageDraw.Draw(img)
     c = S / 2.0
     pulse = 0.5 - 0.5 * math.cos(2.0 * math.pi * float(phase))
@@ -226,6 +251,9 @@ def orb_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "
         return round(a[0] + (b[0] - a[0]) * t), round(a[1] + (b[1] - a[1]) * t), round(a[2] + (b[2] - a[2]) * t)
 
     base = rgb(accent)
+    if state == "idle":
+        # calmer, slightly desaturated amber while resting so "working" pops
+        base = mixc(base, (134, 128, 118), 0.34)
     deep = mixc(base, (12, 14, 20), 0.72)
     mid = mixc(base, (255, 255, 255), 0.18)
     bright = mixc(base, (255, 253, 240), 0.72)
@@ -250,6 +278,79 @@ def orb_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "
     return img.resize((s, s), Image.Resampling.LANCZOS)
 
 
+def orb_badge_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "working", bg: str = "#04060a") -> Any:
+    """Dark circular badge with the breathing orb inside, flattened on the transparent key ``bg``.
+
+    Pixels outside the circle are exactly ``bg`` (hidden by Tk -transparentcolor), which avoids the
+    dark antialias fringe a raw orb frame leaves when floating over bright windows.
+    """
+    from PIL import Image, ImageDraw
+
+    s = max(24, int(size))
+    ss = 4
+    S = s * ss
+    badge = str(pal.get("BAR", "#11151f") or "#11151f")
+
+    def _rgb(c: str) -> tuple[int, int, int]:
+        h = str(c or "").strip().lstrip("#")
+        if len(h) == 3:
+            h = "".join(ch * 2 for ch in h)
+        try:
+            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        except Exception:
+            return 17, 21, 31
+
+    border = _rgb(str(pal.get("BORDER", "#2a3142") or "#2a3142"))
+    fg = _rgb(str(pal.get("FG", "#f4f6fb") or "#f4f6fb"))
+    ring = tuple(round(b + (f - b) * 0.20) for b, f in zip(border, fg, strict=True))
+    img = Image.new("RGB", (S, S), badge)
+    d = ImageDraw.Draw(img)
+    inset = max(ss, round(S * 0.035))
+    d.ellipse((inset, inset, S - 1 - inset, S - 1 - inset), outline=ring, width=max(ss, round(S * 0.045)))
+    hi = tuple(round(b + (f - b) * 0.34) for b, f in zip(border, fg, strict=True))
+    try:
+        d.arc((inset * 2, inset * 2, S - 1 - inset * 2, S - 1 - inset * 2), start=205, end=320, fill=hi, width=ss)
+    except Exception:
+        pass
+    badge_img = img.resize((s, s), Image.Resampling.LANCZOS)
+    inner_s = max(20, int(round(s * 0.86)))
+    inner = orb_frame(inner_s, pal, phase=phase, state=state, bg=badge)
+    off = (s - inner_s) // 2
+    badge_img.paste(inner, (off, off))
+    mask = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, S - 1, S - 1), fill=255)
+    mask = mask.resize((s, s), Image.Resampling.LANCZOS)
+    b_rgb = _rgb(bg)
+    px = badge_img.load()
+    mp = mask.load()
+    for y in range(s):
+        for x in range(s):
+            if mp[x, y] < 110:
+                px[x, y] = b_rgb
+    return badge_img
+
+
+def _exclude_capture_only(win) -> None:
+    """Keep a layer out of captures but interactive (mouse drag/wheel for the resizable caption)."""
+    import os
+
+    try:
+        import sys
+
+        if sys.platform != "win32" or os.environ.get("BEMTEVI_CAPTURE_DEBUG"):
+            return
+        import ctypes
+
+        win.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+        # WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED (no WS_EX_TRANSPARENT: mouse events work)
+        style = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
+        ctypes.windll.user32.SetWindowLongW(hwnd, -20, style | 0x80 | 0x08000000 | 0x80000)
+        ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------------------
 # Tk layers
 # ---------------------------------------------------------------------------
@@ -257,11 +358,13 @@ def orb_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "
 class CaptionOverlay:
     """Single persistent on-screen response bubble (typewriter text + caret)."""
 
-    def __init__(self, root, tk, *, cfg: Any = None, bounds_fn: Callable[[], tuple[int, int, int, int]] | None = None):
+    def __init__(self, root, tk, *, cfg: Any = None, bounds_fn: Callable[[], tuple[int, int, int, int]] | None = None,
+                 anchor_fn: Callable[[], tuple[int, int] | None] | None = None):
         self.root = root
         self.tk = tk
         self.cfg = cfg
         self.bounds_fn = bounds_fn
+        self.anchor_fn = anchor_fn
         self.win = None
         self.cv = None
         self._bg_item = None
@@ -274,8 +377,17 @@ class CaptionOverlay:
             catchup_cps=self._cfg_float("popup.caption_catchup_cps", 620.0),
         )
         self._max_lines = max(1, int(self._cfg_float("popup.caption_max_lines", 4)))
-        self._max_width = max(220, int(self._cfg_float("popup.caption_width", CAPTION_MAX_W)))
+        self._width, self._font_px = clamp_caption_style(
+            self._cfg_float("popup.caption_width", CAPTION_MAX_W),
+            self._cfg_float("popup.caption_font_px", CAPTION_FONT_PX),
+        )
+        self._max_width = self._width
+        # A custom width (or a width drag) makes the bubble full-width instead of shrink-wrapped.
+        self._full_width = int(self._width) != CAPTION_MAX_W
+        self._hover = False
         self._cps = self._cfg_float("popup.caption_cps", 85.0)
+        self._resize: dict[str, Any] | None = None
+        self._save_job = None
         self._target_for_size = ""
         self._visible = False
         self._alpha = 0.0
@@ -291,13 +403,131 @@ class CaptionOverlay:
         self._destroyed = False
         self._dirty = True
         self._top_offset = int(self._cfg_float("popup.caption_top", CAPTION_TOP_OFFSET))
-        self._font = None
+        self._font = self._make_font()
+
+    def _make_font(self):
         try:
             from tkinter import font as tkfont
 
-            self._font = tkfont.Font(root=self.root, family="Segoe UI", size=11, weight="bold")
+            return tkfont.Font(root=self.root, family="Segoe UI", size=-int(self._font_px), weight="bold")
         except Exception:
-            self._font = None
+            return None
+
+    def _save_style(self, *, immediate: bool = True) -> None:
+        self._max_width = int(self._width)
+        if immediate and self.cfg is not None:
+            try:
+                self.cfg.set("popup.caption_width", int(self._width))
+                self.cfg.set("popup.caption_font_px", int(self._font_px))
+                self.cfg.save()
+            except Exception:
+                pass
+
+    def _schedule_save_style(self) -> None:
+        if self._save_job is not None:
+            try:
+                self.root.after_cancel(self._save_job)
+            except Exception:
+                pass
+        try:
+            self._save_job = self.root.after(600, lambda: (self._save_job and self._save_style(immediate=True)))
+        except Exception:
+            self._save_job = None
+
+    # -- interactive resize (drag the corner grip or mouse-wheel to scale text) -------------
+    def _grip_hit(self, x: int, y: int) -> bool:
+        if self.win is None:
+            return False
+        try:
+            w = int(self.win.winfo_width())
+            h = int(self.win.winfo_height())
+        except Exception:
+            return False
+        return x >= w - 32 and y >= h - 24
+
+    def _on_motion(self, event) -> None:
+        try:
+            self.cv.configure(cursor="size_nwse" if self._grip_hit(int(event.x), int(event.y)) else "arrow")
+        except Exception:
+            pass
+
+    def _on_enter(self, _event=None) -> None:
+        self._hover = True
+        if self._visible and self._fade_to < 1.0 and self._buf.target.strip():
+            # reading/grabbing the bubble keeps it on screen instead of fading away
+            self._fade_to = 1.0
+            self._fade_at = time.monotonic()
+            self._schedule_tick()
+
+    def _on_leave(self, _event=None) -> None:
+        self._hover = False
+
+    def _bubble_size(self) -> tuple[int, int]:
+        try:
+            if self.win is not None:
+                w, h = int(self.win.winfo_width()), int(self.win.winfo_height())
+                if w > 20 and h > 14:
+                    return w, h
+        except Exception:
+            pass
+        return int(self._width), 40
+
+    def _on_press(self, event) -> None:
+        if self._grip_hit(int(event.x), int(event.y)):
+            bw, _bh = self._bubble_size()
+            self._resize = {
+                "x": int(event.x_root), "y": int(event.y_root),
+                "w": max(CAPTION_MIN_W, min(CAPTION_MAX_SCALE_W, bw)),
+                "px": int(self._font_px), "moved": False,
+            }
+
+    def _on_drag(self, event) -> None:
+        r = self._resize
+        if not r:
+            return
+        dx = int(event.x_root) - int(r["x"])
+        dy = int(event.y_root) - int(r["y"])
+        if not r.get("moved"):
+            if abs(dx) < 2 and abs(dy) < 2:
+                return
+            r["moved"] = True
+        # The bubble is centered, so a right-edge drag grows width by 2*dx; vertical drag scales the font.
+        new_w, new_px = clamp_caption_style(r["w"] + dx * 2, r["px"] + dy / 9.0)
+        if new_w != self._width or new_px != self._font_px or not self._full_width:
+            self._width, self._font_px = new_w, new_px
+            self._max_width = new_w
+            self._full_width = True
+            if new_px != getattr(self, "_last_font_px", self._font_px):
+                self._font = self._make_font()
+            self._dirty = True
+            try:
+                self._redraw()
+            except Exception:
+                pass
+            self._schedule_tick()
+
+    def _on_release(self, _event) -> None:
+        r = self._resize
+        self._resize = None
+        if r and r.get("moved"):
+            self._last_font_px = self._font_px
+            self._save_style(immediate=True)
+
+    def _on_wheel(self, event):
+        delta = 1 if int(getattr(event, "delta", 0) or 0) > 0 else -1
+        _new_w, new_px = clamp_caption_style(self._width, self._font_px + delta)
+        if new_px != self._font_px:
+            self._font_px = new_px
+            self._font = self._make_font()
+            self._last_font_px = new_px
+            self._dirty = True
+            try:
+                self._redraw()
+            except Exception:
+                pass
+            self._schedule_tick()
+            self._schedule_save_style()
+        return "break"
 
     def _cfg_float(self, path: str, default: float) -> float:
         try:
@@ -363,9 +593,18 @@ class CaptionOverlay:
         self._bg_key = None
         self._alpha = 0.0
         self._visible = False
-        from .annotations import _exclude
-
-        _exclude(win)
+        self._last_font_px = self._font_px
+        try:
+            cv.bind("<ButtonPress-1>", self._on_press)
+            cv.bind("<B1-Motion>", self._on_drag)
+            cv.bind("<ButtonRelease-1>", self._on_release)
+            cv.bind("<Motion>", self._on_motion)
+            cv.bind("<MouseWheel>", self._on_wheel)
+            cv.bind("<Enter>", self._on_enter)
+            cv.bind("<Leave>", self._on_leave)
+        except Exception:
+            pass
+        _exclude_capture_only(win)
 
     def _surface(self, w: int, h: int, pal: dict[str, str] | None = None):
         key = (w, h)
@@ -378,7 +617,7 @@ class CaptionOverlay:
             outline = str(pal.get("BORDER", CAPTION_BORDER)) if fill != "#ffffff" else "#c4cfdd"
         from PIL import ImageTk
 
-        img = bubble_surface(w, h, fill=fill, outline=outline)
+        img = bubble_surface(w, h, fill=fill, outline=outline, grip=True)
         photo = ImageTk.PhotoImage(img)
         self._photo = photo
         self._bg_key = key
@@ -386,11 +625,33 @@ class CaptionOverlay:
 
     def _place(self, w: int, h: int) -> tuple[int, int]:
         ml, mt, mw, mh = self._bounds()
+        anchor = None
+        if self.anchor_fn is not None:
+            try:
+                anchor = self.anchor_fn()
+            except Exception:
+                anchor = None
+        if anchor is not None:
+            # OpenAI-style: the response bubble hangs right under the movable mini chat pill.
+            cx, top = int(anchor[0]), int(anchor[1])
+            x = max(ml + 4, min(cx - w // 2, ml + mw - w - 4))
+            y = max(mt + 4, min(top, mt + mh - h - 8))
+            return int(x), int(y)
         x = ml + max(4, (mw - w) // 2)
         y = mt + self._top_offset
         if y + h > mt + mh - 8:
             y = max(mt + 8, mt + mh - h - 8)
         return int(x), int(y)
+
+    def refresh_anchor(self) -> None:
+        """Re-place the bubble (e.g. the mini chat pill was dragged or toggled)."""
+        if self.win is None or not self._visible:
+            return
+        self._dirty = True
+        try:
+            self._redraw()
+        except Exception:
+            pass
 
     # -- public API -----------------------------------------------------------
     def begin(self) -> None:
@@ -552,7 +813,10 @@ class CaptionOverlay:
                 self._done_at = now
             dwell_cfg = self._cfg_float("popup.caption_dwell_s", 0.0)
             dwell = dwell_cfg if dwell_cfg > 0 else dwell_seconds(self._buf.target)
-            if now - self._done_at >= dwell and self._fade_to > 0:
+            if (
+                now - self._done_at >= dwell and self._fade_to > 0
+                and not getattr(self, "_hover", False) and self._resize is None
+            ):
                 self.fade_out()
         # caret blink (solid while typing, blinks briefly after done)
         if self._finished and self._buf.done:
@@ -576,14 +840,23 @@ class CaptionOverlay:
         except Exception:
             return
         revealed = self._buf.revealed
-        shown_lines_all = wrap_lines(revealed, self._measure, self._max_width)
-        shown = tail_lines(shown_lines_all, self._max_lines)
-        full_lines_all = wrap_lines(self._buf.target, self._measure, self._max_width)
-        # Width is derived from the full target's wrapped lines so it stays stable while typing.
-        widest = max((self._measure(ln) for ln in full_lines_all), default=0.0)
-        content_w = min(float(self._max_width), max(40.0, widest))
         caret_room = 12
-        w = int(round(content_w + CAPTION_PAD_X * 2 + caret_room))
+        pad_right = 30  # room for the resize grip dots
+        if getattr(self, "_full_width", False):
+            # User-sized bubble: fixed width, wrap inside the padding.
+            wrap_w = max(120.0, float(self._width - CAPTION_PAD_X - pad_right - caret_room))
+            w = int(self._width)
+        else:
+            wrap_w = float(self._max_width)
+            w = 0
+        shown_lines_all = wrap_lines(revealed, self._measure, wrap_w)
+        shown = tail_lines(shown_lines_all, self._max_lines)
+        full_lines_all = wrap_lines(self._buf.target, self._measure, wrap_w)
+        if not w:
+            # Shrink-wrap: width follows the full target's wrapped lines so it stays stable while typing.
+            widest = max((self._measure(ln) for ln in full_lines_all), default=0.0)
+            content_w = min(float(self._max_width), max(40.0, widest))
+            w = int(round(content_w + CAPTION_PAD_X + pad_right + caret_room))
         lh = self._line_h()
         h = int(len(shown) * lh + CAPTION_PAD_Y * 2)
         pal = getattr(self.root, "_bemtevi_pal", None)
@@ -600,7 +873,7 @@ class CaptionOverlay:
             else:
                 self.cv.itemconfigure(self._bg_item, image=photo)
             txt = "\n".join(shown)
-            self.cv.itemconfigure(self._text_item, text=txt)
+            self.cv.itemconfigure(self._text_item, text=txt, font=self._font)
             self.cv.coords(self._text_item, CAPTION_PAD_X, CAPTION_PAD_Y)
             if self._caret_on and shown:
                 last = shown[-1]

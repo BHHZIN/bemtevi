@@ -100,10 +100,12 @@ DEFAULTS: dict[str, Any] = {
     "overlay": {
         "cursor": "auto",
         "cursor_ms": 160,
-        "cursor_ttl_s": 4.0,
+        "cursor_ttl_s": 1.2,
         "cursor_label": "bemtevi",
-        "presence": "auto",
+        "presence": "off",
+        "annotations": "off",
     },
+    "meta": {"schema": 14},
     "history": {"retention_days": 30, "flagged_retention_days": 90},
     "providers": {
         "opencode_go": {
@@ -186,6 +188,7 @@ DEFAULTS: dict[str, Any] = {
         "opencode_model": "",
         "caption_width": 460,
         "caption_max_lines": 4,
+        "caption_font_px": 15,
         "caption_cps": 85,
         "caption_catchup_cps": 620,
         "caption_top": 74,
@@ -204,9 +207,9 @@ DEFAULTS: dict[str, Any] = {
         "speak": True,
         "start_expanded": False,
         "compact_style": "bar",
-        "mini": False,
+        "mini": True,
         "mini_width": 420,
-        "mini_height": 64,
+        "mini_height": 90,
         "tray": True,
         "orb_anchor": "bottom-right",
         "autostart": True,
@@ -324,6 +327,50 @@ def dumps_toml(data: dict[str, Any]) -> str:
     return "\n".join(lines).strip() + "\n"
 
 
+def _migrate_legacy_config(data: dict[str, Any]) -> None:
+    """Bring old persisted configs forward without touching explicit custom choices.
+
+    v0.12 -> v0.13 (schema 13):
+    - overlay.presence "auto" -> "off" (the orb now lives inside the movable mini chat)
+    - overlay.cursor_ttl_s 4.0 -> 1.2 (cursor fades sooner)
+    - popup.mini false -> true (mini chat is the default; the big bar stays one click away)
+    v0.13 -> v0.14 (schema 14):
+    - popup.mini_height <= 100 -> 90 (orb badge 40 + tiny chat pill 46; caption hangs below the window)
+      popup.mini_width is now the maximum width the tiny pill grows to while typing.
+    """
+    meta = data.get("meta")
+    try:
+        schema = int(meta.get("schema", 0) or 0) if isinstance(meta, dict) else 0
+    except Exception:
+        schema = 0
+    if schema < 13:
+        ov = data.get("overlay")
+        if isinstance(ov, dict):
+            if str(ov.get("presence", "")).strip().lower() == "auto":
+                ov["presence"] = "off"
+            try:
+                if float(ov.get("cursor_ttl_s", 0) or 0) == 4.0:
+                    ov["cursor_ttl_s"] = 1.2
+            except Exception:
+                pass
+        pp = data.get("popup")
+        if isinstance(pp, dict) and pp.get("mini") is False:
+            pp["mini"] = True
+    if schema < 14:
+        pp = data.get("popup")
+        if isinstance(pp, dict):
+            try:
+                if int(pp.get("mini_height", 0) or 0) <= 100:
+                    pp["mini_height"] = 90
+            except Exception:
+                pass
+    meta_out = data.get("meta")
+    if isinstance(meta_out, dict):
+        meta_out["schema"] = 14
+    else:
+        data["meta"] = {"schema": 14}
+
+
 class Config:
     """Merged, dotted-path accessible configuration."""
 
@@ -342,6 +389,13 @@ class Config:
             except Exception as e:  # corrupt config should not brick the CLI
                 print(f"[bemtevi] aviso: config inválido em {p}: {e}", file=sys.stderr)
                 data = {}
+        meta = data.get("meta") if isinstance(data, dict) else None
+        try:
+            schema = int(meta.get("schema", 0) or 0) if isinstance(meta, dict) else 0
+        except Exception:
+            schema = 0
+        if isinstance(data, dict) and data and schema < 14:
+            _migrate_legacy_config(data)
         return cls(data, p)
 
     def get(self, path: str, default: Any = None) -> Any:
