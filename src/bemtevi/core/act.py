@@ -10,6 +10,7 @@ import ctypes
 import time
 from ctypes import wintypes
 
+from . import speed as speed_mod
 from .winapi import IS_WINDOWS, get_cursor_pos
 
 if IS_WINDOWS:
@@ -212,16 +213,17 @@ def click_at(
     down, up = _BUTTON_FLAGS.get(button, _BUTTON_FLAGS["left"])
     if not smooth_move(x, y, duration_ms, abort_check):
         return False
+    prof = speed_mod.active()
     for i in range(max(1, int(count))):
         if abort_check is not None and abort_check():
             return False
-        # A real press interval (12 ms) reads as a human click to apps that ignore zero-hold batches,
-        # while still adding practically nothing to the perceived latency.
+        # A real press interval (12 ms in fast) reads as a human click to apps that ignore zero-hold
+        # batches; normal/slow profiles stretch it for a more deliberate feel.
         _send(_mouse_input(down))
-        time.sleep(0.012)
+        time.sleep(max(0.001, prof.click_hold_ms / 1000.0))
         _send(_mouse_input(up))
         if i + 1 < count:
-            time.sleep(0.045)
+            time.sleep(max(0.0, prof.click_gap_ms / 1000.0))
     return True
 
 
@@ -236,15 +238,18 @@ def drag_at(
     abort_check=None,
 ) -> bool:
     down, up = _BUTTON_FLAGS.get(button, _BUTTON_FLAGS["left"])
-    if not smooth_move(x1, y1, 90, abort_check):
+    prof = speed_mod.active()
+    duration_ms = max(40, int(round(int(duration_ms) * prof.drag_pace)))
+    if not smooth_move(x1, y1, max(20, int(round(90 * prof.move_pace))), abort_check):
         return False
-    time.sleep(0.02)
+    pause_s = max(0.0, prof.drag_pause_ms / 1000.0)
+    time.sleep(pause_s)
     if abort_check is not None and abort_check():
         return False
     _send(_mouse_input(down))
     try:
         _begin_1ms()
-        frames = max(4, min(96, int(round(max(1, duration_ms) / 1000.0 * 120))))
+        frames = max(4, min(140, int(round(max(1, duration_ms) / 1000.0 * 120))))
         dur_s = max(1, duration_ms) / 1000.0
         t0 = time.perf_counter()
         try:
@@ -257,7 +262,7 @@ def drag_at(
                 mouse_move_abs(int(round(x1 + (x2 - x1) * e)), int(round(y1 + (y2 - y1) * e)))
         finally:
             _end_1ms()
-        time.sleep(0.02)
+        time.sleep(pause_s)
     finally:
         _send(_mouse_input(up))
     return True
@@ -265,16 +270,18 @@ def drag_at(
 
 def scroll_at(x: int, y: int, dx: int = 0, dy: int = 0) -> None:
     """Scroll at a point. Positive dy = down, positive dx = right; units are wheel notches."""
+    prof = speed_mod.active()
     mouse_move_abs(int(x), int(y))
-    time.sleep(0.012)
+    time.sleep(max(0.0, prof.scroll_start_ms / 1000.0))
+    step_s = max(0.001, prof.scroll_step_ms / 1000.0)
     for _ in range(abs(int(dy))):
         delta = -WHEEL_DELTA if dy > 0 else WHEEL_DELTA
         _send(_mouse_input(MOUSEEVENTF_WHEEL, 0, 0, delta))
-        time.sleep(0.016)
+        time.sleep(step_s)
     for _ in range(abs(int(dx))):
         delta = WHEEL_DELTA if dx > 0 else -WHEEL_DELTA
         _send(_mouse_input(MOUSEEVENTF_HWHEEL, 0, 0, delta))
-        time.sleep(0.016)
+        time.sleep(step_s)
 
 
 def scroll_at_pixels(x: int, y: int, dx_px: int | None = None, dy_px: int | None = None) -> None:
@@ -358,8 +365,11 @@ def parse_key_combo(combo: str) -> list[str]:
     return tokens
 
 
-def press_combo(combo: str, hold_ms: int = 18) -> None:
+def press_combo(combo: str, hold_ms: float | None = None) -> None:
     tokens = parse_key_combo(combo)
+    prof = speed_mod.active()
+    hold = float(prof.key_hold_ms if hold_ms is None else hold_ms)
+    gap = max(0.0, prof.key_gap_ms / 1000.0)
     mods = {"ctrl", "control", "alt", "shift", "win", "windows", "cmd", "super"}
     downs: list[int] = []
     ups: list[int] = []
@@ -378,15 +388,15 @@ def press_combo(combo: str, hold_ms: int = 18) -> None:
         for vk in downs:
             flags = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
             _send(_key_input(vk, flags | 0))
-            time.sleep(0.004)
+            time.sleep(gap)
         kflags = KEYEVENTF_EXTENDEDKEY if key_vk in EXTENDED_VKS else 0
         _send(_key_input(key_vk, kflags))
-        time.sleep(max(0.001, hold_ms / 1000.0))
+        time.sleep(max(0.001, hold / 1000.0))
         _send(_key_input(key_vk, kflags | KEYEVENTF_KEYUP))
         for vk in ups:
             flags = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
             _send(_key_input(vk, flags | KEYEVENTF_KEYUP))
-            time.sleep(0.004)
+            time.sleep(gap)
     except Exception:
         # Best effort release of anything pressed.
         for vk in ups:
@@ -406,7 +416,10 @@ def type_text(text: str, interval_s: float | None = None, abort_check=None) -> N
     """
     if not text:
         return
-    gap = 0.012 if interval_s is None else max(0.001, float(interval_s))
+    if interval_s is None:
+        gap = max(0.001, speed_mod.active().type_scale * 0.012)
+    else:
+        gap = max(0.001, float(interval_s))
     for ch in text:
         if abort_check is not None and abort_check():
             return

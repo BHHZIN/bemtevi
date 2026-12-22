@@ -110,6 +110,10 @@ _STRINGS: dict[str, dict[str, str]] = {
         "es": "Pregunta o di qué hacer en la computadora…",
     },
     "bar.conversation": {"pt": "Conversa", "en": "Chat", "es": "Charla"},
+    "speed.menu": {"pt": "Velocidade", "en": "Speed", "es": "Velocidad"},
+    "speed.fast": {"pt": "Fast (rápido)", "en": "Fast", "es": "Rápido"},
+    "speed.normal": {"pt": "Normal", "en": "Normal", "es": "Normal"},
+    "speed.slow": {"pt": "Slow (lento)", "en": "Slow", "es": "Lento"},
     "bar.collapse": {"pt": "Recolher", "en": "Collapse", "es": "Cerrar"},
     "bar.ready": {"pt": "Pronta — digite o que fazer", "en": "Ready — type what to do", "es": "Lista — escribe qué hacer"},
     "bar.ready_voice": {

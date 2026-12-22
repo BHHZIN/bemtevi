@@ -12,6 +12,7 @@ from typing import Any
 from mcp import types as mcp_types
 
 from .app_ui import APP_URI, BEMTEVI_APP_HTML
+from .core import speed as speed_mod
 from .core.executor import progress_text
 from .core.grammar import parse_line
 from .core.policy import mode_from_str
@@ -228,6 +229,7 @@ def build_server(runtime: Runtime):
         commands: str, mode: str = "", private: bool = False, include_image: bool = True, background: bool | None = None
     ) -> list[Any]:
         use_mode = _mode(mode or None)
+        speed_mod.sync_from_disk(cfg)
         lines = [ln.strip() for ln in str(commands or "").splitlines() if ln.strip()][:24]
         if not lines:
             obs = _observe(private=private, include_image=False, include_elements=False)
@@ -302,6 +304,7 @@ def build_server(runtime: Runtime):
         text: str, mode: str = "", provider: str = "", decider: str = "", private: bool = False, max_turns: int = 0,
         background_mode: bool | None = None,
     ) -> str:
+        speed_mod.sync_from_disk(cfg)
         res = runtime.run_goal(
             text,
             mode=_mode(mode or None),

@@ -11,6 +11,20 @@ any OpenAI-compatible endpoint).
 
 > Independent MIT project. **Not affiliated** with OpenAI, OpenCode, Nous Research or Freefall.
 
+## v0.15.0 — speed control: Fast / Normal / Slow (mouse, keyboard, scroll and caption pacing)
+
+- **Three speed profiles (`speed.profile = fast | normal | slow`)** in `core/speed.py`, applied live to every desktop action and to the caption:
+  - **Fast (default)**: keeps the current tuned timings — 70–190 ms adaptive glide, 12 ms click hold, 12 ms/char typing, 200–360 ms drag, 16 ms/notch scroll, 18 ms key hold, caption 100 cps (catch-up 1400 cps).
+  - **Normal**: glide ×1.45 (~100–276 ms), 22 ms/char typing, 18 ms click hold, drag ×1.45, scroll 26 ms/notch, 26 ms key hold, caption 82/910 cps — fluid and more human-paced.
+  - **Slow**: glide ×2.0 (~140–380 ms), 36 ms/char typing, 30 ms click hold, drag ×2.0, scroll 42 ms/notch, 38 ms key hold, caption 62/630 cps and +15% dwell — deliberate pace for watching/teaching.
+- **User controls**:
+  - **Speed pill in the expanded chat header** (`Fast` / `Normal` / `Slow`): left click cycles Fast → Normal → Slow.
+  - **`Speed` submenu** in the `⋯` menu, the orb right-click menu and the tray menu (radio check on the current profile).
+  - **Control verb** `speed` (e.g. `popup_control("speed normal")`; `popup_control("speed")` returns `ok fast`) and popup status includes `speed=fast`.
+  - **Config/CLI**: `bemtevi config set speed.profile slow` (aliases `rapido`/`medio`/`lento`/`medium`); the popup saves the choice to `config.toml` and the MCP bridge syncs the profile from disk on each `bemtevi_act`/`bemtevi_run_task`, so a change applies from the agent's very next action even with an open MCP process.
+- **Where it applies**: `Executor` (pointer glide, cursor overlay, typing interval, drag), `core/act.py` (click hold, double-click gap, drag pauses, scroll steps, key hold/gaps, direct typing), `CaptionOverlay` (cps, catch-up and dwell, with live `reload_speed()`) and Dive/instant commands (same Executor). Explicit model `wait` commands are unchanged.
+- **Tests/version**: **273 tests passing** (new `tests/test_speed_profiles.py`: aliases, profile ordering, Executor/cursor/typing timings, caption reload, disk sync and popup `_set_speed_profile`/cycle); wheel `bemtevi-0.15.0-py3-none-any.whl`.
+
 ## v0.14.1 — full Skydive style: searching means opening a tab and typing like a person
 
 - **Human-like recipes in the contract and tools**: the `[MODO BEMTEVI ATIVADO]` prompt, tool descriptions (OpenCode plugin, Hermes plugin and MCP/Claude Code server) and the `bemtevi` skill now spell out how a person uses the PC: **search = `press ctrl+t` → `press ctrl+l` → `type "query"` → `press enter` → `wait 900`**, then observe, click/scroll/read the results and only then answer — never answer searches from memory or `webfetch`. Also: open a site (`ctrl+l` + URL), open an app (`open`/Start), switch tab/window, fill forms, find text (`ctrl+f`) and verify each step on screen.

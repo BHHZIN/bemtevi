@@ -106,6 +106,7 @@ DEFAULTS: dict[str, Any] = {
         "annotations": "off",
     },
     "meta": {"schema": 16},
+    "speed": {"profile": "fast"},
     "history": {"retention_days": 30, "flagged_retention_days": 90},
     "providers": {
         "opencode_go": {

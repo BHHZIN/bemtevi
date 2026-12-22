@@ -2,7 +2,7 @@
   "name": "bemtevi",
   "label": "bemtevi",
   "description": "Botão bemtevi no Hermes Desktop: abre o agente flutuante conectado a este perfil",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "icon": "Sparkles",
   "api": "plugin_api.py"
 }

@@ -28,6 +28,7 @@ from typing import Any
 from . import bar_ui
 from .bar_ui import mix
 from .config import Config, data_dir
+from .core import speed as speed_mod
 from .core.overlay import BaseHUD
 from .core.policy import mode_from_str
 from .core.types import Mode
@@ -259,6 +260,8 @@ class PopupChat(BaseHUD):
         self.compact_style = 'orb' if orb else str(self.cfg.get('popup.compact_style', 'bar') or 'bar')
         if self.compact_style not in ('bar', 'orb'):
             self.compact_style = 'bar'
+        self.speed_profile = speed_mod.normalize(self.cfg.get("speed.profile", "fast"))
+        speed_mod.set_active(speed_mod.get(self.speed_profile))
         # Two-mode bar UI: no intermediate compact bar anymore — either the mini orb/chat or the expanded Conversa.
         self.mini = bool(self.cfg.get('popup.mini', True)) and self.compact_style == 'bar' and not expanded
         # mini unit: tiny capsule that hugs the input text, orb badge on top, caption below
@@ -527,6 +530,13 @@ class PopupChat(BaseHUD):
         self.engine_btn.bind("<Enter>", lambda _e: self._hover_label(self.engine_btn, True))
         self.engine_btn.bind("<Leave>", lambda _e: self._hover_label(self.engine_btn, False))
         self._set_pill(self.engine_btn, ENGINE_LABEL.get(self.engine, "Dive"), kind="normal", height=28, font_size=8, chevron=True)
+        self._speed_var = tk.StringVar(master=root, value=self.speed_profile)
+        self.btn_speed = tk.Label(top, bg=BAR, fg=FG, bd=0, cursor="hand2")
+        self.btn_speed.pack(side="right", padx=(6, 0))
+        self.btn_speed.bind("<Button-1>", lambda _e: self._cycle_speed())
+        self.btn_speed.bind("<Enter>", lambda _e: self._hover_label(self.btn_speed, True))
+        self.btn_speed.bind("<Leave>", lambda _e: self._hover_label(self.btn_speed, False))
+        self._set_pill(self.btn_speed, speed_mod.short_label(self.speed_profile), kind="normal", height=28, font_size=8, pad_x=9)
         self._set_pill(self.btn_expand, tr("bar.conversation"), kind="normal", height=28, font_size=8)
         self.btn_mini = None  # legacy: the mini unit is the only compact mode now (Recolher collapses to it)
 
@@ -652,6 +662,8 @@ class PopupChat(BaseHUD):
             font=("Segoe UI", 9),
         )
         self._orb_menu_obj.add_command(label=tr("bar.conversation"), command=lambda: self._set_expanded(True))
+        self._orb_menu_obj.add_cascade(label=tr("speed.menu"), menu=self._make_speed_menu(self._orb_menu_obj))
+        self._orb_menu_obj.add_separator()
         self._orb_menu_obj.add_command(label=tr("tray.console"), command=lambda: self._spawn_cli("console"))
         self._orb_menu_obj.add_command(label=tr("tray.settings"), command=lambda: self._spawn_cli("settings"))
         self._orb_menu_obj.add_command(label=tr("tray.onboard"), command=lambda: self._spawn_cli("onboard"))
@@ -676,6 +688,8 @@ class PopupChat(BaseHUD):
             label=tr("bar.conversation") + " / " + tr("bar.collapse"),
             command=lambda: self._set_expanded(not self.expanded),
         )
+        self._main_menu_obj.add_cascade(label=tr("speed.menu"), menu=self._make_speed_menu(self._main_menu_obj))
+        self._main_menu_obj.add_separator()
         self._main_menu_obj.add_command(label=tr("tray.console"), command=lambda: self._spawn_cli("console"))
         self._main_menu_obj.add_command(label=tr("tray.settings"), command=lambda: self._spawn_cli("settings"))
         self._main_menu_obj.add_command(label=tr("tray.onboard"), command=lambda: self._spawn_cli("onboard"))
@@ -939,6 +953,86 @@ class PopupChat(BaseHUD):
             except Exception:
                 pass
         self._sync_presence()
+
+    def _make_speed_menu(self, parent):
+        tk = self._tk
+        menu = tk.Menu(
+            parent, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT, activeforeground=ACCENT_FG,
+            font=("Segoe UI", 9),
+        )
+        for name in speed_mod.ORDER:
+            menu.add_radiobutton(
+                label=tr(f"speed.{name}"), variable=self._speed_var, value=name,
+                command=lambda n=name: self._set_speed_profile(n),
+            )
+        return menu
+
+    def _refresh_speed_ui(self) -> None:
+        try:
+            if getattr(self, "btn_speed", None) is not None:
+                self._set_pill(
+                    self.btn_speed, speed_mod.short_label(self.speed_profile),
+                    kind="normal", height=28, font_size=8, pad_x=9,
+                )
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_speed_var", None) is not None:
+                self._speed_var.set(self.speed_profile)
+        except Exception:
+            pass
+        try:
+            tray = getattr(self, "_tray_icon", None)
+            if tray is not None:
+                tray.update_menu()
+        except Exception:
+            pass
+
+    def _cycle_speed(self) -> None:
+        order = list(speed_mod.ORDER)
+        try:
+            idx = order.index(self.speed_profile)
+        except ValueError:
+            idx = -1
+        self._set_speed_profile(order[(idx + 1) % len(order)])
+
+    def _set_speed_profile(self, name: Any, *, save: bool = True, announce: bool = True) -> None:
+        """Switch fast / normal / slow (live for popup actions, captions and MCP tools)."""
+        name = speed_mod.normalize(name)
+        self.speed_profile = name
+        try:
+            self.cfg.set("speed.profile", name)
+            if save:
+                self.cfg.save()
+        except Exception:
+            pass
+        speed_mod.set_active(speed_mod.get(name))
+        self._refresh_speed_ui()
+        try:
+            cap = getattr(self, "_caption", None)
+            if cap is not None:
+                cap.reload_speed()
+        except Exception:
+            pass
+        label = speed_mod.display_name(name)
+        if announce:
+            try:
+                self._set_status(f"velocidade: {label}", "info")
+            except Exception:
+                pass
+            try:
+                self._add_chip(f"velocidade: {label}", "chip")
+            except Exception:
+                pass
+            try:
+                if not self.busy and not self.expanded:
+                    self._show_subtitle(f"Velocidade: {label}", ttl_s=2.5)
+            except Exception:
+                pass
+            try:
+                self._schedule_idle_status(1800)
+            except Exception:
+                pass
 
     def _show_engine_menu(self) -> None:
         try:
@@ -2203,9 +2297,19 @@ class PopupChat(BaseHUD):
         def _item(label_key: str, action: str, default: bool = False):
             return pystray.MenuItem(trf(label_key, lang), lambda _icon, _item: self.q.put((action, None)), default=default)
 
+        def _speed_item(name: str):
+            def _action(_icon, _item):
+                self.q.put(("ctl_speed", name))
+
+            def _checked(_item):
+                return self.speed_profile == name
+
+            return pystray.MenuItem(trf(f"speed.{name}", lang), _action, checked=_checked)
+
         menu = pystray.Menu(
             _item("tray.show", "toggle", True),
             _item("tray.listen", "listen_toggle"),
+            pystray.MenuItem(trf("speed.menu", lang), pystray.Menu(*[_speed_item(n) for n in speed_mod.ORDER])),
             pystray.Menu.SEPARATOR,
             _item("tray.console", "tray_console"),
             _item("tray.settings", "tray_settings"),
@@ -3598,6 +3702,18 @@ class PopupChat(BaseHUD):
                 elif verb in ("mini", "bar"):
                     self.q.put(("ctl_mini", verb == "mini"))
                     conn.sendall(b"ok\n")
+                elif verb == "speed":
+                    want = arg.strip().lower()
+                    if not want:
+                        conn.sendall(f"ok {self.speed_profile}\n".encode())
+                    elif want in (
+                        "fast", "normal", "slow", "rapido", "rápido", "medio", "médio", "medium", "lento", "devagar",
+                        "1", "2", "3",
+                    ):
+                        self.q.put(("ctl_speed", speed_mod.normalize(want)))
+                        conn.sendall(b"ok\n")
+                    else:
+                        conn.sendall(b"err speed\n")
                 elif verb == "ask":
                     self.q.put(("ctl_ask", arg))
                     conn.sendall(b"ok\n")
@@ -3615,8 +3731,8 @@ class PopupChat(BaseHUD):
                 elif verb == "status":
                     conn.sendall(
                         f"ok pid={os.getpid()} engine={self.engine} busy={self.busy} "
-                        f"expanded={int(bool(self.expanded))} mini={int(bool(self.mini))} mode={self.mode.value} "
-                        f"cwd={self.cwd} hermes_home={self.hermes_home}\n".encode()
+                        f"expanded={int(bool(self.expanded))} mini={int(bool(self.mini))} speed={self.speed_profile} "
+                        f"mode={self.mode.value} cwd={self.cwd} hermes_home={self.hermes_home}\n".encode()
                     )
                 elif verb == "new":
                     self.q.put(("new_chat", None))
@@ -3860,6 +3976,11 @@ class PopupChat(BaseHUD):
         elif kind == "ctl_mini":
             try:
                 self._set_mini(bool(payload))
+            except Exception:
+                pass
+        elif kind == "ctl_speed":
+            try:
+                self._set_speed_profile(str(payload))
             except Exception:
                 pass
         elif kind == "new_chat":

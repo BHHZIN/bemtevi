@@ -17,6 +17,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from . import speed as speed_mod
+
 KEY = "#010203"
 CAPTION_BG = "#0b0e14"
 CAPTION_BORDER = "#2b3345"
@@ -398,9 +400,12 @@ class CaptionOverlay:
         self._caret_item = None
         self._bg_key: tuple[int, int] | None = None
         self._photo = None
+        self._base_cps = self._cfg_float("popup.caption_cps", 100.0)
+        self._base_catchup = self._cfg_float("popup.caption_catchup_cps", 1400.0)
+        prof = speed_mod.resolve(self.cfg)
         self._buf = TypewriterBuffer(
-            cps=self._cfg_float("popup.caption_cps", 100.0),
-            catchup_cps=self._cfg_float("popup.caption_catchup_cps", 1400.0),
+            cps=self._base_cps * prof.caption_scale,
+            catchup_cps=self._base_catchup * prof.catchup_scale,
         )
         self._max_lines = max(1, int(self._cfg_float("popup.caption_max_lines", 4)))
         self._width, self._font_px = clamp_caption_style(
@@ -411,7 +416,7 @@ class CaptionOverlay:
         # A custom width (or a width drag) makes the bubble full-width instead of shrink-wrapped.
         self._full_width = int(self._width) != CAPTION_MAX_W
         self._hover = False
-        self._cps = self._cfg_float("popup.caption_cps", 100.0)
+        self._cps = self._cfg_float("popup.caption_cps", 100.0) * prof.caption_scale
         self._resize: dict[str, Any] | None = None
         self._save_job = None
         self._target_for_size = ""
@@ -438,6 +443,15 @@ class CaptionOverlay:
             return tkfont.Font(root=self.root, family="Segoe UI", size=-int(self._font_px), weight="bold")
         except Exception:
             return None
+
+    def reload_speed(self) -> None:
+        """Apply the current speed profile to the typewriter without recreating the bubble."""
+        prof = speed_mod.resolve(self.cfg)
+        cps = max(10.0, self._base_cps * prof.caption_scale)
+        cap = max(cps, self._base_catchup * prof.catchup_scale)
+        self._buf.cps = cps
+        self._buf.catchup_cps = cap
+        self._cps = cps
 
     def _save_style(self, *, immediate: bool = True) -> None:
         self._max_width = int(self._width)
@@ -838,7 +852,7 @@ class CaptionOverlay:
             if self._done_at <= 0:
                 self._done_at = now
             dwell_cfg = self._cfg_float("popup.caption_dwell_s", 0.0)
-            dwell = dwell_cfg if dwell_cfg > 0 else dwell_seconds(self._buf.target)
+            dwell = dwell_cfg if dwell_cfg > 0 else dwell_seconds(self._buf.target) * speed_mod.resolve(self.cfg).dwell_scale
             if (
                 now - self._done_at >= dwell and self._fade_to > 0
                 and not getattr(self, "_hover", False) and self._resize is None

@@ -8,6 +8,7 @@ import unicodedata
 from typing import Any
 
 from ..config import Config
+from . import speed
 from .act import glide_duration_ms
 from .desktop import BaseDesktop
 from .hooks import NullMonitor
@@ -152,10 +153,12 @@ class Executor:
         )
 
     def _smooth_ms(self) -> int:
-        return int(self.config.get("safety.smooth_mouse_ms", 190))
+        prof = speed.resolve(self.config)
+        return max(20, int(round(int(self.config.get("safety.smooth_mouse_ms", 190)) * prof.move_pace)))
 
     def _move_ms_for(self, x: int, y: int, cap: int | None = None) -> int:
         """Distance-adaptive pointer glide (Skydive-fast: short hops snap, long moves stay legible)."""
+        prof = speed.resolve(self.config)
         try:
             max_ms = int(cap if cap is not None else self.config.get("safety.smooth_mouse_ms", 190))
         except Exception:
@@ -164,10 +167,12 @@ class Executor:
             sx, sy = self.desktop.cursor_pos()
             dist = math.hypot(float(x) - float(sx), float(y) - float(sy))
         except Exception:
-            return max(70, min(max_ms, 120))
-        return glide_duration_ms(dist, max_ms)
+            return max(70, int(round(min(max_ms, 120) * prof.move_pace)))
+        base = glide_duration_ms(dist, max_ms)
+        return max(25, int(round(base * prof.move_pace)))
 
     def _cursor_move_ms(self, x: int, y: int) -> int:
+        prof = speed.resolve(self.config)
         try:
             cap = int(self.config.get("overlay.cursor_ms", 160) or 160)
         except Exception:
@@ -177,7 +182,8 @@ class Executor:
             dist = math.hypot(float(x) - float(sx), float(y) - float(sy))
         except Exception:
             dist = 160.0
-        return max(60, min(cap, int(round(58.0 + 0.11 * dist))))
+        base = max(60, min(cap, int(round(58.0 + 0.11 * dist))))
+        return max(30, int(round(base * prof.move_pace)))
 
     def _action_label(self, kind: str, a: dict[str, Any], el: Any = None) -> str:
         name = str(getattr(el, "name", "") or "").strip().rstrip(":")[:20]
@@ -251,6 +257,14 @@ class Executor:
         except Exception:
             return "auto"
 
+    def _cursor_default_ms(self) -> int:
+        prof = speed.resolve(self.config)
+        try:
+            base = int(self.config.get("overlay.cursor_ms", 160) or 160)
+        except Exception:
+            base = 160
+        return max(30, int(round(base * prof.move_pace)))
+
     def _cursor_item(
         self, x: int, y: int, *, ms: int | None = None, from_xy: tuple[int, int] | None = None,
         label: str | None = None,
@@ -267,7 +281,7 @@ class Executor:
         except Exception:
             fx, fy = int(x) - 70, int(y) - 26
         try:
-            dur = int(ms if ms is not None else self.config.get("overlay.cursor_ms", 160))
+            dur = int(ms if ms is not None else self._cursor_default_ms())
         except Exception:
             dur = 160
         label_txt = (
@@ -339,6 +353,7 @@ class Executor:
         background: bool | None = None,
     ) -> tuple[PolicyDecision, ActionResult]:
         t0 = time.perf_counter()
+        speed.set_active(speed.resolve(self.config))
         ctx = self.context(obs, mode)
         decision = self.policy.evaluate(cmd, ctx)
         kind = cmd.kind
@@ -400,7 +415,7 @@ class Executor:
             else:
                 cx, cy = int((item.get("l", 0) + item.get("r", 0)) // 2), int((item.get("t", 0) + item.get("b", 0)) // 2)
             # Visible agent cursor glides to the target first, then the bubble/outline appears.
-            self._emit_cursor(cx, cy, ms=int(self.config.get("overlay.cursor_ms", 160) or 160))
+            self._emit_cursor(cx, cy, ms=self._cursor_default_ms())
             self.hud.annotate([item], ttl_s=14.0 if kind == "callout" else 2.6)
             return decision, ActionResult(ok=True, kind=kind, detail="anotado", ms=0, target=tgt)
 
@@ -500,10 +515,12 @@ class Executor:
                     detail = f"scroll dx={dx} dy={dy}"
             elif kind == "type":
                 text = str(a.get("text", ""))
+                prof = speed.resolve(self.config)
                 try:
-                    interval_ms = max(1, int(self.config.get("safety.type_interval_ms", 12) or 12))
+                    base_interval_ms = max(1, int(self.config.get("safety.type_interval_ms", 12) or 12))
                 except Exception:
-                    interval_ms = 12
+                    base_interval_ms = 12
+                interval_ms = max(1, int(round(base_interval_ms * prof.type_scale)))
                 interval_s = interval_ms / 1000.0
                 if "ref" in a:
                     el = obs.element(int(a["ref"]))

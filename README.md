@@ -11,6 +11,20 @@ qualquer endpoint OpenAI-compatível).
 
 > Projeto independente, licença MIT. **Não afiliado** à OpenAI, ao OpenCode, ao Nous Research ou ao Freefall.
 
+## Novidades da v0.15.0 — controle de velocidade: Fast / Normal / Slow (ritmo de mouse, teclado, scroll e legenda)
+
+- **Três perfis de velocidade (`speed.profile = fast | normal | slow`)** em `core/speed.py`, aplicados ao vivo em todas as ações de desktop e na legenda:
+  - **Fast (padrão)**: mantém os tempos afinados atuais — glide 70–190 ms (adaptativo), clique com hold de 12 ms, digitação 12 ms/char, drag 200–360 ms, scroll 16 ms/notch, tecla hold 18 ms, legenda 100 cps (catch-up 1400 cps).
+  - **Normal**: glide ×1,45 (~100–276 ms), digitação 22 ms/char, clique hold 18 ms, drag ×1,45, scroll 26 ms/notch, tecla hold 26 ms, legenda 82/910 cps — fluido e mais “humano”.
+  - **Slow**: glide ×2,0 (~140–380 ms), digitação 36 ms/char, clique hold 30 ms, drag ×2,0, scroll 42 ms/notch, tecla hold 38 ms, legenda 62/630 cps e dwell +15% — ritmo deliberado para assistir/ensinar.
+- **Controles para o usuário**:
+  - **Pílula de velocidade no cabeçalho da Conversa** (`Fast` / `Normal` / `Slow`): clique esquerdo alterna na ordem Fast → Normal → Slow.
+  - **Submenu `Velocidade`** no menu `⋯`, no menu de botão direito do orbe e no menu da bandeja (rádios com check no perfil atual).
+  - **Canal de controle** `speed` (ex.: `popup_control("speed normal")`, `popup_control("speed")` devolve `ok fast`) e status do popup com `speed=fast`.
+  - **Config/CLI**: `bemtevi config set speed.profile slow` (aceita aliases `rapido`/`medio`/`lento`/`medium`); o popup salva a escolha em `config.toml` e o bridge MCP sincroniza o perfil do disco a cada `bemtevi_act`/`bemtevi_run_task`, então a mudança vale já na próxima ação do agente mesmo com o processo MCP aberto.
+- **Onde aplica**: `Executor` (glide do ponteiro, cursor overlay, intervalo de digitação, drag), `core/act.py` (hold de clique, gap de duplo clique, pausas de drag, passos de scroll, hold/gaps de tecla, digitação direta), `CaptionOverlay` (cps, catch-up e dwell, com `reload_speed()` ao vivo) e Dive/instantâneos usam o mesmo Executor. `wait` explícito do modelo não é alterado.
+- **Testes/versão**: **273 testes passando** (novo `tests/test_speed_profiles.py`: aliases, ordem dos perfis, timings do Executor/cursor/digitação, reload da legenda, sync do disco e `_set_speed_profile`/cycle do popup); wheel `bemtevi-0.15.0-py3-none-any.whl`.
+
 ## Novidades da v0.14.1 — Skydive completo: pesquisar é abrir aba e digitar como uma pessoa
 
 - **Receitas humanas no contrato e nas ferramentas**: o prompt `[MODO BEMTEVI ATIVADO]`, as descrições das ferramentas (plugin OpenCode, plugin Hermes e servidor MCP/Claude Code) e a skill `bemtevi` agora ensinam explicitamente o comportamento de pessoa usando o PC: **pesquisar = `press ctrl+t` → `press ctrl+l` → `type "termo"` → `press enter` → `wait 900`**, depois observar, clicar/rolar/ler os resultados e só então responder — nunca pesquisa de memória nem `webfetch`. Também: abrir site (`ctrl+l` + URL), abrir app (`open`/Iniciar), trocar guia/janela, preencher formulários, achar texto (`ctrl+f`) e confirmar cada passo pela tela.
