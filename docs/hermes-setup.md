@@ -18,8 +18,13 @@ flutuante é aberto por um **botão no Hermes Desktop**, não por um comando `/`
 - **Backend Python** (`dashboard/manifest.json` + `dashboard/plugin_api.py`, montado em `/api/plugins/bemtevi/`):
   `POST /open` resolve o `bemteviw.exe`/`bemtevi.exe` instalado, o `$HERMES_HOME` do próprio plugin e a pasta da
   sessão, e lança `bemtevi popup --show --quiet --engine hermes --hermes-home <perfil> --cwd <pasta>` em processo
-  destacado, sem console. O popup cria uma **sessão interna do Hermes** naquele perfil
-  (`hermes chat -Q --format stream-json -s bemtevi`, retomando com `--resume`) e você só vê a barra flutuante.
+  destacado, sem console. O popup cria uma **sessão interna do Hermes** naquele perfil em **modo bemtevi**:
+  `hermes chat -Q --format stream-json -s bemtevi -t bemtevi` (retomando com `--resume` depois). O `-t bemtevi`
+  restringe a sessão ao toolset nativo do bemtevi (sem `computer_use`/cua-driver concorrente) e o pedido recebe o
+  prefixo `[MODO BEMTEVI ATIVADO]` (linha única) instruindo a usar `bemtevi_observe`/`bemtevi_act` e mostrar o texto
+  na tela com `say`/`callout`. Com `popup.harness_compact=true` (padrão) a barra fica compacta: a resposta aparece
+  na legenda flutuante e nos balões da tela, sem expandir o drawer “Conversa”; o contexto visível na barra é
+  `Hermes · <projeto> · <perfil> · sessão nova/ses_…`.
 - O processo filho roda com ambiente sanitizado (remove `PYTHON*`/`__PYVENV_LAUNCHER__` do venv 3.14 do Hermes
   para não contaminar o venv 3.12 do bemtevi) e reinicia sozinho se cair.
 - A skill `bemtevi` continua em `$HERMES_HOME/skills/desktop/bemtevi/SKILL.md` para o modelo saber usar as
@@ -41,9 +46,10 @@ bemtevi setup hermes --write
 - roda `hermes plugins enable bemtevi` para habilitar o plugin.
 
 > **Reinicie o Hermes Desktop / o gateway** se ele já estava aberto antes do setup: o processo em execução pode
-> manter o módulo antigo em memória e não recarrega sozinho; um processo novo carrega o plugin, as ferramentas e o
-> botão novos. O backend `/api/plugins/bemtevi/*` é montado no primeiro uso (hot-mount) quando o plugin está em
-> `plugins.enabled`.
+> manter o módulo antigo em memória e não recarrega sozinho (é ele que causa `RuntimeError: bemtevi mcp encerrou`
+> nas ferramentas nativas); um processo novo carrega o plugin, as ferramentas e o botão novos. Feche o Hermes
+> Desktop de verdade (Quit, não só a janela) e reabra. O backend `/api/plugins/bemtevi/*` é montado no primeiro
+> uso (hot-mount) quando o plugin está em `plugins.enabled`.
 
 Modo MCP legado (se preferir `mcp_servers.bemtevi` no `config.yaml` e o comando `/bemtevi-popup`):
 `bemtevi setup hermes --write --mcp`.

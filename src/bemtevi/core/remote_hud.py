@@ -144,6 +144,16 @@ class RemoteHud(BaseHUD):
                 return
         self._fb().log(text, kind)
 
+    def say(self, text: str, ttl_s: float = 6.0) -> None:
+        if self._ensure_remote():
+            reply = self._call("hud_say " + _enc({"text": str(text), "ttl_s": float(ttl_s)}), timeout=0.9)
+            if reply is not None:
+                return
+        fb = self._fb()
+        say_fn = getattr(fb, "say", None)
+        if callable(say_fn):
+            say_fn(text, ttl_s)
+
     def ask_confirm(self, text: str, timeout_s: float = 45.0, anchor: tuple[int, int] | None = None) -> bool:
         payload = _enc({
             "text": str(text), "timeout_s": float(timeout_s),

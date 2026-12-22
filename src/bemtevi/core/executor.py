@@ -318,6 +318,10 @@ class Executor:
         if kind in ("say", "done", "fail"):
             text = str(a.get("text", ""))
             if kind == "say" and text:
+                try:
+                    self.hud.say(text)
+                except Exception:
+                    pass
                 self.hud.status(text, "info")
             return decision, ActionResult(ok=True, kind=kind, detail=text, ms=int((time.perf_counter() - t0) * 1000))
 

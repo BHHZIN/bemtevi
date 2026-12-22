@@ -104,3 +104,30 @@ def test_smooth_move_uses_eased_curved_pointer_path(monkeypatch):
     pts.clear()
     assert act.smooth_move(200, 100, 60, abort_check=lambda: len(pts) >= 2) is False
     assert pts[-1] != (200, 100)
+
+
+def test_harness_context_summary_and_compact_mode():
+    from bemtevi.popup import PopupChat
+
+    p = object.__new__(PopupChat)
+    p.cfg = Config()
+    p.engine = "opencode"
+    p.cwd = r"D:\Skydive for Hermes"
+    p.hermes_home = ""
+    p.oc_session = None
+    p.hermes_session = None
+    p.expanded = False
+    assert p._context_summary() == "OpenCode · Skydive for Hermes · sessão nova"
+    assert p._context_detail(full=True) == r"D:\Skydive for Hermes · sessão nova"
+    assert p._should_expand_on_send() is False
+    p.oc_session = "ses_d64ebbd72ffead7MwikhB9keH0"
+    assert p._context_summary() == "OpenCode · Skydive for Hermes · ses_d64ebbd7…"
+    p.engine = "hermes"
+    p.hermes_home = r"C:\Users\X\AppData\Local\hermes\profiles\operator"
+    summary = p._context_summary()
+    assert summary.startswith("Hermes · Skydive for Hermes · operator · ")
+    p.engine = "dive"
+    assert p._should_expand_on_send() is True
+    p.engine = "opencode"
+    p.cfg.set("popup.harness_compact", False)
+    assert p._should_expand_on_send() is True

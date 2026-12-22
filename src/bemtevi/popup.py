@@ -36,10 +36,12 @@ from .engines import (
     EngineRun,
     HermesStreamParser,
     OpenCodeStreamParser,
+    bemtevi_mode_prompt,
     build_claude_code_command,
     build_hermes_command,
     build_opencode_command,
     find_exe,
+    prepare_opencode_engine,
 )
 from .runtime import Runtime
 from .ui import palette, tr
@@ -266,6 +268,7 @@ class PopupChat(BaseHUD):
         self._subtitle_win = None
         self._subtitle_job = None
         self._last_engine_text = ""
+        self._engine_caption_ts = 0.0
         self._ann_layer = None
         self._speaking_until = 0.0
         self._early_started = False
@@ -331,6 +334,7 @@ class PopupChat(BaseHUD):
         self._orb_menu_obj = None
         self._status_state = 'info'
         self._status_text = ''
+        self._status_seq = 0
         self._tray_icon = None
         self._confirm_ring = None
         self._confirm_total = 1.0
@@ -855,19 +859,84 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
 
+    def _is_harness_engine(self, engine: str | None = None) -> bool:
+        return (engine or self.engine) in ("opencode", "hermes", "claude-code")
+
+    def _short_session(self, sid: str | None) -> str:
+        s = str(sid or "").strip()
+        if not s:
+            return "sessão nova"
+        return s if len(s) <= 16 else s[:12] + "…"
+
+    def _context_detail(self, *, full: bool = False) -> str:
+        where = str(self.cwd or "")
+        label = where if full else (os.path.basename(where.rstrip("/\\")) or where)
+        if self.engine == "opencode":
+            return f"{label} · {self._short_session(self.oc_session)}"
+        if self.engine == "hermes":
+            prof = os.path.basename((self.hermes_home or "").rstrip("/\\")) or "perfil padrão"
+            return f"{label} · {prof} · {self._short_session(self.hermes_session)}"
+        if self.engine == "claude-code":
+            return label
+        if self.engine == "live":
+            return f"Live · {label}"
+        return f"Dive · {self.planner}"
+
+    def _context_summary(self, *, full: bool = False) -> str:
+        if self.engine in ("opencode", "hermes", "claude-code"):
+            return f"{ENGINE_LABEL.get(self.engine, self.engine)} · {self._context_detail(full=full)}"
+        return self._context_detail(full=full)
+
+    def _should_expand_on_send(self) -> bool:
+        """Harness engines keep the bar compact and stream the answer as an on-screen caption."""
+        if self._is_harness_engine() and bool(self.cfg.get("popup.harness_compact", True)):
+            return False
+        return True
+
+    def _schedule_idle_status(self, delay_ms: int = 6000) -> None:
+        seq = getattr(self, "_status_seq", 0)
+
+        def _reset() -> None:
+            if seq != getattr(self, "_status_seq", 0):
+                return
+            if self.busy:
+                return
+            if self._confirm_fut is not None and not self._confirm_fut.done():
+                return
+            self._set_status(self._idle_hint(), "info")
+
+        try:
+            self.root.after(int(delay_ms), _reset)
+        except Exception:
+            pass
+
+    def _engine_caption_stream(self) -> None:
+        """Stream the harness answer into the floating on-screen caption (throttled)."""
+        txt = " ".join((self._turn_text or "").split())
+        if not txt:
+            return
+        now = time.monotonic()
+        if now - getattr(self, "_engine_caption_ts", 0.0) >= 0.25 or txt.endswith((".", "!", "?", ":")):
+            self._engine_caption_ts = now
+            tail = txt if len(txt) <= 150 else "…" + txt[-146:]
+            self._show_subtitle(tail, ttl_s=5.0)
+
     def _update_drawer_header(self) -> None:
         if getattr(self, "_drawer_title", None) is None:
             return
         try:
-            self._drawer_title.configure(text=tr("bar.conversation") + " · " + ENGINE_LABEL.get(self.engine, self.engine))
+            title = tr("bar.conversation") + " · " + ENGINE_LABEL.get(self.engine, self.engine)
+            if self._is_harness_engine():
+                title += " · " + self._context_detail()
+            self._drawer_title.configure(text=title[:72])
             sub = {
                 "dive": str(self.planner or ""),
-                "opencode": str(self.cfg.get("popup.opencode_agent", "") or "opencode run"),
-                "hermes": "hermes chat",
+                "opencode": str(self.cfg.get("popup.opencode_model", "") or "modo bemtevi · config isolada"),
+                "hermes": str(self.cfg.get("popup.hermes_toolsets", "") or "bemtevi") + " · modo bemtevi",
                 "claude-code": str(self.cfg.get("popup.claude_model", "") or "claude -p"),
                 "live": "realtime",
             }.get(self.engine, "")
-            self._drawer_sub.configure(text=str(sub)[:48])
+            self._drawer_sub.configure(text=str(sub)[:56])
         except Exception:
             pass
 
@@ -1329,6 +1398,8 @@ class PopupChat(BaseHUD):
 
     # ------------------------------------------------------------------ header/status/engine UI
     def _idle_hint(self) -> str:
+        if self._is_harness_engine():
+            return self._context_summary()
         if self.listen_enabled:
             return tr("bar.ready_voice")
         return tr("bar.ready")
@@ -1366,6 +1437,7 @@ class PopupChat(BaseHUD):
             self._anim_job = None
 
     def _set_status(self, text: str, state: str = "info") -> None:
+        self._status_seq = getattr(self, "_status_seq", 0) + 1
         color = {"info": MUTED, "working": ACCENT, "listening": "#ff6b6b", "ok": OK, "error": ERR, "confirm": WARN}.get(state, MUTED)
         if state == "listening":
             self._start_listen_anim(str(text).split("(")[0].strip().rstrip("… .") or "Ouvindo")
@@ -1433,13 +1505,20 @@ class PopupChat(BaseHUD):
             self._engine_retried = False
         if eng in ENGINES and eng != self.engine and not self.busy:
             self.engine = eng
+        try:
             self._refresh_engine_ui()
-        self._show(expand=True, focus=True)
-        where = os.path.basename(self.cwd.rstrip("/\\")) or self.cwd
+        except Exception:
+            pass
+        compact = self._is_harness_engine() and bool(self.cfg.get("popup.harness_compact", True))
+        self._show(expand=not compact, focus=True)
+        ctx = self._context_summary()
+        self._set_status(f"bemtevi conectado · {ctx}", "info")
+        if compact:
+            self._show_subtitle(f"bemtevi · {ctx}", ttl_s=5.0)
+        self._schedule_idle_status(6000)
         extra = ""
-        if eng == "hermes" or self.engine == "hermes":
-            extra = f" · perfil {os.path.basename(self.hermes_home.rstrip('/\\'))}" if self.hermes_home else ""
-        self._set_status(f"bemtevi conectado a {where}{extra}", "info")
+        if self.engine == "hermes" and self.hermes_home:
+            extra = f" · perfil {self.hermes_home}"
         self._add_assistant(
             f"— bemtevi aberto neste contexto: {ENGINE_LABEL.get(self.engine, self.engine)} · {self.cwd}{extra} —",
             tag="note",
@@ -1537,7 +1616,7 @@ class PopupChat(BaseHUD):
                     return
             except Exception:
                 pass
-        if not self.expanded:
+        if not self.expanded and self._should_expand_on_send():
             self._set_expanded(True)
         if self.engine == "live":
             if self._live is not None:
@@ -1677,6 +1756,7 @@ class PopupChat(BaseHUD):
     # ------------------------------------------------------------------ hermes / opencode engines
     def _start_engine(self, kind: str, text: str) -> None:
         self._engine_input_text = text
+        mode_env: dict[str, str] = {}
         if kind == "hermes":
             exe = find_exe("hermes")
             if not exe:
@@ -1684,7 +1764,11 @@ class PopupChat(BaseHUD):
                 self._add_assistant("não encontrei o comando `hermes` no PATH. Instale/abra o Hermes ou use o motor Dive.", "error")
                 return
             sid = self.hermes_session
-            cmd = build_hermes_command(exe, text, session_id=sid, cwd=None if sid else self.cwd)
+            prompt = bemtevi_mode_prompt(text)
+            toolsets = str(self.cfg.get("popup.hermes_toolsets", "bemtevi") or "").strip() or None
+            cmd = build_hermes_command(
+                exe, prompt, session_id=sid, cwd=None if sid else self.cwd, toolsets=toolsets,
+            )
             parser = HermesStreamParser()
             label = "Hermes"
             run_cwd = None
@@ -1708,25 +1792,38 @@ class PopupChat(BaseHUD):
                 self._finish_busy()
                 self._add_assistant("não encontrei o comando `opencode` no PATH. Use o motor Dive ou o chat do OpenCode com @bemtevi.", "error")
                 return
+            prompt = bemtevi_mode_prompt(text)
+            pure = bool(self.cfg.get("popup.opencode_pure", True))
+            if bool(self.cfg.get("popup.opencode_mode_bemtevi", True)):
+                try:
+                    mode_env = prepare_opencode_engine(self.cfg, planner=self.planner)
+                    pure = False
+                except Exception as exc:
+                    self._add_chip(f"modo bemtevi do OpenCode indisponível ({type(exc).__name__}); usando --pure", "chip_warn")
+                    mode_env = {}
+                    pure = bool(self.cfg.get("popup.opencode_pure", True))
             cmd = build_opencode_command(
-                exe, text, session_id=self.oc_session, continue_last=(self.oc_continue and not self.oc_session),
+                exe, prompt, session_id=self.oc_session, continue_last=(self.oc_continue and not self.oc_session),
                 cwd=self.cwd, agent=str(self.cfg.get("popup.opencode_agent", "") or "") or None,
-                pure=bool(self.cfg.get("popup.opencode_pure", True)),
+                pure=pure,
             )
             parser = OpenCodeStreamParser()
             label = "OpenCode"
             run_cwd = self.cwd
         self._turn_text = ""
         self._last_engine_text = ""
+        self._engine_caption_ts = 0.0
         self._turn_error = False
         self._stream_open = False
-        self._set_status(f"{label} está respondendo…", "working")
+        self._set_status(f"{self._context_summary()} — respondendo…", "working")
 
         def on_ev(ev: dict[str, Any]) -> None:
             self.q.put(("engine_event", (kind, ev)))
 
-        env_extra = {"HERMES_HOME": self.hermes_home} if kind == "hermes" and self.hermes_home else None
-        run = EngineRun(cmd, parser, cwd=run_cwd, on_event=on_ev, env_extra=env_extra)
+        env_extra: dict[str, str] = dict(mode_env) if kind == "opencode" else {}
+        if kind == "hermes" and self.hermes_home:
+            env_extra["HERMES_HOME"] = self.hermes_home
+        run = EngineRun(cmd, parser, cwd=run_cwd, on_event=on_ev, env_extra=env_extra or None)
         self._engine_run = run
         sid_txt = ""
         if kind == "hermes" and self.hermes_session:
@@ -1734,7 +1831,10 @@ class PopupChat(BaseHUD):
         elif kind == "opencode" and self.oc_session:
             sid_txt = "sessão " + self.oc_session
         mode_txt = sid_txt or ("continuação" if kind == "claude-code" and self._claude_used_continue else "nova sessão")
-        self._add_chip(f"{label} · {mode_txt}", "chip")
+        ctx_note = f"{label} · {mode_txt} · projeto {self.cwd}"
+        if kind == "hermes" and self.hermes_home:
+            ctx_note += f" · perfil {os.path.basename(self.hermes_home.rstrip('/\\'))}"
+        self._add_chip(ctx_note, "chip")
         run.start()
         self._sync_buttons()
 
@@ -1742,6 +1842,7 @@ class PopupChat(BaseHUD):
         t = ev.get("type")
         if t == "text_delta":
             self._add_stream(str(ev.get("text", "")))
+            self._engine_caption_stream()
         elif t == "tool":
             name = str(ev.get("name", "tool"))
             status = str(ev.get("status", ""))
@@ -1751,11 +1852,13 @@ class PopupChat(BaseHUD):
             sid = ev.get("session_id")
             if kind == "hermes" and sid:
                 self.hermes_session = str(sid)
+                self._update_drawer_header()
             txt = str(ev.get("text", ""))
             if txt.strip():
                 self._last_engine_text = txt.strip()
             if kind == "hermes" and self._turn_text.strip() == "" and txt.strip():
                 self._add_assistant(txt)
+                self._show_subtitle(txt.strip(), ttl_s=8.0)
             dur = ev.get("duration_ms")
             toks = (ev.get("tokens") or {}).get("total") if isinstance(ev.get("tokens"), dict) else None
             bits = [ENGINE_LABEL.get(kind, kind).lower()]
@@ -1778,17 +1881,23 @@ class PopupChat(BaseHUD):
                 )
             elif "unexpected server error" in low:
                 self._add_chip(
-                    "dica: plugin externo do harness falhou; o motor OpenCode roda com --pure — tente de novo ou troque de motor",
+                    "dica: o motor OpenCode isolado falhou; tente de novo ou troque de motor (Dive/Hermes)",
                     "chip_warn",
                 )
         elif t == "exit":
             self._end_stream()
             sid = ev.get("session_id")
+            new_sid = False
             if sid:
                 if kind == "hermes":
+                    new_sid = str(sid) != self.hermes_session
                     self.hermes_session = str(sid)
                 elif kind == "opencode":
+                    new_sid = str(sid) != self.oc_session
                     self.oc_session = str(sid)
+                if new_sid:
+                    self._update_drawer_header()
+                    self._add_chip(f"sessão {sid} · {self.cwd}", "chip")
             code = int(ev.get("code", 0))
             cancelled = bool(ev.get("cancelled"))
             if (
@@ -1805,11 +1914,12 @@ class PopupChat(BaseHUD):
                 return
             if cancelled:
                 self._add_chip("parado", "chip_warn")
+                self._set_status("parado", "info")
             elif code != 0 and not self._turn_error:
                 tail = " | ".join(ev.get("tail") or [])[:220]
                 msg = f"{ENGINE_LABEL[kind]} saiu com código {code}" + (f": {tail}" if tail else "")
                 if kind == "opencode":
-                    msg += " — se o CLI do OpenCode estiver com problema, use o motor Hermes ou digite /bemtevi dentro do OpenCode."
+                    msg += " — se o CLI do OpenCode estiver com problema, use o motor Hermes ou o botão do bemtevi."
                 self._add_assistant(msg, "error")
                 self._set_status("falhou — veja a conversa", "error")
             elif kind in ("opencode", "claude-code") and not self._turn_text.strip() and not self._turn_error:
@@ -1817,20 +1927,21 @@ class PopupChat(BaseHUD):
             if code == 0 and not cancelled and not self._turn_error:
                 if kind == "claude-code":
                     self.claude_started = True
-                self._set_status("concluído", "ok")
+                self._set_status(f"concluído · {self._context_summary()}", "ok")
                 final_text = (self._last_engine_text or self._turn_text or "").strip()
                 if final_text:
-                    self._show_subtitle(final_text)
+                    self._show_subtitle(final_text, ttl_s=8.0)
                     self._speak(final_text)
             self._engine_retried = False
             self._last_engine_text = ""
             self._engine_run = None
             self._arm_followup()
             self._finish_busy()
+            self._schedule_idle_status(7000)
 
     def _on_remote_status(self, text: str, state: str = "info") -> None:
         """Status sent by an MCP server (OpenCode/Hermes/Claude Code) bridged through RemoteHud."""
-        if self.busy:
+        if self.busy and not (self._is_harness_engine() and self._engine_run is not None):
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
             return
@@ -1848,9 +1959,13 @@ class PopupChat(BaseHUD):
         if state in ("ok", "info", "error"):
             def _reset() -> None:
                 self._remote_reset_job = None
-                if seq != self._remote_status_seq or self.busy:
+                if seq != self._remote_status_seq:
                     return
                 if self._confirm_fut is not None and not self._confirm_fut.done():
+                    return
+                if self.busy:
+                    if self._is_harness_engine() and self._engine_run is not None:
+                        self._set_status(f"{self._context_summary()} — respondendo…", "working")
                     return
                 self._set_status(self._idle_hint(), "info")
 
@@ -2520,6 +2635,14 @@ class PopupChat(BaseHUD):
                         return
                     self.q.put(("remote_log", (str(payload.get("text", ""))[:300], str(payload.get("kind", "chip")))))
                     conn.sendall(b"ok\n")
+                elif verb == "hud_say" and arg:
+                    try:
+                        payload = _decode(arg)
+                    except Exception:
+                        conn.sendall(b"err payload\n")
+                        return
+                    self.q.put(("remote_say", (str(payload.get("text", ""))[:500], float(payload.get("ttl_s", 6.0) or 6.0))))
+                    conn.sendall(b"ok\n")
                 elif verb == "hud_confirm" and arg:
                     try:
                         payload = _decode(arg)
@@ -2621,6 +2744,11 @@ class PopupChat(BaseHUD):
             if tag not in ("chip", "chip_ok", "chip_warn", "chip_err"):
                 tag = "chip"
             self._add_chip(str(text), tag)
+        elif kind == "remote_say":
+            text, ttl = payload
+            if text:
+                self._show_subtitle(str(text), ttl_s=float(ttl or 6.0))
+                self._speak(str(text))
         elif kind == "ptt_down":
             self._ptt_down()
         elif kind == "ptt_up":

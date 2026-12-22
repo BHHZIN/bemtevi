@@ -37,6 +37,10 @@ class BaseHUD:
         """Append a short activity line to the visible HUD (popup transcript chip / remote feed)."""
         pass
 
+    def say(self, text: str, ttl_s: float = 6.0) -> None:
+        """Show a spoken/caption line on screen (the popup renders it as the floating subtitle)."""
+        pass
+
     def resolve_confirm(self, answer: bool) -> None:
         """Answer a pending ask_confirm from an external input source (e.g. global hooks or voice)."""
         pass

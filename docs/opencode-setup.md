@@ -44,19 +44,29 @@ carregar o botão novo. Confira com `opencode plugins`/log do OpenCode e com o p
 - **Pill “bemtevi” acima do composer** (`gui/init.js` → `ctx.AddComposerPill`, ícone de olho): aparece nas sessões
   do Desktop e, ao clicar, chama `Process.Spawn` com
   `bemteviw.exe popup --show --quiet --engine opencode --cwd <diretório da sessão>` (`detached`, sem terminal).
-- **Palette command**: `bemtevi.open` (“bemtevi: abrir o agente flutuante”) faz o mesmo sem depender do pill.
-- **Contexto ligado ao projeto**: o `--cwd` é a pasta da sessão OpenCode; o popup já abre com o motor OpenCode
-  apontando para esse diretório (ou faz handoff para o popup aberto via canal de controle, trocando motor e
-  contexto e reiniciando a sessão interna).
-- **Sessão interna**: ao enviar uma mensagem na barra, o bemtevi roda
-  `opencode run --pure --format json --dir <projeto> --session/--continue` em segundo plano e mostra apenas a
-  resposta/streaming no app flutuante — nenhum terminal ou janela do OpenCode é aberta por cima. (`--pure` ignora
-  plugins externos quebrados do OpenCode; desligue com `popup.opencode_pure=false`.)
-- **Ferramentas nativas no chat do Desktop**: o plugin servidor continua registrando as 9 ferramentas
-  `bemtevi_*` no OpenCode; o agente também pode chamá-las pelo chat normal ou pela paleta de comandos, sem
-  precisar de `/bemtevi`. Em modo nativo o `bemtevi_act` aceita `mode="guide"` normalmente.
-- **Legado MCP**: com `--mcp`, os comandos `/bemtevi`, `/bemtevi-guia` e `/bemtevi-app` continuam disponíveis
-  como antes (o `/bemtevi` só injeta o modo bemtevi no chat, sem bloco de shell).
+  **Palette command** `bemtevi.open` (“bemtevi: abrir o agente flutuante”) faz o mesmo.
+- **Contexto ligado ao projeto**: o `--cwd` é a pasta da sessão OpenCode; o popup abre (ou faz handoff para o
+  popup já aberto via canal de controle) com o motor OpenCode apontando para esse diretório e **mostra o contexto
+  na barra**: `OpenCode · <projeto> · sessão nova` → depois `OpenCode · <projeto> · ses_…`. O cabeçalho do drawer
+  e o chip de início gravam o caminho completo; quando a sessão é criada aparece `sessão ses_… · <caminho>`.
+- **Modo bemtevi isolado (padrão `popup.opencode_mode_bemtevi=true`)**: ao enviar uma mensagem, o bemtevi prepara
+  `~/.config/opencode/bemtevi-engine/opencode/` com um `opencode.json` próprio (modelo `popup.opencode_model` ou
+  derivado do `roles.planner`) contendo **só** o plugin nativo do bemtevi (`plugin: ["./plugins/bemtevi"]`), a skill
+  `bemtevi` e `mcp: {}` — sem os outros plugins/MCPs do seu `~/.config/opencode/opencode.jsonc` (portanto sem
+  `open-computer-use`). O comando vira
+  `opencode run --format json --dir <projeto> --session/--continue "<[MODO BEMTEVI ATIVADO] ...>"`; o prompt (em
+  linha única, porque o CLI no Windows trunca argumentos multi-linha) exige `bemtevi_observe`/`bemtevi_act`,
+  proíbe computer use externo e pede para mostrar o texto na tela com `say`/`callout`. A autenticação continua
+  sendo lida de `~/.local/share/opencode/auth.json`. Se a preparação da config isolada falhar, o bemtevi avisa no
+  transcript e cai no modo antigo `--pure` (`popup.opencode_pure`).
+- **Texto na tela, não só no chat interno**: com `popup.harness_compact=true` (padrão), o envio **não expande** o
+  drawer “Conversa”; a resposta aparece em streaming na **legenda flutuante** acima da barra (subtitle estilo
+  Skydive), os `say`/`callout` das ferramentas bemtevi viram balões/legendas na tela (via RemoteHud → popup), e o
+  botão **Conversa** continua abrindo o transcript completo quando você quiser. Para voltar a expandir o chat
+  automaticamente: `bemtevi config set popup.harness_compact false`.
+- **Ferramentas nativas**: a sessão interna recebe as 9 ferramentas `bemtevi_*` (plugin nativo, sem MCP) — as
+  mesmas que o chat normal do OpenCode Desktop carrega pelo plugin global. O modo MCP legado (`--mcp`) continua
+  instalando `/bemtevi`, `/bemtevi-guia` e `/bemtevi-app`, mas não é mais o caminho padrão.
 
 ```powershell
 # testar o botão manualmente (mesmo comando que o pill roda):

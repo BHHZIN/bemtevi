@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -30,10 +31,120 @@ def find_exe(name: str) -> str | None:
 # command builders
 # ---------------------------------------------------------------------------
 
-def build_hermes_command(exe: str, text: str, *, session_id: str | None = None, cwd: str | None = None, skills: str = "bemtevi") -> list[str]:
+BEMTEVI_MODE_PREFIX = """[MODO BEMTEVI ATIVADO] Você opera o desktop do usuário através das ferramentas bemtevi. Siga estas regras em TODOS os turnos:
+- Para qualquer interação com a tela use SOMENTE `bemtevi_observe` e `bemtevi_act` (e `bemtevi_run_task` se pedido). Não use open-computer-use, computer_use, cua-driver, automação de navegador nem terminal para clicar, digitar, abrir apps ou capturar a tela.
+- Fluxo: chame `bemtevi_observe`, pense e então chame `bemtevi_act` com comandos em linha (ex.: click #N, type #N "texto", press ctrl+s, open "notepad", scroll X Y 0 3, wait 400, callout #N "frase curta", say "frase"). O `bemtevi_act` já devolve uma observação nova — não repita observe sem motivo.
+- Mostre o texto na tela: inclua `say "frase"` e/ou `callout #N "frase curta"` (ou `callout X Y "frase"`) nas chamadas de `bemtevi_act` para que sua resposta, análise e próximos passos apareçam na tela sobre os apps. Ao analisar a tela, aponte 1–3 callouts nos elementos relevantes com frases curtas; evite responder só no chat.
+- Ações de risco pedem confirmação física do humano (Enter = sim, Esc = não). Nunca tente burlar a política.
+- O usuário vê a barra flutuante do bemtevi, os balões na tela e o cursor amarelo; ele não está olhando o seu chat interno.
+"""
+
+
+def bemtevi_mode_prompt(text: str) -> str:
+    """Prefix a user request with the bemtevi-mode contract used by the harness engines.
+
+    Single line on purpose: OpenCode's CLI argument parser on Windows truncates multi-line
+    positional messages at the first newline (the model only saw the first paragraph).
+    """
+    prefix = " ".join(BEMTEVI_MODE_PREFIX.split())
+    request = " ".join(str(text or "").split())
+    return prefix + " Pedido do usuário: " + request
+
+
+def opencode_engine_base() -> Path:
+    """Isolated OpenCode config base used by the popup's bemtevi mode (XDG_CONFIG_HOME)."""
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    root = Path(xdg).expanduser() if xdg else Path.home() / ".config"
+    return root / "opencode" / "bemtevi-engine"
+
+
+def opencode_engine_model(cfg: Any, planner: str | None = None) -> str:
+    """OpenCode model id (provider/model) derived from config, planner role or the default."""
+    raw = str(cfg.get("popup.opencode_model", "") or "").strip() if cfg is not None else ""
+    if raw:
+        return raw.replace(":", "/", 1) if ":" in raw and "/" not in raw else raw
+    spec = str(planner or (cfg.get("roles.planner", "") if cfg is not None else "") or "").strip()
+    if ":" in spec:
+        prov, model = spec.split(":", 1)
+        if prov and model and prov not in ("fake", "chat", "local"):
+            return f"{prov}/{model}"
+    return "opencode-go/deepseek-v4.1-flash"
+
+
+def _bemtevi_skill_source() -> Path | None:
+    here = Path(__file__).resolve()
+    for cand in (
+        here.parents[1] / "resources" / "SKILL.md",  # wheel: bemtevi/resources/SKILL.md
+        here.parents[3] / "skills" / "bemtevi" / "SKILL.md",  # source checkout
+        Path.home() / ".config" / "opencode" / "skills" / "bemtevi" / "SKILL.md",
+    ):
+        if cand.exists():
+            return cand
+    return None
+
+
+def prepare_opencode_engine(cfg: Any, *, planner: str | None = None) -> dict[str, str]:
+    """Create/refresh the sandboxed OpenCode config that runs in bemtevi mode.
+
+    It lives under ``<user-open-code-config>/bemtevi-engine`` so Node resolves
+    ``@opencode-ai/plugin``/``zod`` from the user's existing ``node_modules``. Only our
+    native plugin, skill and the chosen model are loaded — no other plugins or MCP
+    servers (so no open-computer-use / broken third-party plugins). Returns env vars
+    to pass to the child (``XDG_CONFIG_HOME``); auth stays in the shared OpenCode data dir.
+    """
+    import json
+
+    if planner is None and cfg is not None:
+        planner = str(cfg.get("roles.planner", "") or "")
+    base = opencode_engine_base()
+    root = base / "opencode"
+    root.mkdir(parents=True, exist_ok=True)
+
+    from .integrations import install_native_plugin
+
+    install_native_plugin("opencode", root / "plugins" / "bemtevi")
+
+    skill_src = _bemtevi_skill_source()
+    if skill_src is not None:
+        skill_dst = root / "skills" / "bemtevi" / "SKILL.md"
+        skill_dst.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if not skill_dst.exists() or skill_dst.read_bytes() != skill_src.read_bytes():
+                skill_dst.write_bytes(skill_src.read_bytes())
+        except Exception:
+            pass
+
+    payload = {
+        "$schema": "https://opencode.ai/config.json",
+        "model": opencode_engine_model(cfg, planner),
+        "plugin": ["./plugins/bemtevi"],
+        "mcp": {},
+        "experimental": {"mcp_apps": False},
+    }
+    config_path = root / "opencode.json"
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    try:
+        if not config_path.exists() or config_path.read_text(encoding="utf-8") != text:
+            config_path.write_text(text, encoding="utf-8")
+    except Exception:
+        config_path.write_text(text, encoding="utf-8")
+    return {"XDG_CONFIG_HOME": str(base)}
+
+
+def build_hermes_command(
+    exe: str,
+    text: str,
+    *,
+    session_id: str | None = None,
+    cwd: str | None = None,
+    skills: str = "bemtevi",
+    toolsets: str | None = None,
+) -> list[str]:
     cmd = [exe, "chat", "-Q", "--format", "stream-json"]
     if skills:
         cmd += ["-s", skills]
+    if toolsets:
+        cmd += ["-t", toolsets]
     if session_id:
         cmd += ["--resume", session_id]
     elif cwd:

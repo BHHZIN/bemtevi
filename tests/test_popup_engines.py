@@ -11,8 +11,12 @@ from bemtevi.engines import (
     EngineRun,
     HermesStreamParser,
     OpenCodeStreamParser,
+    bemtevi_mode_prompt,
     build_hermes_command,
     build_opencode_command,
+    opencode_engine_base,
+    opencode_engine_model,
+    prepare_opencode_engine,
 )
 from bemtevi.runtime import Runtime
 
@@ -32,6 +36,43 @@ def test_build_hermes_command():
     cmd2 = build_hermes_command("hermes", "-oi", session_id="local-abc", cwd=r"C:\proj")
     assert "--resume" in cmd2 and "local-abc" in cmd2 and "--in" not in cmd2
     assert cmd2[-1] == "--query=-oi"
+    # bemtevi mode restricts the Hermes session to the native bemtevi toolset
+    cmd3 = build_hermes_command("hermes", "olá", toolsets="bemtevi")
+    assert cmd3[cmd3.index("-t") + 1] == "bemtevi"
+
+
+def test_bemtevi_mode_prompt_and_isolated_opencode_engine(tmp_path, monkeypatch):
+    prompt = bemtevi_mode_prompt("analise a tela")
+    assert "[MODO BEMTEVI ATIVADO]" in prompt
+    assert "bemtevi_observe" in prompt and "bemtevi_act" in prompt
+    assert "open-computer-use" in prompt and "callout" in prompt and "say" in prompt
+    assert prompt.endswith("Pedido do usuário: analise a tela")
+    assert "\n" not in prompt  # Windows OpenCode CLI truncates multi-line positional messages
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    cfg = Config()
+    base = opencode_engine_base()
+    assert base == tmp_path / "xdg" / "opencode" / "bemtevi-engine"
+    env = prepare_opencode_engine(cfg, planner="opencode-go:deepseek-v4.1-flash")
+    assert env == {"XDG_CONFIG_HOME": str(base)}
+    root = base / "opencode"
+    conf = json.loads((root / "opencode.json").read_text(encoding="utf-8"))
+    assert conf["model"] == "opencode-go/deepseek-v4.1-flash"
+    assert conf["plugin"] == ["./plugins/bemtevi"] and conf["mcp"] == {}
+    plugin_root = root / "plugins" / "bemtevi"
+    assert (plugin_root / "index.js").exists() and (plugin_root / "plugin.toml").exists()
+    gui = (plugin_root / "gui" / "init.js").read_text(encoding="utf-8")
+    assert "__BEMTEVI_CMD_JSON__" not in gui
+    skill = root / "skills" / "bemtevi" / "SKILL.md"
+    assert skill.exists() and "name: bemtevi" in skill.read_text(encoding="utf-8")
+
+    # explicit popup.opencode_model wins and colon syntax is normalized to provider/model
+    cfg2 = Config({"popup": {"opencode_model": "opencode-go:glm-5.3-flash"}})
+    prepare_opencode_engine(cfg2, planner="ollama:qwen4")
+    conf2 = json.loads((root / "opencode.json").read_text(encoding="utf-8"))
+    assert conf2["model"] == "opencode-go/glm-5.3-flash"
+    assert opencode_engine_model(cfg, "fake:demo") == "opencode-go/deepseek-v4.1-flash"
+    assert opencode_engine_model(cfg, "opencode-go:deepseek-v4.1-flash") == "opencode-go/deepseek-v4.1-flash"
 
 
 def test_build_opencode_command():
