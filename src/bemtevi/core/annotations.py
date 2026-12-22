@@ -1,21 +1,28 @@
 """On-screen annotations: highlight boxes, arrows and anchored callout bubbles (Skydive-style).
 
-`callout` bubbles are drawn on a transparent click-through overlay, anchored to a screen point
-(with an arrow) or to an element rectangle, prefixed with a step number ("1.", "2.", ...).
-Non-empty `show()` calls ADD to the current overlay; `clear()` removes everything and resets numbering.
+`callout` bubbles are dark rounded capsules with a numbered amber badge, anchored to a screen point
+(arrow + target ring) or an element rectangle. Non-empty `show()` calls ADD to the current overlay;
+`clear()` removes everything and resets numbering. Every overlay is click-through and excluded from
+captures.
 """
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from .winapi import IS_WINDOWS
 
 TRANSPARENT_KEY = "#010203"
-CALL_OUT_BG = "#38d66b"
-CALL_OUT_FG = "#06210f"
-BOX_COLOR = "#ffb000"
-BOX_TEXT = "#201600"
+CALLOUT_BG = "#0b0e14"
+CALLOUT_BORDER = "#2b3345"
+CALLOUT_FG = "#f4f6fb"
+CALLOUT_ACCENT = "#ffd60a"
+CALLOUT_ACCENT_FG = "#1c1300"
+CALL_OUT_BG = CALLOUT_BG  # legacy aliases
+CALL_OUT_FG = CALLOUT_FG
+BOX_COLOR = "#ffd60a"
+BOX_TEXT = "#1c1300"
 
 
 def _exclude(win) -> None:
@@ -166,6 +173,7 @@ class AnnotationLayer:
         self.windows: list[Any] = []
         self.jobs: list[Any] = []
         self.counter = 0
+        self._callout_wins: set[Any] = set()
 
     # ------------------------------------------------------------------ clearing
     def clear(self) -> None:
@@ -181,6 +189,7 @@ class AnnotationLayer:
             except Exception:
                 pass
         self.windows.clear()
+        self._callout_wins.clear()
         self.counter = 0
 
     # ------------------------------------------------------------------ adding
@@ -219,6 +228,8 @@ class AnnotationLayer:
             if w is not None:
                 group.append(w)
                 self.windows.append(w)
+                if kind == "callout":
+                    self._callout_wins.add(w)
         if group:
             self._schedule_ttl(group, ttl_s)
 
@@ -234,6 +245,11 @@ class AnnotationLayer:
                     pass
                 if w in self.windows:
                     self.windows.remove(w)
+                self._callout_wins.discard(w)
+            if self._callout_wins and not any(w in self.windows for w in self._callout_wins):
+                self._callout_wins.clear()
+            if not self._callout_wins:
+                self.counter = 0
 
         job = self.root.after(int(ttl_s * 1000), _expire)
         self.jobs.append(job)
@@ -340,7 +356,7 @@ class AnnotationLayer:
         except Exception:
             pass
         win.configure(bg=TRANSPARENT_KEY)
-        W, H = 190, 86
+        W, H = 236, 96
         cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0, width=W, height=H)
         cv.pack()
 
@@ -369,9 +385,24 @@ class AnnotationLayer:
         # landing ring (shown once the pointer arrives)
         ring = cv.create_oval(-20, -20, 20, 20, outline="#FFD60A", width=2.5, state="hidden")
         if label:
-            # dark shadow + yellow label for readability on any background
-            cv.create_text(hx + 33, hy + 41, text=label, anchor="w", fill="#151100", font=("Segoe UI", 10, "bold"))
-            cv.create_text(hx + 32, hy + 40, text=label, anchor="w", fill="#FFD60A", font=("Segoe UI", 10, "bold"))
+            # dark rounded label pill with amber border for readability on any background
+            from tkinter import font as _tkfont
+
+            lf = _tkfont.Font(family="Segoe UI", size=9, weight="bold")
+            lw = max(34, int(lf.measure(label)) + 22)
+            lx, ly = hx + 30, hy + 34
+            lh = 22
+            r = lh // 2
+            x0, y0, x1, y1 = lx, ly, lx + lw, ly + lh
+            pts = [
+                x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1,
+                x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0,
+            ]
+            # shadow + pill + amber accent dot
+            cv.create_polygon([px + 1 for px in pts[::2]], smooth=True, splinesteps=24, fill="#05070c", outline="#05070c")
+            cv.create_polygon(pts, smooth=True, splinesteps=24, fill=CALLOUT_BG, outline=CALLOUT_BORDER)
+            cv.create_oval(x0 + 8, y0 + lh // 2 - 3, x0 + 14, y0 + lh // 2 + 3, fill=CALLOUT_ACCENT, outline=CALLOUT_ACCENT)
+            cv.create_text(x0 + 19, y0 + lh // 2, text=label, anchor="w", fill=CALLOUT_FG, font=lf)
         _exclude(win)
 
         path = glide_curve((fx, fy), (float(x), float(y)), duration_ms=ms, fps=120)
@@ -448,15 +479,15 @@ class AnnotationLayer:
         return win
 
     def _make_callout(self, it: dict[str, Any]):
-        """Anchored green speech bubble with an arrow pointing to (tx, ty)."""
+        """Anchored dark response bubble with a numbered amber badge + arrow to the target (Skydive-style)."""
         tk = self.tk
         from tkinter import font as tkfont
 
-        text = str(it.get("text") or it.get("label") or "").strip()
-        if not text:
+        body = str(it.get("text") or it.get("label") or "").strip()
+        if not body:
             return None
         self.counter += 1
-        text = f"{self.counter}. {text}"
+        step = self.counter
         tx, ty = int(it.get("tx", 0)), int(it.get("ty", 0))
         try:
             sw = int(self.root.winfo_screenwidth())
@@ -473,31 +504,29 @@ class AnnotationLayer:
             pass
         win.configure(bg=TRANSPARENT_KEY)
 
-        # Measure the wrapped text first on a temporary canvas.
-        f = tkfont.Font(family="Segoe UI", size=11, weight="bold")
-        wrap_px = 300
+        # Measure the wrapped body first on a temporary canvas (badge lives in the left padding).
+        f = tkfont.Font(family="Segoe UI", size=11, weight="normal")
+        fb = tkfont.Font(family="Segoe UI", size=10, weight="bold")
+        wrap_px = 320
         tmp = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
-        tid = tmp.create_text(0, 0, text=text, font=f, width=wrap_px, anchor="nw", fill=CALL_OUT_FG)
+        tid = tmp.create_text(0, 0, text=body, font=f, width=wrap_px, anchor="nw", fill=CALLOUT_FG)
         bx = tmp.bbox(tid) or (0, 0, 200, 20)
         tw, th = bx[2] - bx[0], bx[3] - bx[1]
         tmp.destroy()
-        pad_x, pad_y = 14, 10
-        bw, bh = tw + pad_x * 2, th + pad_y * 2
+        pad_l, pad_r, pad_y = 46, 16, 11
+        bw, bh = tw + pad_l + pad_r, max(40, th + pad_y * 2)
         gap = 30  # arrow length
 
-        # Prefer above the target; fall back to below; clamp inside the monitor that contains the target
-        # (the bubble's arrow still points at the target even if the bubble has to shift).
         bounds = _monitor_bounds_for_point(tx, ty, (sw, sh))
         bl, bt, above = _callout_layout(tx, ty, bw, bh, bounds, gap)
-        # Arrow origin at nearest horizontal edge of bubble, clamped inside it.
-        ax = max(bl + 18, min(tx, bl + bw - 18))
+        ax = max(bl + 20, min(tx, bl + bw - 20))
         ay = bt + bh if above else bt
 
-        margin = 8
-        origin_x = min(bl, tx - 10) - margin
-        origin_y = min(bt, ty - 10) - margin - (26 if above else 0)
-        cw = max(bl + bw, tx + 14) - origin_x + margin
-        ch = max(bt + bh, ty + 14) - origin_y + margin
+        margin = 10
+        origin_x = min(bl, tx - 12) - margin
+        origin_y = min(bt, ty - 12) - margin - (30 if above else 0)
+        cw = max(bl + bw, tx + 16) - origin_x + margin
+        ch = max(bt + bh, ty + 16) - origin_y + margin + 4
         win.geometry(f"{cw}x{ch}+{origin_x}+{origin_y}")
         cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
         cv.pack(fill="both", expand=True)
@@ -505,23 +534,35 @@ class AnnotationLayer:
         def P(x: float, y: float) -> tuple[float, float]:
             return (x - origin_x, y - origin_y)
 
-        # Arrow (triangle) + target ring.
+        # Arrow (amber) + target ring/dot anchored on the real screen point.
         base_y = ay + (-2 if above else 2)
-        a1, a2, a3 = P(ax - 11, base_y), P(ax + 11, base_y), P(tx, ty)
-        cv.create_polygon(a1, a2, a3, fill=CALL_OUT_BG, outline=CALL_OUT_BG)
+        a1, a2, a3 = P(ax - 10, base_y), P(ax + 10, base_y), P(tx, ty)
+        cv.create_polygon(a1, a2, a3, fill=CALLOUT_ACCENT, outline=CALLOUT_ACCENT)
         cx, cy = P(tx, ty)
-        cv.create_oval(cx - 9, cy - 9, cx + 9, cy + 9, outline=CALL_OUT_BG, width=3)
-        cv.create_oval(cx - 3, cy - 3, cx + 3, cy + 3, fill=CALL_OUT_BG, outline=CALL_OUT_BG)
-        # Rounded bubble.
+        cv.create_oval(cx - 10, cy - 10, cx + 10, cy + 10, outline=CALLOUT_ACCENT, width=2)
+        cv.create_oval(cx - 3, cy - 3, cx + 3, cy + 3, fill=CALLOUT_ACCENT, outline=CALLOUT_ACCENT)
+
+        # Soft step shadow then rounded dark capsule.
         x0, y0 = P(bl, bt)
         x1, y1 = P(bl + bw, bt + bh)
-        r = 14
-        pts = [
-            x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1,
-            x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0,
-        ]
-        cv.create_polygon(pts, smooth=True, splinesteps=24, fill=CALL_OUT_BG, outline=CALL_OUT_BG)
-        cv.create_text(x0 + pad_x, y0 + pad_y, text=text, font=f, width=wrap_px, anchor="nw", fill=CALL_OUT_FG)
+        r = 16
+
+        def _pts(ox: float = 0.0, oy: float = 0.0) -> list[float]:
+            return [
+                x0 + r + ox, y0 + oy, x1 - r + ox, y0 + oy, x1 + ox, y0 + oy, x1 + ox, y0 + r + oy,
+                x1 + ox, y1 - r + oy, x1 + ox, y1 + oy, x1 - r + ox, y1 + oy, x0 + r + ox, y1 + oy,
+                x0 + ox, y1 + oy, x0 + ox, y1 - r + oy, x0 + ox, y0 + r + oy, x0 + ox, y0 + oy,
+            ]
+
+        cv.create_polygon(_pts(0, 2), smooth=True, splinesteps=28, fill="#05070c", outline="#05070c")
+        cv.create_polygon(_pts(), smooth=True, splinesteps=28, fill=CALLOUT_BG, outline=CALLOUT_BORDER, width=1.2)
+        # subtle top highlight
+        cv.create_line(x0 + r + 2, y0 + 1.5, x1 - r - 2, y0 + 1.5, fill="#1b2130", width=1)
+        # numbered amber badge
+        bx_c, by_c = x0 + 24, y0 + bh / 2.0
+        cv.create_oval(bx_c - 12, by_c - 12, bx_c + 12, by_c + 12, fill=CALLOUT_ACCENT, outline=CALLOUT_ACCENT)
+        cv.create_text(bx_c, by_c - 0.5, text=str(step), font=fb, fill=CALLOUT_ACCENT_FG)
+        cv.create_text(x0 + pad_l, y0 + pad_y, text=body, font=f, width=wrap_px, anchor="nw", fill=CALLOUT_FG)
         _exclude(win)
         return win
 
@@ -535,11 +576,14 @@ class AnnotationLayer:
         return _monitor_bounds_for_point(int(x), int(y), (sw, sh))
 
     def _make_halo(self, it: dict[str, Any]):
-        """AI-cursor halo: pulsing amber reticle around the point the agent is about to act on."""
+        """AI-cursor halo: smoothly pulsing amber reticle around the point the agent is about to act on."""
+        import math
+        import time
+
         tk = self.tk
         x, y = int(it.get("x", 0)), int(it.get("y", 0))
         color = str(it.get("color", "#ffd166"))
-        size = 92
+        size = 104
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
@@ -552,31 +596,35 @@ class AnnotationLayer:
         cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
         cv.pack(fill="both", expand=True)
         c = size // 2
-        state = {"i": 0}
+        t0 = time.monotonic()
 
-        def _draw(r: int, width: int) -> None:
+        def _draw(phase: float) -> None:
+            pulse = 0.5 - 0.5 * math.cos(2.0 * math.pi * phase)
+            r = int(19 + 7 * pulse)
+            width = int(2 + 2 * pulse)
             cv.delete("all")
             cv.create_oval(c - r, c - r, c + r, c + r, outline=color, width=width)
-            cv.create_oval(c - 4, c - 4, c + 4, c + 4, fill=color, outline=color)
-            cv.create_line(c - r - 9, c, c - r + 3, c, fill=color, width=2)
-            cv.create_line(c + r - 3, c, c + r + 9, c, fill=color, width=2)
-            cv.create_line(c, c - r - 9, c, c - r + 3, fill=color, width=2)
-            cv.create_line(c, c + r - 3, c, c + r + 9, fill=color, width=2)
+            r2 = r + 7
+            cv.create_oval(c - r2, c - r2, c + r2, c + r2, outline="#5b4310", width=1)
+            cv.create_oval(c - 3, c - 3, c + 3, c + 3, fill=color, outline=color)
+            cv.create_line(c - r - 8, c, c - r + 4, c, fill=color, width=2)
+            cv.create_line(c + r - 4, c, c + r + 8, c, fill=color, width=2)
+            cv.create_line(c, c - r - 8, c, c - r + 4, fill=color, width=2)
+            cv.create_line(c, c + r - 4, c, c + r + 8, fill=color, width=2)
 
         def _tick() -> None:
             try:
                 if not win.winfo_exists():
                     return
-                state["i"] += 1
-                _draw(25 if state["i"] % 2 == 0 else 20, 3)
-                win.after(170, _tick)
+                _draw(((time.monotonic() - t0) / 0.85) % 1.0)
+                win.after(40, _tick)
             except Exception:
                 pass
 
-        _draw(22, 3)
+        _draw(0.0)
         _exclude(win)
         try:
-            win.after(170, _tick)
+            win.after(40, _tick)
         except Exception:
             pass
         return win
@@ -621,6 +669,7 @@ class AnnotationLayer:
             except Exception:
                 pass
 
+        _exclude(win)
         _tick()
         return win
 
@@ -696,11 +745,11 @@ class AnnotationLayer:
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
-        win.configure(bg=BOX_COLOR)
+        win.configure(bg=CALLOUT_BORDER)
         lbl = tk.Label(
-            win, text="rolagem  " + text, bg="#111318", fg="#ffe08a", font=("Segoe UI", 10, "bold"), padx=9, pady=4,
+            win, text="rolagem  " + text, bg=CALLOUT_BG, fg=CALLOUT_ACCENT, font=("Segoe UI", 10, "bold"), padx=10, pady=4,
         )
-        lbl.pack(padx=2, pady=2)
+        lbl.pack(padx=1, pady=1)
         win.update_idletasks()
         w, h = int(win.winfo_reqwidth()), int(win.winfo_reqheight())
         bounds = self._bounds_for(x, y)
@@ -716,11 +765,12 @@ class AnnotationLayer:
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
-        win.configure(bg=BOX_COLOR)
+        win.configure(bg="#05070c")
         key = tk.Label(
-            win, text=text, bg="#f2f4f8", fg="#101318", font=("Segoe UI", 10, "bold"), padx=10, pady=4,
+            win, text=text, bg="#f4f6fb", fg="#0b0e14", font=("Segoe UI", 10, "bold"), padx=11, pady=5,
+            highlightthickness=1, highlightbackground="#aeb7c8",
         )
-        key.pack(padx=2, pady=2)
+        key.pack(padx=2, pady=3)
         win.update_idletasks()
         w, h = int(win.winfo_reqwidth()), int(win.winfo_reqheight())
         bounds = self._bounds_for(x, y)
@@ -730,23 +780,68 @@ class AnnotationLayer:
         return win
 
     def _make_type_hud(self, it: dict[str, Any]):
+        """Live typing capsule: reveals the text character by character while it is typed."""
         tk = self.tk
+        from tkinter import font as tkfont
+
         x, y = int(it.get("x", 0)), int(it.get("y", 0))
-        raw = str(it.get("text", ""))
-        short = raw if len(raw) <= 32 else raw[:30] + "…"
+        raw = " ".join(str(it.get("text", "")).split())
+        short = raw if len(raw) <= 56 else raw[:53].rstrip() + "…"
+        label_txt = 'digitando: "' + short + '"'
+        f = tkfont.Font(family="Segoe UI", size=10, weight="bold")
+        tmp = tk.Canvas(self.root, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0)
+        tid = tmp.create_text(0, 0, text=label_txt, font=f, anchor="nw", fill=CALLOUT_FG)
+        bx = tmp.bbox(tid) or (0, 0, 200, 20)
+        tw, th = max(80, bx[2] - bx[0]), max(18, bx[3] - bx[1])
+        tmp.destroy()
+        pad_x, pad_y = 14, 9
+        dot_w = 14
+        w, h = int(tw + pad_x * 2 + dot_w), int(th + pad_y * 2)
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
-        win.configure(bg="#38d66b")
-        lbl = tk.Label(
-            win, text='digitando: "' + short + '"', bg="#111318", fg="#d9ffe6",
-            font=("Segoe UI", 10, "bold"), padx=9, pady=4,
-        )
-        lbl.pack(padx=2, pady=2)
-        win.update_idletasks()
-        w, h = int(win.winfo_reqwidth()), int(win.winfo_reqheight())
+        try:
+            win.attributes("-transparentcolor", TRANSPARENT_KEY)
+        except Exception:
+            pass
+        win.configure(bg=TRANSPARENT_KEY)
+        cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0, width=w, height=h)
+        cv.pack(fill="both", expand=True)
+        r = 13
+        pts = [
+            r, 1, w - r, 1, w - 1, 1, w - 1, r, w - 1, h - r, w - 1, h - 1,
+            w - r, h - 1, r, h - 1, 1, h - 1, 1, h - r, 1, r, 1, 1,
+        ]
+        cv.create_polygon(pts, smooth=True, splinesteps=24, fill=CALLOUT_BG, outline=CALLOUT_BORDER, width=1)
+        cv.create_oval(pad_x - 3, pad_y + th // 2 - 3, pad_x + 3, pad_y + th // 2 + 3, fill=CALLOUT_ACCENT, outline=CALLOUT_ACCENT)
+        text_item = cv.create_text(pad_x + dot_w, pad_y, text="", font=f, anchor="nw", fill=CALLOUT_FG)
+        caret = cv.create_oval(0, 0, 0, 0, fill=CALLOUT_ACCENT, outline=CALLOUT_ACCENT, state="hidden")
         bounds = self._bounds_for(x, y)
-        px, py = _clamp_to_bounds(x + 18, y + 22, w, h, bounds)
+        px, py = _clamp_to_bounds(x + 18, y + 24, w, h, bounds)
         win.geometry(f"{w}x{h}+{px}+{py}")
         _exclude(win)
+        n = len(label_txt)
+        dur_ms = int(max(220, min(1800, n * 12)))
+        t0 = time.monotonic()
+        state = {"done": False}
+
+        def _tick() -> None:
+            try:
+                if not win.winfo_exists():
+                    return
+                elapsed = (time.monotonic() - t0) * 1000.0
+                k = n if elapsed >= dur_ms else max(1, int(n * elapsed / dur_ms))
+                cv.itemconfigure(text_item, text=label_txt[:k])
+                if k < n:
+                    lx, ly, _, _ = cv.bbox(text_item)
+                    cv.coords(caret, lx + 4, pad_y + th // 2 - 4, lx + 10, pad_y + th // 2 + 4)
+                    cv.itemconfigure(caret, state="normal")
+                    win.after(40, _tick)
+                else:
+                    cv.itemconfigure(caret, state="hidden")
+                    state["done"] = True
+            except Exception:
+                pass
+
+        _tick()
         return win

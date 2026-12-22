@@ -242,6 +242,9 @@ class PopupChat(BaseHUD):
         self.compact_style = 'orb' if orb else str(self.cfg.get('popup.compact_style', 'bar') or 'bar')
         if self.compact_style not in ('bar', 'orb'):
             self.compact_style = 'bar'
+        self.mini = bool(self.cfg.get('popup.mini', False)) and self.compact_style == 'bar'
+        self._mini_w = max(320, int(self.cfg.get('popup.mini_width', 420) or 420))
+        self._mini_h = max(56, int(self.cfg.get('popup.mini_height', 64) or 64))
         self.q: queue.Queue = queue.Queue()
         self.engine = (engine or str(self.cfg.get("popup.engine", "dive")) or "dive").lower()
         if self.engine not in ENGINES:
@@ -255,7 +258,8 @@ class PopupChat(BaseHUD):
         self.no_hooks = no_hooks
         self.assume_yes = assume_yes
         self.expanded = False
-        self._want_expanded = bool(expanded)
+        self._want_expanded = bool(expanded) and not self.mini
+        self._pre_mini_expanded = bool(expanded) and not self.mini
         self.initial_ask = (initial_ask or "").strip() or None
         self._pill_w = 380
         self.speak_enabled = bool(self.cfg.get("popup.speak", True)) and not mute
@@ -270,6 +274,8 @@ class PopupChat(BaseHUD):
         self._last_engine_text = ""
         self._engine_caption_ts = 0.0
         self._ann_layer = None
+        self._caption = None
+        self._presence = None
         self._speaking_until = 0.0
         self._early_started = False
         self._early_text = ""
@@ -474,22 +480,29 @@ class PopupChat(BaseHUD):
         self._menu_btn.bind("<Button-1>", lambda _e: self._show_main_menu())
         self._menu_btn.bind("<Enter>", lambda _e: self._hover_label(self._menu_btn, True))
         self._menu_btn.bind("<Leave>", lambda _e: self._hover_label(self._menu_btn, False))
+        self._set_pill(self._menu_btn, "⋯", kind="normal", height=26, font_size=10, pad_x=8)
         self.btn_expand = tk.Label(
-            top, text=tr("bar.conversation") + " ⌃", bg=BAR_HOVER, fg=FG,
-            font=("Segoe UI", 8, "bold"), padx=10, pady=4, cursor="hand2",
+            top, bg=BAR, fg=FG, bd=0, cursor="hand2",
         )
         self.btn_expand.pack(side="right", padx=(6, 0))
         self.btn_expand.bind("<Button-1>", lambda _e: self._set_expanded(not self.expanded))
         self.btn_expand.bind("<Enter>", lambda _e: self._hover_label(self.btn_expand, True))
         self.btn_expand.bind("<Leave>", lambda _e: self._hover_label(self.btn_expand, False))
         self.engine_btn = tk.Label(
-            top, text=ENGINE_LABEL.get(self.engine, "Dive") + " ▾", bg=BAR_HOVER, fg=FG,
-            font=("Segoe UI", 8, "bold"), padx=10, pady=4, cursor="hand2",
+            top, bg=BAR, fg=FG, bd=0, cursor="hand2",
         )
         self.engine_btn.pack(side="right", padx=(6, 0))
         self.engine_btn.bind("<Button-1>", lambda _e: self._show_engine_menu())
         self.engine_btn.bind("<Enter>", lambda _e: self._hover_label(self.engine_btn, True))
         self.engine_btn.bind("<Leave>", lambda _e: self._hover_label(self.engine_btn, False))
+        self._set_pill(self.engine_btn, ENGINE_LABEL.get(self.engine, "Dive"), kind="normal", height=28, font_size=8, chevron=True)
+        self._set_pill(self.btn_expand, tr("bar.conversation"), kind="normal", height=28, font_size=8)
+        self.btn_mini = tk.Label(top, bg=BAR, fg=FG, bd=0, cursor="hand2")
+        self.btn_mini.pack(side="right", padx=(6, 0))
+        self.btn_mini.bind("<Button-1>", lambda _e: self._set_mini(True))
+        self.btn_mini.bind("<Enter>", lambda _e: self._hover_label(self.btn_mini, True))
+        self.btn_mini.bind("<Leave>", lambda _e: self._hover_label(self.btn_mini, False))
+        self._set_pill(self.btn_mini, "mini", kind="normal", height=28, font_size=8)
 
         # legacy hidden refs kept for older helpers/scripts
         self._engine_bar = tk.Frame(composer, bg=BAR)
@@ -560,24 +573,18 @@ class PopupChat(BaseHUD):
         self._drawer_title.pack(side="left")
         self._drawer_sub = tk.Label(head, text="", bg=BAR, fg=MUTED, font=("Segoe UI", 8))
         self._drawer_sub.pack(side="left", padx=(8, 0), pady=(3, 0))
-        self.btn_speak = tk.Label(
-            head, text="🔊" if self.speak_enabled else "🔇", bg=BAR_HOVER, fg=FG,
-            font=("Segoe UI", 8), padx=8, pady=3, cursor="hand2",
-        )
+        self.btn_speak = tk.Label(head, bg=BAR, bd=0, cursor="hand2")
         self.btn_speak.pack(side="right", padx=(6, 0))
         self.btn_speak.bind("<Button-1>", lambda _e: self._toggle_speak())
-        self.btn_stop = tk.Label(
-            head, text=tr("bar.stop"), bg=BAR_HOVER, fg=MUTED, font=("Segoe UI", 8, "bold"),
-            padx=9, pady=3, cursor="hand2",
-        )
+        self.btn_stop = tk.Label(head, bg=BAR, bd=0, cursor="hand2")
         self.btn_stop.pack(side="right", padx=(6, 0))
         self.btn_stop.bind("<Button-1>", lambda _e: self._stop_current("parado por você"))
-        self.btn_new = tk.Label(
-            head, text=tr("bar.new"), bg=BAR_HOVER, fg=FG, font=("Segoe UI", 8, "bold"),
-            padx=9, pady=3, cursor="hand2",
-        )
+        self.btn_new = tk.Label(head, bg=BAR, bd=0, cursor="hand2")
         self.btn_new.pack(side="right")
         self.btn_new.bind("<Button-1>", lambda _e: self._new_chat())
+        self._set_pill(self.btn_speak, "🔊" if self.speak_enabled else "🔇", kind="normal", height=26, font_size=9, pad_x=7)
+        self._set_pill(self.btn_stop, tr("bar.stop"), kind="normal", height=26, font_size=8, pad_x=10)
+        self._set_pill(self.btn_new, tr("bar.new"), kind="normal", height=26, font_size=8, pad_x=10)
 
         bar = tk.Frame(drawer, bg=BAR)
         self._bar = bar
@@ -650,15 +657,49 @@ class PopupChat(BaseHUD):
         self._main_menu_obj.add_command(label=tr("bar.hide"), command=self._hide)
         self._main_menu_obj.add_command(label=tr("tray.quit"), command=self._quit)
 
+        # ---------------- mini pill mode (tiny bar; Conversa opens the big history view)
+        self._mini_frame = tk.Frame(self._main, bg=BAR)
+        self.mini_logo = tk.Label(self._mini_frame, bg=BAR, bd=0)
+        self.mini_logo.pack(side="left", padx=(10, 7), pady=7)
+        self.mini_status = tk.Label(
+            self._mini_frame, text="bemtevi", bg=BAR, fg=MUTED, font=("Segoe UI", 9), anchor="w", cursor="hand2",
+        )
+        self.mini_status.pack(side="left", fill="x", expand=True)
+        self._mini_chat_btn = tk.Label(self._mini_frame, bg=BAR, bd=0, cursor="hand2")
+        self._mini_chat_btn.pack(side="right", padx=(4, 8))
+        self._mini_chat_btn.bind("<Button-1>", lambda _e: self._mini_open_chat())
+        self._mini_bar_btn = tk.Label(self._mini_frame, bg=BAR, bd=0, cursor="hand2")
+        self._mini_bar_btn.pack(side="right", padx=(4, 0))
+        self._mini_bar_btn.bind("<Button-1>", lambda _e: self._mini_open_bar())
+        self._set_pill(self._mini_chat_btn, tr("bar.conversation"), kind="normal", height=26, font_size=8, pad_x=9)
+        self._set_pill(self._mini_bar_btn, "Barra", kind="normal", height=26, font_size=8, pad_x=9)
+        for _mw in (self._mini_frame, self.mini_logo, self.mini_status):
+            _mw.bind("<ButtonPress-1>", self._mini_press)
+            _mw.bind("<B1-Motion>", self._mini_motion)
+            _mw.bind("<ButtonRelease-1>", self._mini_release)
+        self._mini_drag: dict[str, Any] | None = None
         root.bind("<Escape>", self._on_escape)
         from .core.annotations import AnnotationLayer
 
         self._ann_layer = AnnotationLayer(root, tk)
+        try:
+            from .core.skydive_ui import CaptionOverlay, PresenceOrb
+
+            root._bemtevi_pal = self._pal
+            self._caption = CaptionOverlay(root, tk, cfg=self.cfg, bounds_fn=self._overlay_bounds)
+            self._presence = PresenceOrb(
+                root, tk, cfg=self.cfg, bounds_fn=self._overlay_bounds, pal=self._pal,
+            )
+        except Exception:
+            self._caption = None
+            self._presence = None
         self._restore_position()
         self._paint_controls()
         self._refresh_engine_ui()
         self._sync_composer()
         self._set_expanded(self._want_expanded, first=True)
+        self._apply_mini_layout()
+        self._update_mini_ui()
         self._add_assistant(
             "Pergunte ou diga o que fazer no computador — eu opero e mostro cada passo aqui.", tag="note",
         )
@@ -698,8 +739,50 @@ class PopupChat(BaseHUD):
             self._images[key] = photo
         return photo
 
+    def _set_pill(self, widget, text: str, *, kind: str = "normal", height: int = 28, font_size: int = 8,
+                  chevron: bool = False, pad_x: int = 11, bg: str | None = None) -> None:
+        """Render an antialiased Pillow pill as the widget face (keeps hover/recolor working)."""
+        if widget is None:
+            return
+        try:
+            pal = getattr(self, "_pal", None) or palette(self.theme_name)
+            key = f"pill:{id(widget)}:{kind}:{height}:{font_size}:{int(chevron)}:{pad_x}:{bg or ''}:{text}"
+            photo = self._photo(
+                key,
+                lambda: bar_ui.pill_surface(
+                    text, pal, kind=kind, height=height, font_size=font_size, chevron=chevron, pad_x=pad_x, bg=bg,
+                ),
+            )
+            widget.configure(image=photo, text="", bg=bg or BAR, bd=0, highlightthickness=0, padx=0, pady=0)
+            widget.image = photo
+            widget._pill_text = text
+            widget._pill_base_kind = kind
+            widget._pill_h = height
+            widget._pill_fs = font_size
+            widget._pill_chev = chevron
+            widget._pill_pad = pad_x
+            widget._pill_bg = bg
+        except Exception:
+            try:
+                widget.configure(text=text)
+            except Exception:
+                pass
+
     def _hover_label(self, widget, inside: bool) -> None:
         try:
+            text = getattr(widget, "_pill_text", None)
+            if text is not None:
+                base = getattr(widget, "_pill_base_kind", "normal")
+                if base in ("normal", "ghost"):
+                    kind = "hover" if inside else base
+                else:
+                    kind = base
+                self._set_pill(
+                    widget, text, kind=kind, height=getattr(widget, "_pill_h", 28),
+                    font_size=getattr(widget, "_pill_fs", 8), chevron=getattr(widget, "_pill_chev", False),
+                    pad_x=getattr(widget, "_pill_pad", 11), bg=getattr(widget, "_pill_bg", None),
+                )
+                return
             widget.configure(bg=mix(BAR_HOVER, FG, 0.10) if inside else BAR_HOVER)
         except Exception:
             pass
@@ -740,8 +823,13 @@ class PopupChat(BaseHUD):
             )
             self.btn_send.configure(image=simg)
             self.btn_send.image = simg
+            mlogo = self._photo("logo_mini", lambda: bar_ui.orb_logo(26, pal))
+            if getattr(self, "mini_logo", None) is not None:
+                self.mini_logo.configure(image=mlogo)
+                self.mini_logo.image = mlogo
         except Exception:
             pass
+        self._sync_presence()
 
     def _show_engine_menu(self) -> None:
         try:
@@ -889,6 +977,8 @@ class PopupChat(BaseHUD):
 
     def _should_expand_on_send(self) -> bool:
         """Harness engines keep the bar compact and stream the answer as an on-screen caption."""
+        if getattr(self, "mini", False):
+            return False
         if self._is_harness_engine() and bool(self.cfg.get("popup.harness_compact", True)):
             return False
         return True
@@ -910,8 +1000,75 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
 
-    def _engine_caption_stream(self) -> None:
-        """Stream the harness answer into the floating on-screen caption (throttled)."""
+    def _overlay_bounds(self) -> tuple[int, int, int, int]:
+        """Work-area bounds of the monitor where the floating app lives (for caption/orb positioning)."""
+        try:
+            from .core.annotations import _monitor_bounds_for_point
+
+            sw = int(self.root.winfo_screenwidth())
+            sh = int(self.root.winfo_screenheight())
+            rw = max(1, int(self.root.winfo_width() or 1))
+            rh = max(1, int(self.root.winfo_height() or 1))
+            cx = int(self.root.winfo_x()) + rw // 2
+            cy = int(self.root.winfo_y()) + rh // 2
+            return _monitor_bounds_for_point(cx, cy, (sw, sh))
+        except Exception:
+            return 0, 0, 1920, 1080
+
+    def _caption_begin(self) -> None:
+        cap = getattr(self, "_caption", None)
+        if cap is not None:
+            try:
+                cap.begin()
+            except Exception:
+                pass
+
+    def _sync_presence(self, state_hint: str | None = None) -> None:
+        pres = getattr(self, "_presence", None)
+        if pres is None:
+            return
+        try:
+            mode = str(self.cfg.get("overlay.presence", "auto") or "auto").strip().lower()
+            if mode in ("off", "0", "false", "no", "none"):
+                pres.set_active(False)
+                return
+            busy = bool(getattr(self, "busy", False))
+            listening = bool(getattr(self, "_listening", False) or getattr(self, "_transcribing", False))
+            confirming = self._confirm_fut is not None and not self._confirm_fut.done()
+            paused = False
+            rt = getattr(self, "rt", None)
+            try:
+                paused = bool(rt is not None and getattr(rt, "human_paused", None) is not None and rt.human_paused.is_set())
+            except Exception:
+                paused = False
+            active = (mode == "always") or busy or listening or confirming or paused
+            if not active:
+                pres.set_active(False)
+                return
+            if confirming:
+                state = "confirm"
+            elif paused:
+                state = "paused"
+            elif listening:
+                state = "listening"
+            elif busy:
+                # Keep the orb amber while the agent works; only the small status dot reflects hints.
+                state = "working"
+            else:
+                state = "idle"
+            pres.set_active(True, state)
+        except Exception:
+            pass
+
+    def _engine_caption_stream(self, chunk: str | None = None) -> None:
+        """Stream the harness answer into the on-screen response caption (Skydive-style)."""
+        cap = getattr(self, "_caption", None)
+        if cap is not None and chunk:
+            try:
+                cap.append_stream(chunk)
+                return
+            except Exception:
+                pass
         txt = " ".join((self._turn_text or "").split())
         if not txt:
             return
@@ -991,7 +1148,7 @@ class PopupChat(BaseHUD):
                 data = {}
             if self._use_orb():
                 data["orb_x"], data["orb_y"] = int(self.root.winfo_x()), int(self.root.winfo_y())
-            elif getattr(self, "_last_mode", None) == "bar":
+            elif getattr(self, "_last_mode", None) in ("bar", "mini"):
                 x, y = getattr(self, "_pos", (self.root.winfo_x(), self.root.winfo_y()))
                 data["bar_x"], data["bar_y"] = int(x), int(y)
                 data["bar_style"] = "skydive"
@@ -1008,8 +1165,12 @@ class PopupChat(BaseHUD):
         except Exception:
             d = {}
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        w = int(self._w)
-        h = max(112, int(self._composer_height()))
+        if getattr(self, "mini", False):
+            w = int(getattr(self, "_mini_w", 420))
+            h = int(getattr(self, "_mini_h", 64))
+        else:
+            w = int(self._w)
+            h = max(112, int(self._composer_height()))
         x, y = d.get("bar_x"), d.get("bar_y")
         if d.get("bar_style") == "skydive" and x is not None and y is not None:
             try:
@@ -1098,6 +1259,29 @@ class PopupChat(BaseHUD):
             self._last_mode = "orb"
             self._layout_card(76, 76)
             return
+        if getattr(self, "mini", False):
+            w = int(getattr(self, "_mini_w", 420))
+            h = int(getattr(self, "_mini_h", 64))
+            prev = getattr(self, "_last_size", None)
+            prev_mode = getattr(self, "_last_mode", None)
+            x, y = getattr(self, "_pos", (max(6, (sw - w) // 2), max(6, sh - h - 54)))
+            if prev and prev_mode in ("bar", "mini") and (prev[0] != w or prev[1] != h):
+                cx = int(x) + int(prev[0]) // 2
+                bottom = int(y) + int(prev[1])
+                x, y = cx - w // 2, bottom - h
+            x = max(6, min(int(x), max(6, sw - w - 6)))
+            y = max(6, min(int(y), max(6, sh - h - 6)))
+            self._pos = (x, y)
+            self.root.geometry(f"{w}x{h}+{x}+{y}")
+            self._last_size = (w, h)
+            self._last_mode = "mini"
+            self._layout_card(w, h)
+            try:
+                self.root.update_idletasks()
+            except Exception:
+                pass
+            self._position_subtitle()
+            return
         w = int(self._w)
         try:
             h = int(self._estimated_height())
@@ -1107,9 +1291,11 @@ class PopupChat(BaseHUD):
         x, y = getattr(self, "_pos", (max(6, (sw - w) // 2), max(6, sh - h - 54)))
         prev = getattr(self, "_last_size", None)
         prev_mode = getattr(self, "_last_mode", None)
-        if prev and prev_mode == "bar" and prev[0] == w:
-            # Keep the bottom edge anchored while the composer grows/shrinks or the drawer opens/closes.
-            y = int(y) + int(prev[1]) - h
+        if prev and prev_mode in ("bar", "mini") and (prev[0] != w or prev[1] != h):
+            # Keep bottom-center anchored while the composer grows/shrinks, drawer opens/closes or mini morphs.
+            cx = int(x) + int(prev[0]) // 2
+            bottom = int(y) + int(prev[1])
+            x, y = cx - w // 2, bottom - h
         x = max(6, min(int(x), max(6, sw - w - 6)))
         y = max(6, min(int(y), max(6, sh - h - 6)))
         self._pos = (x, y)
@@ -1126,8 +1312,149 @@ class PopupChat(BaseHUD):
     def _header_h(self) -> int:
         return 40
 
+    # ------------------------------------------------------------------ visibility / expand + mini
+    def _apply_mini_layout(self) -> None:
+        try:
+            if getattr(self, "_mini_frame", None) is None:
+                return
+            if getattr(self, "mini", False):
+                if self._drawer.winfo_manager() == "pack":
+                    self._drawer.pack_forget()
+                if self._composer.winfo_manager() == "pack":
+                    self._composer.pack_forget()
+                if self._mini_frame.winfo_manager() != "pack":
+                    self._mini_frame.pack(fill="both", expand=True)
+            else:
+                if self._mini_frame.winfo_manager() == "pack":
+                    self._mini_frame.pack_forget()
+                if self._composer.winfo_manager() != "pack":
+                    self._composer.pack(side="bottom", fill="x")
+                if self.expanded:
+                    if self._drawer.winfo_manager() != "pack":
+                        self._drawer.pack(side="top", fill="both", expand=True, before=self._composer)
+                elif self._drawer.winfo_manager() == "pack":
+                    self._drawer.pack_forget()
+        except Exception:
+            pass
+
+    def _update_mini_ui(self) -> None:
+        try:
+            if not getattr(self, "mini", False) or getattr(self, "mini_status", None) is None:
+                return
+            txt = str(getattr(self, "_status_text", "") or self._idle_hint()).strip()
+            for pre in ("bemtevi: ", "bemtevi está ", "bemtevi "):
+                if txt.startswith(pre):
+                    txt = txt[len(pre):]
+            limit = 30
+            if len(txt) > limit:
+                txt = txt[: limit - 1].rstrip("… ") + "…"
+            self.mini_status.configure(text="bemtevi · " + txt, fg=MUTED if self._status_state == "info" else self._status_fg())
+        except Exception:
+            pass
+
+    def _status_fg(self) -> str:
+        return {
+            "info": MUTED, "working": ACCENT, "listening": "#ff6b6b", "ok": OK, "error": ERR, "confirm": WARN,
+        }.get(getattr(self, "_status_state", "info"), MUTED)
+
+    def _set_mini(self, flag: bool, *, save: bool = True) -> None:
+        flag = bool(flag)
+        if flag == bool(getattr(self, "mini", False)):
+            return
+        if flag:
+            self._pre_mini_expanded = bool(self.expanded)
+            self.mini = True
+            self.expanded = False
+        else:
+            self.mini = False
+            self.expanded = bool(getattr(self, "_pre_mini_expanded", False))
+        self._apply_mini_layout()
+        if save:
+            try:
+                self.cfg.set("popup.mini", bool(flag))
+                self.cfg.save()
+            except Exception:
+                pass
+        try:
+            self._set_pill(
+                self.btn_expand, tr("bar.collapse") if self.expanded else tr("bar.conversation"),
+                kind="normal", height=28, font_size=8,
+            )
+        except Exception:
+            pass
+        self._update_drawer_header()
+        self._update_mini_ui()
+        self._place()
+        if not flag and self.expanded:
+            try:
+                self._show(expand=False, focus=True)
+                self._scroll_transcript_end()
+            except Exception:
+                pass
+
+    def _mini_open_bar(self) -> None:
+        self._pre_mini_expanded = False
+        self._set_mini(False)
+        self.expanded = False
+        self._apply_mini_layout()
+        self._place()
+        self._show(expand=False, focus=True)
+
+    def _mini_open_chat(self) -> None:
+        self._pre_mini_expanded = True
+        self._set_mini(False)
+        self.expanded = True
+        self._apply_mini_layout()
+        self._place()
+        self._show(expand=False, focus=True)
+        self._scroll_transcript_end()
+
+    def _mini_press(self, event) -> None:
+        self._mini_drag = {
+            "x": event.x_root - self.root.winfo_x(),
+            "y": event.y_root - self.root.winfo_y(),
+            "moved": False,
+        }
+
+    def _mini_motion(self, event) -> None:
+        d = getattr(self, "_mini_drag", None)
+        if not d:
+            return
+        nx = event.x_root - d["x"]
+        ny = event.y_root - d["y"]
+        if abs(nx - self.root.winfo_x()) > 3 or abs(ny - self.root.winfo_y()) > 3:
+            d["moved"] = True
+        if d["moved"]:
+            sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            w, h = int(getattr(self, "_mini_w", 420)), int(getattr(self, "_mini_h", 64))
+            nx = max(6, min(int(nx), max(6, sw - w - 6)))
+            ny = max(6, min(int(ny), max(6, sh - h - 6)))
+            self._pos = (nx, ny)
+            self.root.geometry(f"+{nx}+{ny}")
+
+    def _mini_release(self, _event) -> None:
+        d = getattr(self, "_mini_drag", None)
+        self._mini_drag = None
+        if d and d.get("moved"):
+            self._save_position()
+        else:
+            self._mini_open_bar()
+
     # ------------------------------------------------------------------ visibility / expand
     def _set_expanded(self, flag: bool, first: bool = False) -> None:
+        if getattr(self, "mini", False):
+            if not flag:
+                self.expanded = False
+                self._update_drawer_header()
+                return
+            # expanding the history leaves mini mode
+            self.mini = False
+            try:
+                self.cfg.set("popup.mini", False)
+                self.cfg.save()
+            except Exception:
+                pass
+            self._apply_mini_layout()
         self.expanded = bool(flag)
         try:
             if self.expanded:
@@ -1143,7 +1470,10 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         try:
-            self.btn_expand.configure(text=(tr("bar.collapse") + " ⌄") if self.expanded else (tr("bar.conversation") + " ⌃"))
+            self._set_pill(
+                self.btn_expand, tr("bar.collapse") if self.expanded else tr("bar.conversation"),
+                kind="normal", height=28, font_size=8,
+            )
         except Exception:
             pass
         self._update_drawer_header()
@@ -1374,7 +1704,6 @@ class PopupChat(BaseHUD):
         if not self._stream_open:
             self._append_raw("\n", "assistant")
             self._stream_open = True
-            self._turn_text = ""
         self._turn_text += chunk
         self._append_raw(chunk, "assistant")
 
@@ -1450,7 +1779,17 @@ class PopupChat(BaseHUD):
                 short = short[len(pre):]
         short = short.strip("… ")
         if len(short) > 66:
-            short = short[:65] + "…"
+            cut = None
+            for sep in (" — ", " · "):
+                if sep in short:
+                    head, tail = short.split(sep, 1)
+                    tail = tail.strip()
+                    if tail and len(tail) <= 30:
+                        room = 66 - len(sep) - len(tail)
+                        if room >= 8:
+                            cut = head[: room - 1].rstrip("… ") + "…" + sep + tail
+                            break
+            short = cut or (short[:65] + "…")
         self._status_state = state
         self._status_text = t
         try:
@@ -1460,15 +1799,20 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         self._update_orb()
+        self._sync_presence(state)
+        self._update_mini_ui()
 
     def _refresh_engine_ui(self) -> None:
         try:
-            self.engine_btn.configure(text=f"{ENGINE_LABEL.get(self.engine, self.engine)} ▾")
+            self._set_pill(
+                self.engine_btn, ENGINE_LABEL.get(self.engine, self.engine), kind="normal", height=28, font_size=8, chevron=True,
+            )
         except Exception:
             pass
         self._update_drawer_header()
         self._paint_controls()
         self._set_status(self._idle_hint(), "info")
+        self._sync_presence()
 
     def _apply_open_context(self, payload: dict[str, Any]) -> None:
         """Button handoff (OpenCode project / Hermes profile): bind engine+context and open the bar."""
@@ -1523,6 +1867,7 @@ class PopupChat(BaseHUD):
             f"— bemtevi aberto neste contexto: {ENGINE_LABEL.get(self.engine, self.engine)} · {self.cwd}{extra} —",
             tag="note",
         )
+        self._sync_presence()
 
     def _set_engine(self, eng: str) -> None:
         if eng == self.engine:
@@ -1815,6 +2160,7 @@ class PopupChat(BaseHUD):
         self._engine_caption_ts = 0.0
         self._turn_error = False
         self._stream_open = False
+        self._caption_begin()
         self._set_status(f"{self._context_summary()} — respondendo…", "working")
 
         def on_ev(ev: dict[str, Any]) -> None:
@@ -1841,8 +2187,9 @@ class PopupChat(BaseHUD):
     def _on_engine_event(self, kind: str, ev: dict[str, Any]) -> None:
         t = ev.get("type")
         if t == "text_delta":
-            self._add_stream(str(ev.get("text", "")))
-            self._engine_caption_stream()
+            chunk = str(ev.get("text", ""))
+            self._add_stream(chunk)
+            self._engine_caption_stream(chunk)
         elif t == "tool":
             name = str(ev.get("name", "tool"))
             status = str(ev.get("status", ""))
@@ -1859,6 +2206,7 @@ class PopupChat(BaseHUD):
             if kind == "hermes" and self._turn_text.strip() == "" and txt.strip():
                 self._add_assistant(txt)
                 self._show_subtitle(txt.strip(), ttl_s=8.0)
+                self._turn_text = txt.strip()
             dur = ev.get("duration_ms")
             toks = (ev.get("tokens") or {}).get("total") if isinstance(ev.get("tokens"), dict) else None
             bits = [ENGINE_LABEL.get(kind, kind).lower()]
@@ -1873,6 +2221,12 @@ class PopupChat(BaseHUD):
             msg = str(ev.get("text", "erro"))[:500]
             self._add_assistant(msg, "error")
             self._set_status("erro do motor — veja a conversa", "error")
+            cap = getattr(self, "_caption", None)
+            if cap is not None:
+                try:
+                    cap.say("erro: " + msg[:140])
+                except Exception:
+                    pass
             low = msg.lower()
             if any(k in low for k in ("api key", "api_key", "unauthorized", "expired", "invalid key", "401")):
                 self._add_chip(
@@ -1924,14 +2278,26 @@ class PopupChat(BaseHUD):
                 self._set_status("falhou — veja a conversa", "error")
             elif kind in ("opencode", "claude-code") and not self._turn_text.strip() and not self._turn_error:
                 self._add_chip(f"{ENGINE_LABEL[kind]} terminou sem texto de resposta", "chip")
+            cap = getattr(self, "_caption", None)
+            final_text = (self._last_engine_text or self._turn_text or "").strip()
             if code == 0 and not cancelled and not self._turn_error:
                 if kind == "claude-code":
                     self.claude_started = True
                 self._set_status(f"concluído · {self._context_summary()}", "ok")
-                final_text = (self._last_engine_text or self._turn_text or "").strip()
-                if final_text:
+                if cap is not None:
+                    try:
+                        cap.finish(final_text or None)
+                    except Exception:
+                        pass
+                elif final_text:
                     self._show_subtitle(final_text, ttl_s=8.0)
+                if final_text:
                     self._speak(final_text)
+            elif cap is not None:
+                try:
+                    cap.finish()
+                except Exception:
+                    pass
             self._engine_retried = False
             self._last_engine_text = ""
             self._engine_run = None
@@ -1950,6 +2316,7 @@ class PopupChat(BaseHUD):
         if state == "confirm":
             state = "working"
         self._set_status(text or "bemtevi", state)
+        self._sync_presence(state)
         if self._remote_reset_job is not None:
             try:
                 self.root.after_cancel(self._remote_reset_job)
@@ -1968,6 +2335,7 @@ class PopupChat(BaseHUD):
                         self._set_status(f"{self._context_summary()} — respondendo…", "working")
                     return
                 self._set_status(self._idle_hint(), "info")
+                self._sync_presence()
 
             try:
                 self._remote_reset_job = self.root.after(3800, _reset)
@@ -2101,6 +2469,7 @@ class PopupChat(BaseHUD):
             self._sync_buttons()
         except Exception:
             pass
+        self._sync_presence()
 
     def _on_live_event(self, ev: dict[str, Any]) -> None:
         if not isinstance(ev, dict):
@@ -2203,10 +2572,9 @@ class PopupChat(BaseHUD):
     # ------------------------------------------------------------------ busy / buttons / stop
     def _sync_buttons(self) -> None:
         try:
-            if self.busy:
-                self.btn_stop.configure(bg=mix(ERR, BAR, 0.62), fg="#ffe8e8")
-            else:
-                self.btn_stop.configure(bg=BAR_HOVER, fg=MUTED)
+            self._set_pill(
+                self.btn_stop, tr("bar.stop"), kind="danger" if self.busy else "normal", height=26, font_size=8, pad_x=10,
+            )
         except Exception:
             pass
         self._paint_controls()
@@ -2220,6 +2588,7 @@ class PopupChat(BaseHUD):
         self._early_text = ""
         self._sync_buttons()
         self._sync_listen_pause()
+        self._sync_presence()
 
     def _stop_current(self, reason: str = "parado") -> None:
         rt = getattr(self, "rt", None)
@@ -2414,11 +2783,18 @@ class PopupChat(BaseHUD):
         self._confirm_remaining = float(timeout_s)
         self._confirm_deadline = time.time() + float(timeout_s)
         try:
-            from winsound import MessageBeep
+            import winsound
 
-            MessageBeep(0)
+            winsound.PlaySound(
+                "SystemNotification", winsound.SND_ALIAS | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
+            )
         except Exception:
-            pass
+            try:
+                from winsound import MessageBeep
+
+                MessageBeep(0x40)
+            except Exception:
+                pass
         try:
             win.deiconify()
             win.attributes("-topmost", True)
@@ -2462,6 +2838,7 @@ class PopupChat(BaseHUD):
                 pass
         if fut is not None and not fut.done():
             fut.set_result(bool(answer))
+        self._sync_presence()
 
     # ------------------------------------------------------------------ voice (push-to-talk)
     def _ptt_down(self) -> None:
@@ -2579,6 +2956,9 @@ class PopupChat(BaseHUD):
                 if verb in ("show", "reveal", "toggle", "hide", "quit"):
                     self.q.put(("ctl", verb))
                     conn.sendall(b"ok\n")
+                elif verb in ("mini", "bar"):
+                    self.q.put(("ctl_mini", verb == "mini"))
+                    conn.sendall(b"ok\n")
                 elif verb == "ask":
                     self.q.put(("ctl_ask", arg))
                     conn.sendall(b"ok\n")
@@ -2596,8 +2976,8 @@ class PopupChat(BaseHUD):
                 elif verb == "status":
                     conn.sendall(
                         f"ok pid={os.getpid()} engine={self.engine} busy={self.busy} "
-                        f"expanded={int(bool(self.expanded))} mode={self.mode.value} cwd={self.cwd} "
-                        f"hermes_home={self.hermes_home}\n".encode()
+                        f"expanded={int(bool(self.expanded))} mini={int(bool(self.mini))} mode={self.mode.value} "
+                        f"cwd={self.cwd} hermes_home={self.hermes_home}\n".encode()
                     )
                 elif verb == "new":
                     self.q.put(("new_chat", None))
@@ -2686,19 +3066,54 @@ class PopupChat(BaseHUD):
         if self._closed:
             return
         try:
-            for _ in range(200):
-                kind, payload = self.q.get_nowait()
-                self._handle(kind, payload)
-        except queue.Empty:
-            pass
-        except Exception as exc:  # keep UI alive
+            items: list[tuple[str, Any]] = []
+            try:
+                for _ in range(200):
+                    items.append(self.q.get_nowait())
+            except queue.Empty:
+                pass
+            # Coalesce consecutive streamed text deltas of the same engine into one UI update.
+            i = 0
+            while i < len(items):
+                kind, payload = items[i]
+                if (
+                    kind == "engine_event" and isinstance(payload, tuple) and len(payload) == 2
+                    and isinstance(payload[1], dict) and payload[1].get("type") == "text_delta"
+                ):
+                    eng = payload[0]
+                    parts = [str(payload[1].get("text") or "")]
+                    j = i + 1
+                    while j < len(items):
+                        k2, p2 = items[j]
+                        if (
+                            k2 == "engine_event" and isinstance(p2, tuple) and len(p2) == 2 and p2[0] == eng
+                            and isinstance(p2[1], dict) and p2[1].get("type") == "text_delta"
+                        ):
+                            parts.append(str(p2[1].get("text") or ""))
+                            j += 1
+                        else:
+                            break
+                    if len(parts) > 1:
+                        payload = (eng, {"type": "text_delta", "text": "".join(parts)})
+                    i = j
+                else:
+                    i += 1
+                try:
+                    self._handle(kind, payload)
+                except Exception as exc:  # keep UI alive on a single bad event
+                    try:
+                        self._add_chip(f"erro interno do popup: {exc}", "chip_err")
+                    except Exception:
+                        pass
+        except Exception as exc:
             try:
                 self._add_assistant(f"erro interno do popup: {exc}", "error")
             except Exception:
                 pass
         if not self._closed:
             try:
-                self.root.after(40, self._pump)
+                delay = 16 if (self.busy or self._listening or self._transcribing) else 40
+                self.root.after(delay, self._pump)
             except Exception:
                 pass
 
@@ -2803,6 +3218,11 @@ class PopupChat(BaseHUD):
                     self._set_status(f"bemtevi: falha ao abrir contexto ({exc})", "error")
                 except Exception:
                     pass
+        elif kind == "ctl_mini":
+            try:
+                self._set_mini(bool(payload))
+            except Exception:
+                pass
         elif kind == "new_chat":
             self._new_chat()
         elif kind == "ctl_transcript":
@@ -2854,7 +3274,9 @@ class PopupChat(BaseHUD):
     def _toggle_speak(self) -> None:
         self.speak_enabled = not self.speak_enabled
         try:
-            self.btn_speak.configure(text="🔊" if self.speak_enabled else "🔇")
+            self._set_pill(
+                self.btn_speak, "🔊" if self.speak_enabled else "🔇", kind="normal", height=26, font_size=9, pad_x=7,
+            )
         except Exception:
             pass
         self._add_chip("voz de resposta ligada" if self.speak_enabled else "voz de resposta desligada", "chip")
@@ -2917,6 +3339,13 @@ class PopupChat(BaseHUD):
             pass
 
     def _hide_subtitle(self) -> None:
+        cap = getattr(self, "_caption", None)
+        if cap is not None:
+            try:
+                cap.fade_out()
+            except Exception:
+                pass
+            return
         self._subtitle_job = None
         if getattr(self, "_subtitle_win", None) is not None:
             try:
@@ -2925,7 +3354,14 @@ class PopupChat(BaseHUD):
                 pass
 
     def _show_subtitle(self, text: str, ttl_s: float = 5.0) -> None:
-        """Skydive-style subtitle capsule under the pill (latest agent line)."""
+        """On-screen response caption (Skydive-style typewriter bubble; legacy capsule fallback)."""
+        cap = getattr(self, "_caption", None)
+        if cap is not None:
+            try:
+                cap.say(str(text or ""))
+                return
+            except Exception:
+                pass
         t = " ".join(str(text or "").split())
         if not t:
             return
@@ -3012,6 +3448,7 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         self._apply_listen_threshold()
+        self._sync_presence()
 
     def _arm_followup(self) -> None:
         try:
@@ -3228,6 +3665,14 @@ class PopupChat(BaseHUD):
         self._save_position()
         self._clear_annotations()
         self._hide_subtitle()
+        for attr in ("_caption", "_presence"):
+            obj = getattr(self, attr, None)
+            if obj is not None:
+                try:
+                    obj.destroy()
+                except Exception:
+                    pass
+                setattr(self, attr, None)
         try:
             self._resolve_confirm(False)
         except Exception:

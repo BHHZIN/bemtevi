@@ -26,7 +26,7 @@ COMMANDS
   open "notepad" | open "https://exemplo.com" | open "calc"
   wait 500                               (milissegundos; use após abrir app, trocar de janela ou carregar página: 300–900)
   say "frase curta"                      (mostra/fala para o usuário; use com parcimônia, em português)
-  callout X Y "texto" | callout #N "texto"  (balão verde numerado ancorado no alvo, com seta; NÃO clica; fica ~14 s)
+  callout X Y "texto" | callout #N "texto"  (balão escuro arredondado com selo numerado âmbar, ancorado no alvo com seta; NÃO clica; fica ~14 s)
   point X Y "rótulo" | point #N "rótulo" (mostra uma seta; NÃO clica)
   circle X Y R | circle #N | highlight X Y W H | highlight #N | clear   (destacam; NÃO clicam)
   done "resumo curto"                    (última linha, só quando o objetivo estiver visivelmente concluído)

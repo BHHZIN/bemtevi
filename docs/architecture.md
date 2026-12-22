@@ -96,7 +96,7 @@ bemtevi popup [--engine dive|opencode|hermes|live] [--background] [--expanded] [
    │    silêncio 750 ms, máx. 15 s, parciais a cada ~1,1 s) → faster-whisper → split_wake ("oi bemtevi") →
    │    janela de continuação (8 s) / steer quando ocupado / "parar" → stop imediato
    │    parciais: comandos instantâneos completos e "parar" executam ANTES de terminar a fala
-   ├─ AnnotationLayer (core/annotations.py): callout (balão verde numerado + seta + anel no alvo),
+   ├─ AnnotationLayer (core/annotations.py): callout (balão escuro arredondado + selo numerado âmbar + seta + anel no alvo),
    │    halo, ripple, trilha de drag, selo de scroll, keycap, HUD de digitação, rect/point;
    │    aditivo até `clear`; numeração automática; excluído da captura
    ├─ Runtime(hud=popup): motor Dive → run_goal(background, on_event=cb, background_mode=self.background_override)

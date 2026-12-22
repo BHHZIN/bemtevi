@@ -150,7 +150,9 @@ class FakeDesktop(BaseDesktop):
     def scroll(self, x: int, y: int, dx: int, dy: int) -> None:
         self.calls.append(("scroll", int(x), int(y), int(dx), int(dy)))
 
-    def type_text(self, text: str) -> None:
+    def type_text(self, text: str, interval_s: float | None = None, abort_check=None) -> None:
+        if abort_check is not None and abort_check():
+            return
         self.calls.append(("type", text))
         if self.focused_id == 5:
             self.calls.append(("ERROR_typed_into_password", text))

@@ -83,6 +83,50 @@ def _bemtevi_skill_source() -> Path | None:
     return None
 
 
+def _ensure_opencode_plugin(root: Path) -> None:
+    """Install the native OpenCode plugin into the engine config only when its source changed.
+
+    The engine dir is rebuilt lazily; comparing a small file stamp avoids rmtree/copytree on the
+    Tk thread for every single message (a per-send latency win).
+    """
+    import json
+
+    from .integrations import install_native_plugin, native_plugin_source
+
+    dest = root / "plugins" / "bemtevi"
+    stamp_path = root / ".bemtevi-plugin-stamp.json"
+    try:
+        from .integrations import gui_launch_command
+
+        cmd = gui_launch_command()
+    except Exception:
+        cmd = {}
+    src = native_plugin_source("opencode")
+    files: list[list[Any]] = []
+    try:
+        for path in sorted(p for p in src.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+            st = path.stat()
+            files.append([str(path.relative_to(src)).replace("\\", "/"), int(st.st_size), int(st.st_mtime_ns)])
+    except Exception:
+        files = []
+    stamp = {"files": files, "cmd": cmd}
+    try:
+        old = json.loads(stamp_path.read_text(encoding="utf-8"))
+    except Exception:
+        old = None
+    if (
+        files and old == json.loads(json.dumps(stamp, ensure_ascii=False))
+        and (dest / "index.js").exists() and (dest / "mcp-client.js").exists()
+        and (dest / "plugin.toml").exists()
+    ):
+        return
+    install_native_plugin("opencode", dest)
+    try:
+        stamp_path.write_text(json.dumps(stamp, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def prepare_opencode_engine(cfg: Any, *, planner: str | None = None) -> dict[str, str]:
     """Create/refresh the sandboxed OpenCode config that runs in bemtevi mode.
 
@@ -100,9 +144,7 @@ def prepare_opencode_engine(cfg: Any, *, planner: str | None = None) -> dict[str
     root = base / "opencode"
     root.mkdir(parents=True, exist_ok=True)
 
-    from .integrations import install_native_plugin
-
-    install_native_plugin("opencode", root / "plugins" / "bemtevi")
+    _ensure_opencode_plugin(root)
 
     skill_src = _bemtevi_skill_source()
     if skill_src is not None:

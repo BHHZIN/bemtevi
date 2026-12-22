@@ -35,6 +35,8 @@ class RemoteHud(BaseHUD):
         self._fallback: TkHUD | None = None
         self._spawn_failed_at = 0.0
         self.remote_ok = False
+        self._last_ok = 0.0
+        self._state_cache: tuple[tuple[int, int], int, str] | None = None
         self.on_remote_ready = None
         self._notified_ready = False
 
@@ -47,8 +49,16 @@ class RemoteHud(BaseHUD):
 
     def _call(self, command: str, *, timeout: float = 1.5) -> str | None:
         try:
-            info = json.loads(self._state_file().read_text(encoding="utf-8"))
-            port, token = int(info["port"]), str(info["token"])
+            path = self._state_file()
+            st = path.stat()
+            key = (int(st.st_mtime_ns), int(st.st_size))
+            cached = self._state_cache
+            if cached is not None and cached[0] == key:
+                port, token = cached[1], cached[2]
+            else:
+                info = json.loads(path.read_text(encoding="utf-8"))
+                port, token = int(info["port"]), str(info["token"])
+                self._state_cache = (key, port, token)
             with socket.create_connection(("127.0.0.1", port), timeout=min(1.0, timeout)) as sock:
                 sock.settimeout(max(0.3, timeout))
                 sock.sendall(f"{token} {command}\n".encode())
@@ -61,12 +71,18 @@ class RemoteHud(BaseHUD):
             text = data.decode("utf-8", "replace").strip()
             if text.startswith("ok"):
                 self.remote_ok = True
+                self._last_ok = time.monotonic()
                 return text
         except Exception:
             pass
+        self.remote_ok = False
         return None
 
     def _ensure_remote(self) -> bool:
+        # Fast path: a successful HUD call in the last few seconds means the popup is alive;
+        # skip the extra status round-trip (halves connections/disks reads per tool call).
+        if self.remote_ok and (time.monotonic() - self._last_ok) < 4.0:
+            return True
         if self._call("status", timeout=0.7) is not None:
             if not self._notified_ready:
                 self._notified_ready = True

@@ -54,7 +54,7 @@ class BaseDesktop:
     def scroll(self, x: int, y: int, dx: int, dy: int) -> None:  # pragma: no cover
         raise NotImplementedError
 
-    def type_text(self, text: str) -> None:  # pragma: no cover
+    def type_text(self, text: str, interval_s: float | None = None, abort_check=None) -> None:  # pragma: no cover
         raise NotImplementedError
 
     def press(self, keys: str) -> None:  # pragma: no cover
@@ -217,8 +217,8 @@ class WindowsDesktop(BaseDesktop):
     def scroll(self, x: int, y: int, dx: int, dy: int) -> None:
         act.scroll_at(int(x), int(y), int(dx), int(dy))
 
-    def type_text(self, text: str) -> None:
-        act.type_text(text)
+    def type_text(self, text: str, interval_s: float | None = None, abort_check=None) -> None:
+        act.type_text(text, interval_s=interval_s, abort_check=abort_check)
 
     def press(self, keys: str) -> None:
         act.press_combo(keys)

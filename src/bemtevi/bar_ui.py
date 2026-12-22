@@ -30,38 +30,164 @@ def _down(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     return img.resize(size, Image.Resampling.LANCZOS)
 
 
+_SURFACE_CACHE: dict[tuple, Image.Image] = {}
+
+
+def _pal_key(pal: dict[str, str]) -> tuple:
+    return tuple(sorted((str(k), str(v)) for k, v in pal.items()))
+
+
+def _cache_put(key: tuple, img: Image.Image) -> Image.Image:
+    if len(_SURFACE_CACHE) > 160:
+        for old in list(_SURFACE_CACHE)[:80]:
+            _SURFACE_CACHE.pop(old, None)
+    _SURFACE_CACHE[key] = img
+    return img
+
+
 def card_surface(width: int, height: int, radius: int, pal: dict[str, str]) -> Image.Image:
-    """Rounded card (RGB on the transparent-key shadow color) used as the window background."""
+    """Rounded card (RGB on the transparent-key shadow color) used as the window background.
+
+    Rendered antialiased once per size/theme and cached, so expanding the drawer or growing the
+    composer does not re-run PIL on the Tk thread on every resize.
+    """
     w, h = max(16, int(width)), max(16, int(height))
-    ss = 2
+    key = ("card", w, h, int(radius), _pal_key(pal))
+    hit = _SURFACE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    ss = 3
     W, H = w * ss, h * ss
     img = Image.new("RGB", (W, H), pal["BAR_SHADOW"])
     d = ImageDraw.Draw(img)
     r = int(radius * ss)
     d.rounded_rectangle((0, 0, W - 1, H - 1), radius=r, fill=pal["BAR"])
-    # crisp 1px-feel border, slightly lifted from the surface
-    border = mix(pal["BORDER"], pal["FG"], 0.12)
+    # crisp border + subtle inner top highlight / bottom shade for a layered "glass" feel
+    border = mix(pal["BORDER"], pal["FG"], 0.16)
     d.rounded_rectangle((ss, ss, W - 1 - ss, H - 1 - ss), radius=max(1, r - ss), outline=border, width=ss)
-    return _down(img, (w, h))
+    hi = mix(pal["BAR"], pal["FG"], 0.07)
+    lo = mix(pal["BAR"], pal["BAR_SHADOW"], 0.55)
+    try:
+        d.line((r, 2 * ss + ss // 2, W - r, 2 * ss + ss // 2), fill=hi, width=max(1, ss // 2))
+        d.line((r, H - 2 * ss - ss // 2, W - r, H - 2 * ss - ss // 2), fill=lo, width=max(1, ss // 2))
+    except Exception:
+        pass
+    return _cache_put(key, _down(img, (w, h)))
 
 
 def input_surface(width: int, height: int, pal: dict[str, str], *, focus: bool = False) -> Image.Image:
-    """Rounded composer field background (RGB on the bar background)."""
+    """Rounded composer field background (RGB on the bar background), cached per size/theme."""
     w, h = max(16, int(width)), max(16, int(height))
+    key = ("input", w, h, bool(focus), _pal_key(pal))
+    hit = _SURFACE_CACHE.get(key)
+    if hit is not None:
+        return hit
     ss = _SS
     W, H = w * ss, h * ss
     img = Image.new("RGB", (W, H), pal["BAR"])
     d = ImageDraw.Draw(img)
     r = 15 * ss
     if focus:
-        outline = mix(pal["ACCENT"], pal["BAR_INPUT"], 0.38)
+        outline = mix(pal["ACCENT"], pal["BAR_INPUT"], 0.46)
     else:
         outline = mix(pal["BORDER"], pal["BAR_INPUT"], 0.55)
     d.rounded_rectangle((ss, ss, W - 1 - ss, H - 1 - ss), radius=r, fill=pal["BAR_INPUT"], outline=outline, width=ss)
     # faint inner top highlight for depth
-    hi = mix(pal["BAR_INPUT"], pal["FG"], 0.06)
+    hi = mix(pal["BAR_INPUT"], pal["FG"], 0.07)
     d.arc((ss * 2, ss * 2, W - 1 - ss * 2, H - 1 - ss * 2), start=200, end=340, fill=hi, width=ss)
-    return _down(img, (w, h))
+    return _cache_put(key, _down(img, (w, h)))
+
+
+def pill_surface(
+    text: str,
+    pal: dict[str, str],
+    *,
+    kind: str = "normal",
+    height: int = 28,
+    font_size: int = 8,
+    bold: bool = True,
+    chevron: bool = False,
+    pad_x: int = 11,
+    bg: str | None = None,
+) -> Image.Image:
+    """Antialiased rounded pill button (RGB on the bar background) with baked-in label."""
+    from PIL import ImageFont
+
+    txt = str(text or "")
+    h = max(18, int(height))
+    ss = 4
+    try:
+        font = ImageFont.truetype(
+            "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf", int(font_size) * ss,
+        )
+    except Exception:
+        try:
+            font = ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf", int(font_size) * ss)
+        except Exception:
+            font = ImageFont.load_default()
+    tmp = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    dots_only = txt.strip() in ("⋯", "...", "•••")
+    if dots_only:
+        tw = 13 * ss
+    else:
+        tw = int(tmp.textlength(txt, font=font)) if txt else 0
+    chev_w = 12 * ss if chevron else 0
+    w = max(h, int((tw + chev_w + pad_x * 2 * ss + ss - 1) // ss))
+    # keep deterministic logical width across calls with the same text
+    W, H = w * ss, h * ss
+    key = ("pill", txt, w, h, kind, font_size, bold, chevron, pad_x, _pal_key(pal), bg or "")
+    hit = _SURFACE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    base_bg = bg or pal["BAR"]
+    img = Image.new("RGB", (W, H), base_bg)
+    d = ImageDraw.Draw(img)
+    if kind == "accent":
+        fill = pal["ACCENT"]
+        outline = mix(pal["ACCENT"], "#ffffff", 0.28)
+        fg = pal["ACCENT_FG"]
+    elif kind == "hover":
+        fill = mix(pal["BAR_HOVER"], pal["FG"], 0.10)
+        outline = mix(pal["BAR_HOVER"], pal["FG"], 0.24)
+        fg = pal["FG"]
+    elif kind == "danger":
+        fill = mix(pal["ERR"], pal["BAR"], 0.58)
+        outline = pal["ERR"]
+        fg = "#ffe9e9"
+    elif kind == "ghost":
+        fill = pal["BAR"]
+        outline = mix(pal["BORDER"], pal["BAR"], 0.25)
+        fg = pal["DIM"]
+    else:
+        fill = pal["BAR_HOVER"]
+        outline = mix(pal["BAR_HOVER"], pal["FG"], 0.14)
+        fg = pal["FG"]
+    r = H // 2 - ss
+    d.rounded_rectangle((ss // 2, ss // 2, W - 1 - ss // 2, H - 1 - ss // 2), radius=max(2, r), fill=fill, outline=outline, width=ss)
+    # subtle top highlight
+    try:
+        d.arc((ss * 2, ss, W - 1 - ss * 2, H - ss), start=205, end=335, fill=mix(fill, "#ffffff", 0.16), width=max(1, ss // 2))
+    except Exception:
+        pass
+    if dots_only:
+        r = max(1, int(1.5 * ss))
+        gap = int(5.0 * ss)
+        cx = W // 2
+        cy = H // 2
+        for dx in (-gap, 0, gap):
+            d.ellipse((cx + dx - r, cy - r, cx + dx + r, cy + r), fill=fg)
+    elif txt:
+        tx = (W - (tw + chev_w)) // 2 + (chev_w // 2 if chevron else 0)
+        bbox = d.textbbox((0, 0), txt, font=font)
+        th = bbox[3] - bbox[1]
+        ty = (H - th) // 2 - bbox[1]
+        d.text((tx, ty), txt, font=font, fill=fg)
+    if chevron:
+        cx = W - pad_x * ss - 4 * ss
+        cy = H // 2
+        s = 3 * ss
+        d.polygon([(cx - s, cy - s // 2), (cx + s, cy - s // 2), (cx, cy + s)], fill=fg)
+    return _cache_put(key, _down(img, (w, h)))
 
 
 def orb_logo(size: int, pal: dict[str, str], *, active: str | None = None) -> Image.Image:

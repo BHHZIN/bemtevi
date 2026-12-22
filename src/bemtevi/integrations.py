@@ -92,7 +92,7 @@ description: Modo bemtevi — usa as ferramentas MCP do bemtevi para operar o de
 
 [MODO BEMTEVI ATIVADO] A partir de agora, carregue a skill `bemtevi` e siga-a para qualquer pedido que envolva operar o computador:
 - Use as ferramentas `bemtevi_observe`, `bemtevi_act` e `bemtevi_run_task` (MCP `bemtevi`) em vez de tentar adivinhar a tela. O `bemtevi_act` já devolve uma observação nova — não chame `observe` de novo sem motivo.
-- O bemtevi escreve na sua tela: a barra flutuante mostra o status e `callout #N "frase curta"` (ou `callout X Y "frase"`) desenha balões verdes numerados com seta apontando para os elementos; use 1–3 callouts curtos para explicar o que está fazendo ou o que encontrou.
+- O bemtevi escreve na sua tela: a barra flutuante mostra o status e `callout #N "frase curta"` (ou `callout X Y "frase"`) desenha balões escuros arredondados com selo numerado âmbar e seta apontando para os elementos; use 1–3 callouts curtos para explicar o que está fazendo ou o que encontrou.
 - Ações de risco (enviar, excluir, pagar, confirmar…) mostram um pill de confirmação para o humano na tela (Enter = sim, Esc = não). Nunca tente burlar a política.
 - Se o usuário pedir para mostrar o app flutuante, chame `bemtevi_popup` com `action="show"`.
 - Se o pedido do usuário abaixo vier vazio, apenas confirme em uma frase que o modo bemtevi está ativo e pergunte o que ele quer fazer.

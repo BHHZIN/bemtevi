@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import time
 import unicodedata
 from typing import Any
 
 from ..config import Config
+from .act import glide_duration_ms
 from .desktop import BaseDesktop
 from .hooks import NullMonitor
 from .overlay import BaseHUD, NullHUD
@@ -150,7 +152,52 @@ class Executor:
         )
 
     def _smooth_ms(self) -> int:
-        return int(self.config.get("safety.smooth_mouse_ms", 140))
+        return int(self.config.get("safety.smooth_mouse_ms", 190))
+
+    def _move_ms_for(self, x: int, y: int, cap: int | None = None) -> int:
+        """Distance-adaptive pointer glide (Skydive-fast: short hops snap, long moves stay legible)."""
+        try:
+            max_ms = int(cap if cap is not None else self.config.get("safety.smooth_mouse_ms", 190))
+        except Exception:
+            max_ms = 190
+        try:
+            sx, sy = self.desktop.cursor_pos()
+            dist = math.hypot(float(x) - float(sx), float(y) - float(sy))
+        except Exception:
+            return max(70, min(max_ms, 120))
+        return glide_duration_ms(dist, max_ms)
+
+    def _cursor_move_ms(self, x: int, y: int) -> int:
+        try:
+            cap = int(self.config.get("overlay.cursor_ms", 160) or 160)
+        except Exception:
+            cap = 160
+        try:
+            sx, sy = self.desktop.cursor_pos()
+            dist = math.hypot(float(x) - float(sx), float(y) - float(sy))
+        except Exception:
+            dist = 160.0
+        return max(60, min(cap, int(round(58.0 + 0.11 * dist))))
+
+    def _action_label(self, kind: str, a: dict[str, Any], el: Any = None) -> str:
+        name = str(getattr(el, "name", "") or "").strip().rstrip(":")[:20]
+        if kind == "click":
+            return f"clique em {name}" if name else "clique"
+        if kind == "double":
+            return f"clique duplo em {name}" if name else "clique duplo"
+        if kind == "right":
+            return f"clique direito em {name}" if name else "clique direito"
+        if kind == "drag":
+            return "arrastando"
+        if kind == "type":
+            return "digitando"
+        if kind == "press":
+            return "tecla " + str(a.get("keys", ""))[:18]
+        if kind == "open":
+            return "abrindo " + str(a.get("target", ""))[:18]
+        if kind == "move":
+            return "movendo"
+        return kind
 
     def _resolve(self, obs: Observation, args: dict[str, Any], xk: str = "x", yk: str = "y") -> tuple[int, int]:
         if "ref" in args:
@@ -204,7 +251,10 @@ class Executor:
         except Exception:
             return "auto"
 
-    def _cursor_item(self, x: int, y: int, *, ms: int | None = None, from_xy: tuple[int, int] | None = None) -> dict[str, Any] | None:
+    def _cursor_item(
+        self, x: int, y: int, *, ms: int | None = None, from_xy: tuple[int, int] | None = None,
+        label: str | None = None,
+    ) -> dict[str, Any] | None:
         """Annotation item for the visible agent cursor sprite (None when overlay.cursor is off)."""
         mode = self._overlay_cursor_mode()
         if mode in ("off", "none", "0", "false", ""):
@@ -217,15 +267,23 @@ class Executor:
         except Exception:
             fx, fy = int(x) - 70, int(y) - 26
         try:
-            dur = int(ms if ms is not None else self.config.get("overlay.cursor_ms", 260))
+            dur = int(ms if ms is not None else self.config.get("overlay.cursor_ms", 160))
         except Exception:
             dur = 160
-        label = str(self.config.get("overlay.cursor_label", "bemtevi") or "")
-        return {"kind": "cursor", "x": int(x), "y": int(y), "from_x": float(fx), "from_y": float(fy), "ms": dur, "label": label}
+        label_txt = (
+            str(label) if label is not None else str(self.config.get("overlay.cursor_label", "bemtevi") or "")
+        )[:24]
+        return {
+            "kind": "cursor", "x": int(x), "y": int(y), "from_x": float(fx), "from_y": float(fy),
+            "ms": dur, "label": label_txt,
+        }
 
-    def _emit_cursor(self, x: int, y: int, *, ms: int | None = None, from_xy: tuple[int, int] | None = None) -> None:
+    def _emit_cursor(
+        self, x: int, y: int, *, ms: int | None = None, from_xy: tuple[int, int] | None = None,
+        label: str | None = None,
+    ) -> None:
         """Glide the visible agent cursor sprite to (x, y) (overlay only; excluded from captures)."""
-        item = self._cursor_item(x, y, ms=ms, from_xy=from_xy)
+        item = self._cursor_item(x, y, ms=ms, from_xy=from_xy, label=label)
         if item is None:
             return
         try:
@@ -342,7 +400,7 @@ class Executor:
             else:
                 cx, cy = int((item.get("l", 0) + item.get("r", 0)) // 2), int((item.get("t", 0) + item.get("b", 0)) // 2)
             # Visible agent cursor glides to the target first, then the bubble/outline appears.
-            self._emit_cursor(cx, cy, ms=int(self.config.get("overlay.cursor_ms", 260) or 260))
+            self._emit_cursor(cx, cy, ms=int(self.config.get("overlay.cursor_ms", 160) or 160))
             self.hud.annotate([item], ttl_s=14.0 if kind == "callout" else 2.6)
             return decision, ActionResult(ok=True, kind=kind, detail="anotado", ms=0, target=tgt)
 
@@ -369,7 +427,7 @@ class Executor:
                 if bg:
                     detail = "background: cursor não movido"
                 else:
-                    ok = self.desktop.move(sx, sy, self._smooth_ms(), abort)
+                    ok = self.desktop.move(sx, sy, self._move_ms_for(sx, sy), abort)
             elif kind in ("click", "double", "right"):
                 el = None
                 if "ref" in a:
@@ -380,9 +438,11 @@ class Executor:
                 button = a.get("button", "right" if kind == "right" else "left")
                 count = int(a.get("count", 2 if kind == "double" else 1))
                 target = self._point_target(sx, sy, el)
+                lbl = self._action_label(kind, a, el)
                 if bg or self._overlay_cursor_mode() == "always":
-                    self._emit_cursor(sx, sy, ms=self._smooth_ms())
+                    self._emit_cursor(sx, sy, ms=self._cursor_move_ms(sx, sy), label=lbl)
                 self._feedback([{"kind": "halo", "x": sx, "y": sy}], 1.2)
+                dur = self._move_ms_for(sx, sy)
                 if bg:
                     ok, bdetail = self.desktop.click_background(
                         fg_hwnd, sx, sy, button, count, element=el, abort_check=abort
@@ -390,12 +450,12 @@ class Executor:
                     if ok:
                         detail = bdetail
                     elif self._bg_fallback():
-                        ok = self.desktop.click(sx, sy, button, count, self._smooth_ms(), abort)
+                        ok = self.desktop.click(sx, sy, button, count, dur, abort)
                         detail = ("foreground (fallback): " + bdetail) if ok else bdetail
                     else:
                         detail = bdetail
                 else:
-                    ok = self.desktop.click(sx, sy, button, count, self._smooth_ms(), abort)
+                    ok = self.desktop.click(sx, sy, button, count, dur, abort)
                 ring_at = (sx, sy)
             elif kind == "drag":
                 x1, y1 = self._resolve(obs, a, "x1", "y1")
@@ -405,22 +465,29 @@ class Executor:
                     "rect": [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)],
                 }
                 self._feedback([{"kind": "halo", "x": x1, "y": y1}], 1.0)
+                # trail appears as the drag starts so the path is visible while it happens
+                self._feedback(
+                    [{"kind": "trail", "x1": x1, "y1": y1, "x2": x2, "y2": y2}], 2.4,
+                )
+                dist = math.hypot(float(x2) - float(x1), float(y2) - float(y1))
+                drag_ms = int(max(200, min(360, 170 + dist * 0.12)))
                 if bg:
-                    self._emit_cursor(x1, y1, ms=max(180, self._smooth_ms()))
+                    self._emit_cursor(x1, y1, ms=max(90, self._cursor_move_ms(x1, y1)), label="arrastando")
                     ok, bdetail = self.desktop.drag_background(fg_hwnd, x1, y1, x2, y2, abort_check=abort)
                     if ok:
                         detail = bdetail
                     elif self._bg_fallback():
-                        ok = self.desktop.drag(x1, y1, x2, y2, max(320, self._smooth_ms() * 2), abort)
+                        ok = self.desktop.drag(x1, y1, x2, y2, drag_ms, abort)
                         detail = ("foreground (fallback): " + bdetail) if ok else bdetail
                     else:
                         detail = bdetail
                 else:
-                    ok = self.desktop.drag(x1, y1, x2, y2, max(320, self._smooth_ms() * 2), abort)
+                    ok = self.desktop.drag(x1, y1, x2, y2, drag_ms, abort)
             elif kind == "scroll":
                 sx, sy = obs.map_to_screen(float(a.get("x", 0)), float(a.get("y", 0)))
                 dx, dy = int(a.get("dx", 0)), int(a.get("dy", 0))
                 target = {"kind": "point", "x": sx, "y": sy, "dx": dx, "dy": dy}
+                self._feedback([{"kind": "scroll", "x": sx, "y": sy, "dx": dx, "dy": dy}], 1.8)
                 if bg:
                     ok, bdetail = self.desktop.scroll_background(fg_hwnd, sx, sy, dx, dy)
                     if not ok and self._bg_fallback():
@@ -433,53 +500,61 @@ class Executor:
                     detail = f"scroll dx={dx} dy={dy}"
             elif kind == "type":
                 text = str(a.get("text", ""))
-                anchor_xy: tuple[int, int] | None = None
+                try:
+                    interval_ms = max(1, int(self.config.get("safety.type_interval_ms", 12) or 12))
+                except Exception:
+                    interval_ms = 12
+                interval_s = interval_ms / 1000.0
                 if "ref" in a:
                     el = obs.element(int(a["ref"]))
                     if el is None or not self.desktop.validate_element(fg_hwnd, el):
                         return decision, ActionResult(ok=False, kind=kind, detail=f"elemento #{a['ref']} mudou antes de agir", ms=0)
-                    anchor_xy = el.center
                     target = self._point_target(el.center[0], el.center[1], el, text=text)
                     if bg or self._overlay_cursor_mode() == "always":
-                        self._emit_cursor(el.center[0], el.center[1], ms=self._smooth_ms())
+                        self._emit_cursor(el.center[0], el.center[1], ms=self._cursor_move_ms(el.center[0], el.center[1]), label="digitando")
                     self._feedback([{"kind": "halo", "x": el.center[0], "y": el.center[1]}], 1.1)
+                    # live typing HUD appears as typing starts (grows with the text)
+                    self._feedback([{"kind": "type", "x": el.center[0], "y": el.center[1], "text": text[:60]}], 2.2)
+                    dur = self._move_ms_for(el.center[0], el.center[1])
                     if bg:
                         ok, bdetail = self.desktop.type_background(fg_hwnd, text, element=el, abort_check=abort)
                         if ok:
                             detail = f"{len(text)} caracteres — {bdetail}" if bdetail else f"{len(text)} caracteres"
                         elif self._bg_fallback():
-                            self.desktop.click(el.center[0], el.center[1], "left", 1, self._smooth_ms(), abort)
+                            self.desktop.click(el.center[0], el.center[1], "left", 1, dur, abort)
                             ring_at = el.center
-                            self.desktop.type_text(text)
+                            self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
                             ok = True
                             detail = f"{len(text)} caracteres — foreground (fallback)"
                         else:
                             detail = bdetail
                     else:
-                        self.desktop.click(el.center[0], el.center[1], "left", 1, self._smooth_ms(), abort)
+                        self.desktop.click(el.center[0], el.center[1], "left", 1, dur, abort)
                         ring_at = el.center
-                        self.desktop.type_text(text)
+                        self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
                         detail = f"{len(text)} caracteres"
                 else:
                     anchor_xy = self.desktop.cursor_pos()
                     target = self._point_target(anchor_xy[0], anchor_xy[1], text=text)
+                    self._feedback([{"kind": "type", "x": anchor_xy[0], "y": anchor_xy[1], "text": text[:60]}], 2.2)
                     if bg:
                         ok, bdetail = self.desktop.type_background(fg_hwnd, text, element=None, abort_check=abort)
                         if ok:
                             detail = f"{len(text)} caracteres — {bdetail}" if bdetail else f"{len(text)} caracteres"
                         elif self._bg_fallback():
-                            self.desktop.type_text(text)
+                            self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
                             ok = True
                             detail = f"{len(text)} caracteres — foreground (fallback)"
                         else:
                             detail = bdetail
                     else:
-                        self.desktop.type_text(text)
+                        self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
                         detail = f"{len(text)} caracteres"
             elif kind == "press":
                 keys = str(a.get("keys", ""))
                 cx, cy = self.desktop.cursor_pos()
                 target = self._point_target(cx, cy, text=keys)
+                self._feedback([{"kind": "key", "x": cx, "y": cy, "text": keys}], 1.8)
                 if bg:
                     ok, bdetail = self.desktop.press_background(fg_hwnd, keys, abort_check=abort)
                     if ok:
@@ -533,33 +608,9 @@ class Executor:
                 self._typed_ts = time.time()
         elif kind in ("click", "double", "right", "drag", "scroll", "focus", "open", "press"):
             self._reset_typed()
-        if ok:
-            if ring_at is not None:
-                self._feedback([{"kind": "ring", "x": ring_at[0], "y": ring_at[1]}], 1.4)
-                self._feedback([{"kind": "ripple", "x": ring_at[0], "y": ring_at[1]}], 1.0)
-            if kind == "drag" and target is not None:
-                self._feedback(
-                    [{
-                        "kind": "trail", "x1": target["x"], "y1": target["y"],
-                        "x2": target["x2"], "y2": target["y2"],
-                    }],
-                    2.4,
-                )
-            elif kind == "type" and target is not None and "x" in target:
-                self._feedback(
-                    [{"kind": "type", "x": target["x"], "y": target["y"], "text": str(a.get("text", ""))[:60]}],
-                    2.2,
-                )
-            elif kind == "press" and target is not None:
-                self._feedback(
-                    [{"kind": "key", "x": target["x"], "y": target["y"], "text": str(a.get("keys", ""))}],
-                    1.8,
-                )
-            elif kind == "scroll" and target is not None:
-                self._feedback(
-                    [{"kind": "scroll", "x": target["x"], "y": target["y"], "dx": target["dx"], "dy": target["dy"]}],
-                    1.8,
-                )
+        if ok and ring_at is not None:
+            self._feedback([{"kind": "ring", "x": ring_at[0], "y": ring_at[1]}], 1.4)
+            self._feedback([{"kind": "ripple", "x": ring_at[0], "y": ring_at[1]}], 1.0)
         return decision, ActionResult(ok=bool(ok), kind=kind, detail=detail, ms=ms, target=target)
 
     def _annotation_item(self, cmd: Command, obs: Observation | None) -> dict[str, Any] | None:

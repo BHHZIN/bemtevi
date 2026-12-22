@@ -142,10 +142,20 @@ def _wait_until(t_target: float) -> None:
             time.sleep(rem - 0.0012)
 
 
+def glide_duration_ms(distance_px: float, max_ms: int = 190) -> int:
+    """Distance-adaptive glide duration: short hops are snappy, long jumps still readable."""
+    try:
+        d = max(0.0, float(distance_px))
+    except Exception:
+        d = 0.0
+    cap = max(60, int(max_ms))
+    return int(max(70, min(cap, round(68.0 + 0.18 * d))))
+
+
 def smooth_move(
     x: int,
     y: int,
-    duration_ms: int = 180,
+    duration_ms: int = 120,
     abort_check=None,
 ) -> bool:
     """Glide the real pointer like Skydive: eased-in-out, gently curved, 120 Hz timed.
@@ -196,7 +206,7 @@ def click_at(
     button: str = "left",
     count: int = 1,
     *,
-    duration_ms: int = 120,
+    duration_ms: int = 90,
     abort_check=None,
 ) -> bool:
     down, up = _BUTTON_FLAGS.get(button, _BUTTON_FLAGS["left"])
@@ -205,9 +215,13 @@ def click_at(
     for i in range(max(1, int(count))):
         if abort_check is not None and abort_check():
             return False
-        _send(_mouse_input(down), _mouse_input(up))
+        # A real press interval (12 ms) reads as a human click to apps that ignore zero-hold batches,
+        # while still adding practically nothing to the perceived latency.
+        _send(_mouse_input(down))
+        time.sleep(0.012)
+        _send(_mouse_input(up))
         if i + 1 < count:
-            time.sleep(0.06)
+            time.sleep(0.045)
     return True
 
 
@@ -218,13 +232,13 @@ def drag_at(
     y2: int,
     *,
     button: str = "left",
-    duration_ms: int = 320,
+    duration_ms: int = 260,
     abort_check=None,
 ) -> bool:
     down, up = _BUTTON_FLAGS.get(button, _BUTTON_FLAGS["left"])
-    if not smooth_move(x1, y1, 120, abort_check):
+    if not smooth_move(x1, y1, 90, abort_check):
         return False
-    time.sleep(0.05)
+    time.sleep(0.02)
     if abort_check is not None and abort_check():
         return False
     _send(_mouse_input(down))
@@ -243,7 +257,7 @@ def drag_at(
                 mouse_move_abs(int(round(x1 + (x2 - x1) * e)), int(round(y1 + (y2 - y1) * e)))
         finally:
             _end_1ms()
-        time.sleep(0.04)
+        time.sleep(0.02)
     finally:
         _send(_mouse_input(up))
     return True
@@ -252,15 +266,15 @@ def drag_at(
 def scroll_at(x: int, y: int, dx: int = 0, dy: int = 0) -> None:
     """Scroll at a point. Positive dy = down, positive dx = right; units are wheel notches."""
     mouse_move_abs(int(x), int(y))
-    time.sleep(0.02)
+    time.sleep(0.012)
     for _ in range(abs(int(dy))):
         delta = -WHEEL_DELTA if dy > 0 else WHEEL_DELTA
         _send(_mouse_input(MOUSEEVENTF_WHEEL, 0, 0, delta))
-        time.sleep(0.03)
+        time.sleep(0.016)
     for _ in range(abs(int(dx))):
         delta = WHEEL_DELTA if dx > 0 else -WHEEL_DELTA
         _send(_mouse_input(MOUSEEVENTF_HWHEEL, 0, 0, delta))
-        time.sleep(0.03)
+        time.sleep(0.016)
 
 
 def scroll_at_pixels(x: int, y: int, dx_px: int | None = None, dy_px: int | None = None) -> None:
@@ -344,7 +358,7 @@ def parse_key_combo(combo: str) -> list[str]:
     return tokens
 
 
-def press_combo(combo: str, hold_ms: int = 25) -> None:
+def press_combo(combo: str, hold_ms: int = 18) -> None:
     tokens = parse_key_combo(combo)
     mods = {"ctrl", "control", "alt", "shift", "win", "windows", "cmd", "super"}
     downs: list[int] = []
@@ -359,20 +373,20 @@ def press_combo(combo: str, hold_ms: int = 25) -> None:
         if need_shift and not any(_vk_and_shift(m)[0] == 0x10 for m in tokens[:-1]):
             downs.insert(0, 0x10)
             shift_extra = True
-        ups = list(reversed(downs + [key_vk]))
+        ups = list(reversed(downs))  # key_vk is released right below; only modifiers remain here
         _ = shift_extra, mods
         for vk in downs:
             flags = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
             _send(_key_input(vk, flags | 0))
-            time.sleep(0.01)
+            time.sleep(0.004)
         kflags = KEYEVENTF_EXTENDEDKEY if key_vk in EXTENDED_VKS else 0
         _send(_key_input(key_vk, kflags))
-        time.sleep(hold_ms / 1000.0)
+        time.sleep(max(0.001, hold_ms / 1000.0))
         _send(_key_input(key_vk, kflags | KEYEVENTF_KEYUP))
         for vk in ups:
             flags = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
             _send(_key_input(vk, flags | KEYEVENTF_KEYUP))
-            time.sleep(0.008)
+            time.sleep(0.004)
     except Exception:
         # Best effort release of anything pressed.
         for vk in ups:
@@ -383,15 +397,19 @@ def press_combo(combo: str, hold_ms: int = 25) -> None:
         raise
 
 
-def type_text(text: str, interval_s: float = 0.015) -> None:
+def type_text(text: str, interval_s: float | None = None, abort_check=None) -> None:
     """Type arbitrary unicode text via KEYEVENTF_UNICODE (accents, emoji, CJK OK).
 
-    The default 15 ms gap matters: some apps (e.g. Windows 11 Notepad / RichEdit) drop or corrupt
-    characters when unicode key packets arrive faster than ~60-70 chars/s (observed 4 ms → dropped digits).
+    Default gap is 12 ms/char (~83 cps, Skydive-like fast but reliable). Some apps (e.g. Windows 11
+    Notepad / RichEdit) drop characters below ~10 ms (4 ms → dropped digits was observed), so keep
+    the configurable ``safety.type_interval_ms`` at 12 unless an app proves it needs more.
     """
     if not text:
         return
+    gap = 0.012 if interval_s is None else max(0.001, float(interval_s))
     for ch in text:
+        if abort_check is not None and abort_check():
+            return
         if ch == "\r":
             continue
         if ch == "\n":
@@ -405,4 +423,4 @@ def type_text(text: str, interval_s: float = 0.015) -> None:
             unit = int.from_bytes(units[i : i + 2], "little")
             _send(_key_input(0, KEYEVENTF_UNICODE, unit))
             _send(_key_input(0, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, unit))
-            time.sleep(interval_s)
+            time.sleep(gap)

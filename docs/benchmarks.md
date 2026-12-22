@@ -47,6 +47,32 @@ Goal: “Abra o Bloco de Notas (notepad) e escreva exatamente: Ola! bemtevi 0.9 
 - Observation clocks inside the run: capture **33–44 ms**, UIA **133–741 ms**, 120 → 33 elements as the window simplified.
 - Planner TTFT: **1.87–2.30 s** per turn; first action = first line (single-line plans).
 
+## UI / input feel (v0.12.0)
+
+Reference: Skydive's "fast mode" in the xQc stream (`docs/research/skydive-xqc-stream-analysis.md`): model speed and mouse
+speed maxed out, "Okay, you're very fast. I like it." (11:29), plus the on-screen typewriter response bubble. Measured locally
+on Windows 11 with Python timing loops (mouse sends stubbed only for the glide/type measurement; sleep/1 ms timers real):
+
+| Metric | v0.11.1 | v0.12.0 (measured) | Notes |
+|---|---|---|---|
+| Pointer glide 120 px | 190 ms fixed | **85 ms** (computed 90 ms) | `glide_duration_ms`: 68 + 0.18 × distance, clamp 70–190 ms |
+| Pointer glide 400 px | 190 ms fixed | **132 ms** (computed 140 ms) | short hops snap, long jumps stay readable |
+| Pointer glide 1000 px | 190 ms fixed | **182 ms** | cap `safety.smooth_mouse_ms` 190 |
+| Click hold | 0 ms (same SendInput batch) | **12 ms** separated down/up | more reliable for apps that ignore zero-hold clicks; same total as before |
+| Drag (short path) | ~590 ms (190 + 50 + 320 + 40) | **~300–360 ms** | pre-glide 90 ms + 20 ms + 200–360 ms + 20 ms |
+| Type 100 chars | 1500 ms (15 ms/char) | **1220 ms** (12 ms/char, ~82 cps) | abortable mid-string on takeover; config `safety.type_interval_ms` |
+| `press ctrl+s` | ~43 ms | **~26 ms** | hold 18 ms, 4 ms modifier sleeps, no duplicated keyup |
+| Scroll 3 notches | ~110 ms | **~60 ms** | 12 ms settle + 16 ms/notch |
+| Overlay cursor glide default | 260 ms | **160 ms** | `overlay.cursor_ms` |
+| Popup event pump while busy | 40 ms ticks | **16 ms ticks** + delta coalescing | text/status/cursor latency |
+| OpenCode engine prepare (warm) | copies plugin dir each turn (cold ~17 ms+) | **2.7 ms** (stamp cache) | `prepare_opencode_engine` |
+| RemoteHud per HUD message | 2 connections + 1 status probe | 1 connection after first (4 s fast path) | status probe skipped while popup alive |
+
+Live verification (popup with `BEMTEVI_CAPTURE_DEBUG=1` for screenshots, engine OpenCode in bemtevi mode): presence orb window
+`150×80` at top-center while busy; caption window grows from `185×42` to full width with typewriter caret; `bemtevi_act` produced
+a dark callout with amber badge + amber cursor pill, and the engine used `bemtevi_observe`/`bemtevi_act` (not open-computer-use).
+The response bubble and orb are independent topmost Tk Toplevels, excluded from captures in normal mode and click-through.
+
 ## Reproduce
 
 ```powershell

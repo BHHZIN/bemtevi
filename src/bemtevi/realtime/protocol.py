@@ -59,7 +59,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "act",
         "description": (
             "Executa comandos de desktop (um por linha) pela trava de segurança: cliques, digitação, teclas, "
-            "scroll, arrastar, abrir/focar apps, esperar, falar (say), desenhar balões verdes numerados na tela "
+            "scroll, arrastar, abrir/focar apps, esperar, falar (say), desenhar balões numerados na tela "
             "(callout), apontar/circular/destacar, limpar anotações, concluir (done) ou falhar (fail). Ações de "
             "risco pedem confirmação física ao humano na tela (Enter/Esc ou voz). Devolve o resultado de cada "
             "comando + observação atualizada (use os novos #N no próximo act)."

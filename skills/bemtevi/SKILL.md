@@ -68,7 +68,7 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
   fala terminar; pedidos maiores já começam com a transcrição parcial e recebem o complemento como `USER UPDATE`;
   falar por cima do TTS interrompe a fala do agente; o loop é **reativo** (após ação que muda a tela, o resto do plano é
   cancelado e o planejador reobserva). O chat Dive guarda os últimos turnos como contexto (“agora salve”, “feche isso”).
-- **O agente escreve na tela**: `callout #N "frase curta"` (ou `callout X Y "frase"`) mostra um **balão verde numerado
+- **O agente escreve na tela**: `callout #N "frase curta"` (ou `callout X Y "frase"`) mostra um **balão escuro arredondado com selo numerado âmbar,
   ancorado no elemento, com seta** (fica ~14 s) — use para explicar, ensinar ou apontar o próximo passo, em especial
   no modo `guide` (onde só se aponta, não se age). `say "..."` aparece na legenda acima da barra e pode ser falado (TTS).
   `clear` apaga balões/anotações.
@@ -84,7 +84,7 @@ executar código (use a ferramenta de terminal), nem para tentar burlar senhas, 
 - No Hermes, `/bemtevi <pedido>` carrega esta skill e entra em modo bemtevi; `/bemtevi-popup` (plugin instalado por
   `bemtevi setup hermes`) abre a barra flutuante. No OpenCode, `/bemtevi <pedido>` ativa o modo bemtevi no chat atual
   **sem bloco de shell e sem terminal**; a barra flutuante sobe junto com o MCP e é onde o usuário digita. O agente
-  escreve na tela pelo overlay do MCP (status, balões verdes `callout` e confirmação ancorada); `/bemtevi-guia [pedido]`
+  escreve na tela pelo overlay do MCP (status, balões escuros numerados `callout` e confirmação ancorada); `/bemtevi-guia [pedido]`
   chama `bemtevi_act` com `mode="guide"` (só balões `callout`, sem clicar/digitar).
 - **Sem voz**: microfone, wake word e TTS são opcionais — as ferramentas MCP e os comandos do OpenCode funcionam só
   escrevendo na tela. Para o popup também ficar mudo: `bemtevi config set popup.speak false` e
@@ -143,7 +143,7 @@ focus "Calculadora"                         (traz a janela pelo título para a f
 open "notepad" | open "calc" | open "https://exemplo.com"
 wait 600                                    (milissegundos)
 point 640 360 "aqui" | point #12 "aqui"     (mostra seta; não clica)
-callout #12 "frase curta"                   (balão verde numerado ancorado no elemento, com seta; não clica)
+callout #12 "frase curta"                   (balão escuro arredondado com selo numerado âmbar, ancorado no elemento, com seta; não clica)
 callout 640 360 "frase curta"               (mesmo, ancorado numa coordenada da imagem)
 circle 640 360 60 | circle #12              (destaca; não clica)
 highlight 100 100 300 80 | highlight #12

@@ -60,14 +60,14 @@ _STRINGS: dict[str, dict[str, str]] = {
         "pt": (
             "• Funciona dentro do OpenCode, Hermes e Claude Code (MCP + skill).\n"
             "• Você escolhe o modelo — OpenCode Go, Ollama local, OpenAI-compatible ou demo offline.\n"
-            "• O app flutuante (pílula ou orbe + bandeja) mostra status, balões verdes e confirmações.\n"
+            "• O app flutuante (pílula ou orbe + bandeja) mostra status, legenda de resposta, balões numerados e confirmações.\n"
             "• Modo review: ações de risco pedem o seu OK físico (Enter/Esc, botão ou voz).\n"
             "• Nada é enviado ao provedor sem o seu consentimento."
         ),
         "en": (
             "• Runs inside OpenCode, Hermes and Claude Code (MCP + skill).\n"
             "• You pick the model — OpenCode Go, local Ollama, OpenAI-compatible or offline demo.\n"
-            "• The floating app (pill or orb + tray) shows status, green callouts and confirmations.\n"
+            "• The floating app (pill or orb + tray) shows status, a response caption, numbered callouts and confirmations.\n"
             "• Review mode: risky actions ask for your physical OK (Enter/Esc, button or voice).\n"
             "• Nothing is sent to a provider without your consent."
         ),
