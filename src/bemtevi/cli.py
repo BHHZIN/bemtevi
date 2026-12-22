@@ -252,12 +252,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     st = integration_status()
     add(
-        "OK" if st["hermes_skill"] and (st["hermes_config"] or st.get("hermes_native")) else "WARN",
+        "OK" if st.get("hermes_ready", st["hermes_skill"] and (st["hermes_config"] or st.get("hermes_native"))) else "WARN",
         "Hermes Agent",
-        f"skill={'ok' if st['hermes_skill'] else 'ausente'}, plugin_nativo={'ok' if st.get('hermes_native') else 'ausente'}, mcp={'ok' if st['hermes_config'] else 'ausente'} — `bemtevi setup hermes --write`",
+        f"skill={'ok' if st['hermes_skill'] else 'ausente'}, plugin_nativo={'ok' if st.get('hermes_native') else 'ausente'}, habilitado={'sim' if st.get('hermes_enabled') else 'não'}, mcp={'ok' if st['hermes_config'] else 'ausente'} — `bemtevi setup hermes --write`",
     )
     add(
-        "OK" if st["opencode_skill"] and (st["opencode_config"] or st.get("opencode_native")) else "WARN",
+        "OK" if st.get("opencode_ready", st["opencode_skill"] and (st["opencode_config"] or st.get("opencode_native"))) else "WARN",
         "OpenCode",
         f"skill={'ok' if st['opencode_skill'] else 'ausente'}, plugin_nativo={'ok' if st.get('opencode_native') else 'ausente'}, mcp={'ok' if st['opencode_config'] else 'ausente'} — `bemtevi setup opencode --write`",
     )

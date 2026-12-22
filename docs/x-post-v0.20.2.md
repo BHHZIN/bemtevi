@@ -1,8 +1,8 @@
-# Rascunho de post no X — lançamento v0.20.1 do bemtevi
+# Rascunho de post no X — lançamento v0.20.2 do bemtevi
 
 > **Status: RASCUNHO — não publicado.** Nada aqui foi enviado ao X. Revise, grave o vídeo/GIF e publique quando quiser.
 > Repositório: https://github.com/BHHZIN/bemtevi
-> Release: https://github.com/BHHZIN/bemtevi/releases/tag/v0.20.1
+> Release: https://github.com/BHHZIN/bemtevi/releases/tag/v0.20.2
 > Tutorial (5 anos): https://github.com/BHHZIN/bemtevi/blob/main/docs/tutorial-eli5.md
 
 ## 1) Fio principal (PT-BR) — 6 posts
@@ -20,7 +20,7 @@
 > Segurança primeiro: ações de risco (pagar, apagar, enviar) pedem confirmação física numa pílula — Enter = sim, Esc = não. Se você mexer o mouse ou o teclado, ele para e devolve o controle para você. Dá para rodar 100% local com Ollama.
 
 **5/6**
-> Controle de velocidade Fast / Normal / Slow, atalho próprio no Desktop/Menu Iniciar (abre como um app) e detecção automática do perfil do Hermes. 300 testes passando, Windows 10/11, licença MIT.
+> Controle de velocidade Fast / Normal / Slow, atalho próprio no Desktop/Menu Iniciar (abre como um app) e detecção automática do perfil do Hermes. 303 testes passando, Windows 10/11, licença MIT.
 
 **6/6**
 > Quer testar? Instale com uv, rode `bemtevi onboard` e crie o ícone com `bemtevi shortcut --desktop`. Tem tutorial explicado como para criança no repo. ⭐ e feedback são bem-vindos! 👇 github.com/BHHZIN/bemtevi
@@ -72,7 +72,7 @@ Dica: anexe o vídeo direto no X (não só link do YouTube). Coloque o link do G
 ## 6) Checklist antes de publicar
 
 - [ ] Gravar o vídeo de 30–45 s e o GIF de capa (usar a própria máquina, sem expor abas pessoais/senhas/notificações).
-- [ ] Revisar os números: 300 testes (`pytest`), v0.20.1, wheel `bemtevi-0.20.1-py3-none-any.whl`.
+- [ ] Revisar os números: 303 testes (`pytest`), v0.20.2, wheel `bemtevi-0.20.2-py3-none-any.whl`.
 - [ ] Conferir link do GitHub/release e a página do tutorial em `docs/tutorial-eli5.md` (e a versão EN).
 - [ ] Opcional: publicar no PyPI antes do lançamento para trocar o comando de instalação por `uv tool install bemtevi` (hoje é wheel URL/git).
 - [ ] Publicar o fio, fixar no perfil e responder os comentários nas primeiras horas.

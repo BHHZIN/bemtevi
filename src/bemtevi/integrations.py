@@ -46,7 +46,34 @@ def mcp_command() -> tuple[str, list[str]]:
 
 
 def hermes_home() -> Path:
-    return Path(os.environ.get("HERMES_HOME", "~/.hermes")).expanduser()
+    """Hermes profile home: explicit HERMES_HOME, else the active Hermes Desktop profile (e.g. operator)."""
+    raw = str(os.environ.get("HERMES_HOME", "") or "").strip()
+    if raw:
+        p = Path(raw).expanduser()
+        try:
+            from .core.hermes_profile import detect_hermes_home, hermes_default_root
+
+            # HERMES_HOME pointing at the profiles root (not a concrete profile) → follow the active profile.
+            try:
+                is_root = os.path.normcase(str(p.resolve())) == os.path.normcase(str(hermes_default_root().resolve()))
+            except Exception:
+                is_root = False
+            if is_root and not (p / "config.yaml").is_file():
+                home, _name = detect_hermes_home(None)
+                if home:
+                    return Path(home)
+        except Exception:
+            pass
+        return p
+    try:
+        from .core.hermes_profile import detect_hermes_home
+
+        home, _name = detect_hermes_home(None)
+        if home:
+            return Path(home)
+    except Exception:
+        pass
+    return Path("~/.hermes").expanduser()
 
 
 def opencode_config_dir() -> Path:
@@ -1115,21 +1142,29 @@ def _oc_cfg_has_bemtevi(p: Path) -> bool:
 def integration_status() -> dict[str, Any]:
     h = hermes_home()
     h_skill = h / "skills" / "desktop" / "bemtevi" / "SKILL.md"
+    h_skill_ok = h_skill.exists()
     h_cfg = h / "config.yaml"
     h_cfg_ok = False
+    h_cfg_text = ""
     if h_cfg.exists():
+        try:
+            h_cfg_text = h_cfg.read_text(encoding="utf-8")
+        except Exception:
+            h_cfg_text = ""
         try:
             import yaml
 
-            data = yaml.safe_load(h_cfg.read_text(encoding="utf-8")) or {}
+            data = yaml.safe_load(h_cfg_text) or {}
             h_cfg_ok = isinstance(data.get("mcp_servers"), dict) and "bemtevi" in data["mcp_servers"]
         except Exception:
             pass
     gdir = opencode_config_dir()
     gskill = gdir / "skills" / "bemtevi" / "SKILL.md"
+    gskill_ok = gskill.exists()
     gcfg = _find_opencode_file(gdir, ("opencode.jsonc", "opencode.json"))
     lskill = Path.cwd() / ".opencode" / "skills" / "bemtevi" / "SKILL.md"
     lcfg = _find_opencode_file(Path.cwd(), ("opencode.jsonc", "opencode.json"))
+    lskill_ok = lskill.exists()
     oc_cfg_ok = bool((gcfg and _oc_cfg_has_bemtevi(gcfg)) or (lcfg and _oc_cfg_has_bemtevi(lcfg)))
     oc_cmd = any(
         (d / "bemtevi.md").exists()
@@ -1137,20 +1172,31 @@ def integration_status() -> dict[str, Any]:
     )
     cdir = claude_dir()
     hermes_native = (h / "plugins" / "bemtevi" / "__init__.py").exists()
+    hermes_enabled = bool(hermes_native and _hermes_plugin_enabled_in_config(h_cfg_text, "bemtevi"))
     oc_native = (gdir / "plugins" / "bemtevi" / "index.js").exists() or (
         Path.cwd() / ".opencode" / "plugins" / "bemtevi" / "index.js"
     ).exists()
+    c_skill_ok = (cdir / "skills" / "bemtevi" / "SKILL.md").exists()
+    c_cfg_ok = _json_mcp_has_bemtevi(claude_config_file())
+    # Native plugins replaced the legacy MCP entries for OpenCode/Hermes: both installation styles count.
+    hermes_ready = bool(h_skill_ok and (h_cfg_ok or (hermes_native and hermes_enabled)))
+    opencode_ready = bool((gskill_ok or lskill_ok) and (oc_cfg_ok or oc_native))
+    claude_ready = bool(c_skill_ok and c_cfg_ok)
     return {
-        "hermes_skill": h_skill.exists(),
+        "hermes_skill": h_skill_ok,
         "hermes_config": h_cfg_ok,
         "hermes_native": hermes_native,
+        "hermes_enabled": hermes_enabled,
+        "hermes_ready": hermes_ready,
         "hermes_plugin": (h / "plugins" / "bemtevi-popup" / "__init__.py").exists() or hermes_native,
-        "opencode_skill": gskill.exists() or lskill.exists(),
+        "opencode_skill": gskill_ok or lskill_ok,
         "opencode_config": oc_cfg_ok,
         "opencode_native": oc_native,
+        "opencode_ready": opencode_ready,
         "opencode_command": oc_cmd,
-        "claude_skill": (cdir / "skills" / "bemtevi" / "SKILL.md").exists(),
-        "claude_config": _json_mcp_has_bemtevi(claude_config_file()),
+        "claude_skill": c_skill_ok,
+        "claude_config": c_cfg_ok,
+        "claude_ready": claude_ready,
         "claude_command": (cdir / "commands" / "bemtevi.md").exists(),
     }
 

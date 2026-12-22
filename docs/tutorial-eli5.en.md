@@ -60,10 +60,10 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 **Close the terminal window and open it again** (so it learns the new path). If it still says `uv` is not recognized, run `uv tool update-shell` and reopen the terminal.
 
 ### Step 2 — Install bemtevi
-Paste this line. It downloads the ready-made release (v0.20.1):
+Paste this line. It downloads the ready-made release (v0.20.2):
 
 ```powershell
-uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.1/bemtevi-0.20.1-py3-none-any.whl"
+uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.2/bemtevi-0.20.2-py3-none-any.whl"
 ```
 
 Want the newest code from main instead?

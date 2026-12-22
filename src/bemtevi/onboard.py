@@ -166,6 +166,22 @@ def integration_status_prefix(target: str) -> str:
     return INTEGRATION_STATUS_KEYS.get(t, t)
 
 
+def integration_state(st: dict[str, Any], target: str) -> str:
+    """installed / partial / missing from integration_status(): native plugins count as configured."""
+    key = integration_status_prefix(target)
+    ok_skill = bool(st.get(f"{key}_skill"))
+    ok_cfg = bool(st.get(f"{key}_config"))
+    ok_native = bool(st.get(f"{key}_native"))
+    ready = st.get(f"{key}_ready")
+    if ready is None:
+        ready = ok_skill and (ok_cfg or ok_native)
+    if ready:
+        return "installed"
+    if ok_skill or ok_cfg or ok_native:
+        return "partial"
+    return "missing"
+
+
 def integration_detected(target: str) -> bool:
     cfg_dir = Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / "opencode"
     if target == "opencode":
@@ -577,19 +593,20 @@ class SetupApp:
             ok_skill, ok_cfg = bool(st.get(f"{key}_skill")), bool(st.get(f"{key}_config"))
             row = tk.Frame(f, bg=c("PANEL2"), padx=12, pady=8)
             row.pack(fill="x", pady=4)
-            var = tk.BooleanVar(value=integration_detected(target) or ok_skill)
+            ok_native = bool(st.get(f"{key}_native"))
+            var = tk.BooleanVar(value=integration_detected(target) or ok_skill or ok_cfg or ok_native)
             self._integ_vars[target] = var
             tk.Checkbutton(
                 row, text=INTEGRATION_LABELS[target], variable=var, bg=c("PANEL2"), fg=c("FG"), selectcolor=c("PANEL"),
                 activebackground=c("PANEL2"), activeforeground=c("FG"), font=("Segoe UI", 10, "bold"), anchor="w",
             ).pack(side="left")
-            state_code = "installed" if ok_skill and ok_cfg else ("partial" if ok_skill or ok_cfg else "missing")
+            state_code = integration_state(st, target)
             state_txt = {
                 "installed": T("instalado", "installed", "instalado"),
                 "partial": T("parcial", "partial", "parcial"),
                 "missing": T("não configurado", "not configured", "no configurado"),
             }[state_code]
-            color = c("OK") if ok_skill and ok_cfg else (c("WARN") if ok_skill or ok_cfg else c("DIM"))
+            color = c("OK") if state_code == "installed" else (c("WARN") if state_code == "partial" else c("DIM"))
             tk.Label(row, text=state_txt, bg=c("PANEL2"), fg=color, font=("Segoe UI", 9)).pack(side="right")
         self._build_hermes_profile_picker(f)
 

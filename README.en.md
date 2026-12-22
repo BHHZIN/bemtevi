@@ -13,7 +13,14 @@ any OpenAI-compatible endpoint).
 
 > 🐣 **New here? Start with the tutorial explained like you are five:** [`docs/tutorial-eli5.en.md`](docs/tutorial-eli5.en.md) · [Português](docs/tutorial-eli5.md)
 >
-> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.1/bemtevi-0.20.1-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.2/bemtevi-0.20.2-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+
+## v0.20.2 — OpenCode and Hermes Agent no longer show as “partial”
+
+- **Cause**: the “installed” state in Settings → Integrations only checked skill + **legacy MCP** entry; native setup installs a plugin and removes the old MCP entry, so OpenCode and Hermes stayed “partial” even when working.
+- **Fix**: `integration_status()` now has `hermes_enabled` and `*_ready` (skill + legacy MCP **or** native plugin; Hermes requires the plugin in `plugins.enabled`); `integration_state()` uses it and the checkbox is pre-checked; `bemtevi doctor` shows `habilitado=sim/não`.
+- **Hermes without `HERMES_HOME`**: status/setup now use the **active Hermes Desktop profile** (`operator` via `active-profile.json`) instead of `~/.hermes`.
+- **Tests/version**: new `tests/test_integration_status.py`; **303 tests passing**, wheel `bemtevi-0.20.2-py3-none-any.whl`.
 
 ## v0.20.1 — saving Settings no longer freezes the app
 
