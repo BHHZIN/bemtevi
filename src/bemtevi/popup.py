@@ -48,6 +48,7 @@ from .engines import (
 )
 from .runtime import Runtime
 from .ui import palette, tr
+from .ui import tr3 as T
 from .voice.continuous import ContinuousListener, SegmenterConfig, fold, is_stop, split_wake
 
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
@@ -123,7 +124,7 @@ def popup_control(command: str, timeout: float = 2.0) -> tuple[bool, str]:
     """
     p = _state_file()
     if not p.exists():
-        return False, "não está rodando"
+        return False, T("não está rodando", "not running", "no está en ejecución")
     try:
         info = json.loads(p.read_text(encoding="utf-8"))
         port, token = int(info["port"]), str(info["token"])
@@ -168,9 +169,9 @@ def ensure_popup(show: bool = True, quiet: bool = False, extra_args: list[str] |
             ok2, _reply2 = popup_control("status", timeout=0.4)
             if ok2:
                 return True, "bemtevi: popup aberto"
-        return False, "bemtevi: o popup não respondeu a tempo (veja se há outro processo travado)"
+        return False, T("bemtevi: o popup não respondeu a tempo (veja se há outro processo travado)", "bemtevi: the popup did not answer in time (check for another stuck process)", "bemtevi: el popup no respondió a tiempo (mira si hay otro proceso colgado)")
     except Exception as exc:
-        return False, f"bemtevi: não consegui abrir o popup ({exc})"
+        return False, T(f"bemtevi: não consegui abrir o popup ({exc})", f"bemtevi: could not open the popup ({exc})", f"bemtevi: no pude abrir el popup ({exc})")
 
 
 def _add_taskbar_tab(hwnd: int) -> bool:
@@ -690,7 +691,7 @@ class PopupChat(BaseHUD):
         self._orb_menu_obj.add_command(label=tr("tray.onboard"), command=lambda: self._spawn_cli("onboard"))
         self._orb_menu_obj.add_separator()
         self._orb_menu_obj.add_command(label=tr("tray.listen"), command=self._on_listen_hotkey)
-        self._orb_menu_obj.add_command(label=tr("tray.stop"), command=lambda: self._stop_current("Parado (orbe)"))
+        self._orb_menu_obj.add_command(label=tr("tray.stop"), command=lambda: self._stop_current(T("Parado (orbe)", "Stopped (orb)", "Detenido (orbe)")))
         self._orb_menu_obj.add_separator()
         self._orb_menu_obj.add_command(label=tr("tray.quit"), command=self._quit)
 
@@ -778,7 +779,7 @@ class PopupChat(BaseHUD):
             2, 4, anchor="nw", window=self.mini_entry, width=180, height=20,
         )
         self.mini_placeholder = tk.Label(
-            self.mini_input_canvas, text="Digite…", bg=BAR, fg=MUTED,
+            self.mini_input_canvas, text=T("Digite…", "Type…", "Escribe…"), bg=BAR, fg=MUTED,
             font=("Segoe UI", 9), anchor="w", cursor="xterm",
         )
         self.mini_placeholder.bind("<Button-1>", lambda _e: self._focus_mini_entry())
@@ -1096,7 +1097,7 @@ class PopupChat(BaseHUD):
         except Exception:
             empty = True
         if self.busy and empty:
-            self._stop_current("parado por você")
+            self._stop_current(T("parado por você", "stopped by you", "detenido por ti"))
         else:
             self._send_from_entry()
 
@@ -1190,7 +1191,7 @@ class PopupChat(BaseHUD):
     def _short_session(self, sid: str | None) -> str:
         s = str(sid or "").strip()
         if not s:
-            return "sessão nova"
+            return T("sessão nova", "new session", "sesión nueva")
         return s if len(s) <= 16 else s[:12] + "…"
 
     def _context_detail(self, *, full: bool = False) -> str:
@@ -1199,7 +1200,7 @@ class PopupChat(BaseHUD):
         if self.engine == "opencode":
             return f"{label} · {self._short_session(self.oc_session)}"
         if self.engine == "hermes":
-            prof = getattr(self, "hermes_profile", "") or os.path.basename((self.hermes_home or "").rstrip("/\\")) or "perfil padrão"
+            prof = getattr(self, "hermes_profile", "") or os.path.basename((self.hermes_home or "").rstrip("/\\")) or T("perfil padrão", "default profile", "perfil predeterminado")
             return f"{label} · {prof} · {self._short_session(self.hermes_session)}"
         if self.engine == "claude-code":
             return label
@@ -1327,8 +1328,8 @@ class PopupChat(BaseHUD):
             self._drawer_title.configure(text=title[:72])
             sub = {
                 "dive": str(self.planner or ""),
-                "opencode": str(self.cfg.get("popup.opencode_model", "") or "modo bemtevi · config isolada"),
-                "hermes": str(self.cfg.get("popup.hermes_toolsets", "") or "bemtevi") + " · modo bemtevi",
+                "opencode": str(self.cfg.get("popup.opencode_model", "") or T("modo bemtevi · config isolada", "bemtevi mode · isolated config", "modo bemtevi · config aislada")),
+                "hermes": str(self.cfg.get("popup.hermes_toolsets", "") or "bemtevi") + T(" · modo bemtevi", " · bemtevi mode", " · modo bemtevi"),
                 "claude-code": str(self.cfg.get("popup.claude_model", "") or "claude -p"),
                 "live": "realtime",
             }.get(self.engine, "")
@@ -1806,7 +1807,7 @@ class PopupChat(BaseHUD):
                 txt = txt[:33].rstrip("… ") + "…"
             if txt:
                 return txt
-        return "Digite…"
+        return T("Digite…", "Type…", "Escribe…")
 
     def _mini_orb_visual_state(self) -> str:
         if self._confirm_fut is not None and not self._confirm_fut.done():
@@ -2034,7 +2035,7 @@ class PopupChat(BaseHUD):
         except Exception:
             empty = True
         if self.busy and empty:
-            self._stop_current("parado por você")
+            self._stop_current(T("parado por você", "stopped by you", "detenido por ti"))
             self._paint_controls()
             return
         self._mini_send_from_entry()
@@ -2225,6 +2226,7 @@ class PopupChat(BaseHUD):
             host = self._tk.Frame(self._main, bg=BAR)
         except Exception:
             return
+        self._settings_lang = self._lang()
         for wdg in (
             getattr(self, "_drawer", None), getattr(self, "_composer", None), getattr(self, "_mini_frame", None),
         ):
@@ -2257,7 +2259,7 @@ class PopupChat(BaseHUD):
             except Exception:
                 pass
             try:
-                self._add_chip(f"não consegui abrir as configurações: {exc}", "chip_err")
+                self._add_chip(T(f"não consegui abrir as configurações: {exc}", f"could not open Settings: {exc}", f"no pude abrir la Configuración: {exc}"), "chip_err")
             except Exception:
                 pass
             return
@@ -2335,12 +2337,79 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         try:
-            self._set_status("Configuração salva · vale já no próximo turno", "ok")
+            self._set_status(T("Configuração salva · vale já no próximo turno", "Settings saved · applies on the next turn", "Configuración guardada · vale en el próximo turno"), "ok")
             self._schedule_idle_status(6000)
         except Exception:
             pass
         try:
             self._sync_presence()
+        except Exception:
+            pass
+        lang_now = self._lang()
+        if getattr(self, "_settings_lang", lang_now) != lang_now:
+            # Language changed: refresh the popup chrome right away and rebuild Settings in the new language.
+            self._settings_lang = lang_now
+            try:
+                self._apply_language_live()
+            except Exception:
+                pass
+            try:
+                self.root.after(40, self._reopen_settings_in_new_language)
+            except Exception:
+                pass
+
+    def _apply_language_live(self) -> None:
+        """Refresh the popup's own labels/menus after the UI language changed in Settings (no restart)."""
+        try:
+            self._set_pill(
+                self.btn_expand, tr("bar.collapse") if self.expanded else tr("bar.conversation"),
+                kind="normal", height=28, font_size=8,
+            )
+        except Exception:
+            pass
+        try:
+            self._sync_buttons()
+        except Exception:
+            pass
+        try:
+            self._update_drawer_header()
+        except Exception:
+            pass
+        try:
+            self.mini_placeholder.configure(text=T("Digite…", "Type…", "Escribe…"))
+        except Exception:
+            pass
+        try:
+            self._orb_menu_obj.entryconfigure(0, label=tr("bar.conversation"))
+            self._orb_menu_obj.entryconfigure(1, label=tr("speed.menu"))
+            self._orb_menu_obj.entryconfigure(3, label=tr("tray.console"))
+            self._orb_menu_obj.entryconfigure(4, label=tr("tray.settings"))
+            self._orb_menu_obj.entryconfigure(5, label=tr("tray.onboard"))
+            self._orb_menu_obj.entryconfigure(7, label=tr("tray.listen"))
+            self._orb_menu_obj.entryconfigure(8, label=tr("tray.stop"))
+            self._orb_menu_obj.entryconfigure(10, label=tr("tray.quit"))
+            self._main_menu_obj.entryconfigure(0, label=tr("bar.conversation") + " / " + tr("bar.collapse"))
+            self._main_menu_obj.entryconfigure(1, label=tr("speed.menu"))
+            self._main_menu_obj.entryconfigure(3, label=tr("tray.console"))
+            self._main_menu_obj.entryconfigure(4, label=tr("tray.settings"))
+            self._main_menu_obj.entryconfigure(5, label=tr("tray.onboard"))
+            self._main_menu_obj.entryconfigure(7, label=tr("bar.hide"))
+            self._main_menu_obj.entryconfigure(8, label=tr("tray.quit"))
+        except Exception:
+            pass
+        try:
+            if not self.busy and self._confirm_fut is None:
+                self._set_status(self._idle_hint(), "info")
+        except Exception:
+            pass
+        self._sync_presence()
+
+    def _reopen_settings_in_new_language(self) -> None:
+        if not getattr(self, "_settings_open", False):
+            return
+        try:
+            self._close_settings(restore=False)
+            self._open_settings()
         except Exception:
             pass
 
@@ -2458,7 +2527,7 @@ class PopupChat(BaseHUD):
     def _on_listen_hotkey(self) -> None:
         if self.engine == "live":
             if self._live is not None:
-                self._stop_current("Live parado (atalho)")
+                self._stop_current(T("Live parado (atalho)", "Live stopped (shortcut)", "Live detenido (atajo)"))
             else:
                 self._start_live()
             return
@@ -2472,7 +2541,7 @@ class PopupChat(BaseHUD):
                 close_fds=True, creationflags=(_DETACHED | _NEW_GROUP | _CREATE_NO_WINDOW) if IS_WINDOWS else 0,
             )
         except Exception as exc:
-            self._add_chip(f"não consegui abrir `bemtevi {' '.join(args)}`: {exc}", "chip_err")
+            self._add_chip(T(f"não consegui abrir `bemtevi {' '.join(args)}`: {exc}", f"could not open `bemtevi {' '.join(args)}`: {exc}", f"no pude abrir `bemtevi {' '.join(args)}`: {exc}"), "chip_err")
 
     def _tray_lang(self) -> str:
         from .ui import tr
@@ -2662,7 +2731,7 @@ class PopupChat(BaseHUD):
         return tr("bar.ready")
 
     def _start_listen_anim(self, base: str) -> None:
-        self._anim_base = base or "Ouvindo"
+        self._anim_base = base or T("Ouvindo", "Listening", "Escuchando")
         if getattr(self, "_anim_job", None) is None:
             self._anim_i = 0
             try:
@@ -2697,7 +2766,7 @@ class PopupChat(BaseHUD):
         self._status_seq = getattr(self, "_status_seq", 0) + 1
         color = {"info": MUTED, "working": ACCENT, "listening": "#ff6b6b", "ok": OK, "error": ERR, "confirm": WARN}.get(state, MUTED)
         if state == "listening":
-            self._start_listen_anim(str(text).split("(")[0].strip().rstrip("… .") or "Ouvindo")
+            self._start_listen_anim(str(text).split("(")[0].strip().rstrip("… .") or T("Ouvindo", "Listening", "Escuchando"))
         else:
             self._stop_listen_anim()
         t = str(text)
@@ -2844,9 +2913,10 @@ class PopupChat(BaseHUD):
         extra = ""
         if self.engine == "hermes" and (self.hermes_home or self.hermes_profile):
             prof = self.hermes_profile or os.path.basename(self.hermes_home.rstrip("/\\"))
-            extra = f" · perfil {prof}"
+            extra = T(f" · perfil {prof}", f" · profile {prof}", f" · perfil {prof}")
+        lb = T("bemtevi aberto neste contexto", "bemtevi opened in this context", "bemtevi abierto en este contexto")
         self._add_assistant(
-            f"— bemtevi aberto neste contexto: {ENGINE_LABEL.get(self.engine, self.engine)} · {self.cwd}{extra} —",
+            f"— {lb}: {ENGINE_LABEL.get(self.engine, self.engine)} · {self.cwd}{extra} —",
             tag="note",
         )
         self._sync_presence()
@@ -2868,7 +2938,7 @@ class PopupChat(BaseHUD):
         if eng == self.engine:
             return
         if self.busy:
-            self._add_chip("pare a tarefa atual antes de trocar de motor (■ parar ou Esc×2)", "chip_warn")
+            self._add_chip(T("pare a tarefa atual antes de trocar de motor (■ parar ou Esc×2)", "stop the current task before switching engines (■ stop or Esc×2)", "detén la tarea actual antes de cambiar de motor (■ parar o Esc×2)"), "chip_warn")
             return
         profile_note = ""
         if eng == "hermes":
@@ -2876,8 +2946,8 @@ class PopupChat(BaseHUD):
                 _hh, nm = self._refresh_hermes_profile()
                 if nm:
                     src = getattr(self, "_hermes_profile_source", "auto")
-                    suffix = "" if src == "explicit" else (" (escolhido)" if src == "config" else " (auto)")
-                    profile_note = f" · perfil {nm}{suffix}"
+                    suffix = "" if src == "explicit" else (T(" (escolhido)", " (chosen)", " (elegido)") if src == "config" else " (auto)")
+                    profile_note = T(f" · perfil {nm}{suffix}", f" · profile {nm}{suffix}", f" · perfil {nm}{suffix}")
             except Exception:
                 pass
         self.engine = eng
@@ -2887,7 +2957,7 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         self._refresh_engine_ui()
-        self._add_assistant(f"— motor: {ENGINE_LABEL.get(eng, eng)}{profile_note} —", tag="note")
+        self._add_assistant(T(f"— motor: {ENGINE_LABEL.get(eng, eng)}{profile_note} —", f"— engine: {ENGINE_LABEL.get(eng, eng)}{profile_note} —", f"— motor: {ENGINE_LABEL.get(eng, eng)}{profile_note} —"), tag="note")
         if eng == "live":
             self._start_live()
         try:
@@ -2921,7 +2991,7 @@ class PopupChat(BaseHUD):
         elif self._listening:
             self.q.put(("cancel_record", None))
         elif self.busy:
-            self._stop_current("parado por você (Esc)")
+            self._stop_current(T("parado por você (Esc)", "stopped by you (Esc)", "detenido por ti (Esc)"))
         elif getattr(self, "mini", False) and getattr(self, "_mini_open", False):
             self._mini_pinned = False
             self._mini_hover = False
@@ -2943,7 +3013,7 @@ class PopupChat(BaseHUD):
         if not text:
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
-            self._add_chip("responda a confirmação primeiro (Enter = sim, Esc = não)", "chip_warn")
+            self._add_chip(T("responda a confirmação primeiro (Enter = sim, Esc = não)", "answer the confirmation first (Enter = yes, Esc = no)", "responde primero a la confirmación (Enter = sí, Esc = no)"), "chip_warn")
             return
         try:
             self.entry.delete("1.0", "end")
@@ -2960,12 +3030,12 @@ class PopupChat(BaseHUD):
             return
         if is_stop(text):
             if self.busy or self._listening or self._transcribing:
-                self._stop_current("Parado (voz)")
+                self._stop_current(T("Parado (voz)", "Stopped (voice)", "Detenido (voz)"))
             else:
-                self._set_status("nada para parar", "info")
+                self._set_status(T("nada para parar", "nothing to stop", "nada que detener"), "info")
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
-            self._add_chip("responda a confirmação primeiro (Enter = sim, Esc = não)", "chip_warn")
+            self._add_chip(T("responda a confirmação primeiro (Enter = sim, Esc = não)", "answer the confirmation first (Enter = yes, Esc = no)", "responde primero a la confirmación (Enter = sí, Esc = no)"), "chip_warn")
             return
         rt = getattr(self, "rt", None)
         if rt is not None and rt.human_paused.is_set():
@@ -2993,7 +3063,7 @@ class PopupChat(BaseHUD):
                     self._live_pending_text = text
                 return
             if self.busy:
-                self._add_chip("ocupado — aguarde terminar ou clique em ■ parar", "chip_warn")
+                self._add_chip(T("ocupado — aguarde terminar ou clique em ■ parar", "busy — wait for it to finish or click ■ stop", "ocupado — espera a que termine o pulsa ■ parar"), "chip_warn")
                 return
             self._add_user(text)
             self.busy = True
@@ -3008,11 +3078,11 @@ class PopupChat(BaseHUD):
                 self._add_user(text)
                 try:
                     self._active_runner.inject_user_update(text)
-                    self._add_chip("↪ redirecionando a tarefa em andamento…", "chip_warn")
+                    self._add_chip(T("↪ redirecionando a tarefa em andamento…", "↪ steering the running task…", "↪ redirigiendo la tarea en curso…"), "chip_warn")
                 except Exception:
                     pass
                 return
-            self._add_chip("ocupado — aguarde terminar ou clique em ■ parar", "chip_warn")
+            self._add_chip(T("ocupado — aguarde terminar ou clique em ■ parar", "busy — wait for it to finish or click ■ stop", "ocupado — espera a que termine o pulsa ■ parar"), "chip_warn")
             return
         self._add_user(text)
         self.busy = True
@@ -3030,7 +3100,7 @@ class PopupChat(BaseHUD):
     # ------------------------------------------------------------------ dive engine
     def _start_dive(self, text: str) -> None:
         self._dive_goal_text = text
-        self._set_status("bemtevi pensando…", "working")
+        self._set_status(T("bemtevi pensando…", "bemtevi thinking…", "bemtevi pensando…"), "working")
 
         def cb(ev: dict[str, Any]) -> None:
             self.q.put(("dive_event", ev))
@@ -3043,22 +3113,22 @@ class PopupChat(BaseHUD):
             )
         except Exception as exc:
             self._finish_busy()
-            self._set_status("falhou ao iniciar", "error")
-            self._add_assistant(f"erro ao iniciar a tarefa: {type(exc).__name__}: {exc}", "error")
+            self._set_status(T("falhou ao iniciar", "failed to start", "falló al iniciar"), "error")
+            self._add_assistant(T(f"erro ao iniciar a tarefa: {type(exc).__name__}: {exc}", f"error starting the task: {type(exc).__name__}: {exc}", f"error al iniciar la tarea: {type(exc).__name__}: {exc}"), "error")
             return
         if res.get("status") == "failed" and not res.get("task_id"):
             self._finish_busy()
-            msg = str(res.get("summary", "falha ao iniciar"))
-            self._set_status("falhou ao iniciar", "error")
-            self._add_assistant("não consegui iniciar: " + msg, "error")
+            msg = str(res.get("summary", T("falha ao iniciar", "failed to start", "falló al iniciar")))
+            self._set_status(T("falhou ao iniciar", "failed to start", "falló al iniciar"), "error")
+            self._add_assistant(T("não consegui iniciar: ", "could not start: ", "no pude iniciar: ") + msg, "error")
             if "consent" in msg.lower() or "consentimento" in msg.lower():
-                self._add_chip("dica: rode `bemtevi consent --yes` uma vez (ou inicie o popup com --yes)", "chip_warn")
+                self._add_chip(T("dica: rode `bemtevi consent --yes` uma vez (ou inicie o popup com --yes)", "tip: run `bemtevi consent --yes` once (or start the popup with --yes)", "consejo: ejecuta `bemtevi consent --yes` una vez (o inicia el popup con --yes)"), "chip_warn")
             return
         tid = res.get("task_id")
         self._active_task_id = tid
         task = self.rt.tasks.get(tid) if tid else None
         self._active_runner = task.runner if task else None
-        self._add_chip(f"tarefa {tid} · {self.planner}", "chip")
+        self._add_chip(T(f"tarefa {tid} · {self.planner}", f"task {tid} · {self.planner}", f"tarea {tid} · {self.planner}"), "chip")
         self._sync_buttons()
 
     def _on_dive_event(self, ev: dict[str, Any]) -> None:
@@ -3076,14 +3146,14 @@ class PopupChat(BaseHUD):
                 self._add_chip(f"dry-run · {raw}")
             elif ev.get("denied"):
                 detail = str(ev.get("detail", ""))
-                if "confirmação" in detail.lower():
-                    self._add_chip(f"não confirmado · {raw}", "chip_warn")
+                if "confirmação" in detail.lower() or "confirmation" in detail.lower():
+                    self._add_chip(T(f"não confirmado · {raw}", f"not confirmed · {raw}", f"no confirmado · {raw}"), "chip_warn")
                 else:
-                    self._add_chip(f"negado · {raw} — {detail[:70]}", "chip_warn")
+                    self._add_chip(T(f"negado · {raw} — {detail[:70]}", f"denied · {raw} — {detail[:70]}", f"negado · {raw} — {detail[:70]}"), "chip_warn")
             elif ev.get("ok"):
                 self._add_chip(f"› {raw} · ok {int(ev.get('ms', 0))}ms", "chip_ok")
             else:
-                self._add_chip(f"falhou · {raw} — {str(ev.get('detail', ''))[:80]}", "chip_err")
+                self._add_chip(T(f"falhou · {raw} — {str(ev.get('detail', ''))[:80]}", f"failed · {raw} — {str(ev.get('detail', ''))[:80]}", f"falló · {raw} — {str(ev.get('detail', ''))[:80]}"), "chip_err")
         elif t == "note":
             self._add_chip(str(ev.get("text", ""))[:160], "chip")
         elif t == "error":
@@ -3105,15 +3175,15 @@ class PopupChat(BaseHUD):
                         except Exception:
                             pass
                 elif summary:
-                    self._add_chip("✓ concluído", "chip_ok")
-                self._set_status("concluído", "ok")
+                    self._add_chip(T("✓ concluído", "✓ done", "✓ completado"), "chip_ok")
+                self._set_status(T("concluído", "done", "completado"), "ok")
             elif status == "failed":
                 if summary and not self._turn_error:
                     self._add_assistant(summary, "error")
-                self._set_status("falhou", "error")
+                self._set_status(T("falhou", "failed", "falló"), "error")
             else:
-                self._add_chip(summary or "parado", "chip_warn")
-                self._set_status("parado", "info")
+                self._add_chip(summary or T("parado", "stopped", "detenido"), "chip_warn")
+                self._set_status(T("parado", "stopped", "detenido"), "info")
             self._last_say = ""
             if status in ("done", "failed") and self._dive_goal_text:
                 goal_txt = self._dive_goal_text[:160].replace('"', "'")
@@ -3132,7 +3202,7 @@ class PopupChat(BaseHUD):
             exe = find_exe("hermes")
             if not exe:
                 self._finish_busy()
-                self._add_assistant("não encontrei o comando `hermes` no PATH. Instale/abra o Hermes ou use o motor Dive.", "error")
+                self._add_assistant(T("não encontrei o comando `hermes` no PATH. Instale/abra o Hermes ou use o motor Dive.", "I could not find the `hermes` command in PATH. Install/open Hermes or use the Dive engine.", "no encontré el comando `hermes` en el PATH. Instala/abre Hermes o usa el motor Dive."), "error")
                 return
             try:
                 self._refresh_hermes_profile()
@@ -3151,7 +3221,7 @@ class PopupChat(BaseHUD):
             exe = find_exe("claude")
             if not exe:
                 self._finish_busy()
-                self._add_assistant("não encontrei o comando `claude` no PATH. Instale/abra o Claude Code ou use o motor Dive.", "error")
+                self._add_assistant(T("não encontrei o comando `claude` no PATH. Instale/abra o Claude Code ou use o motor Dive.", "I could not find the `claude` command in PATH. Install/open Claude Code or use the Dive engine.", "no encontré el comando `claude` en el PATH. Instala/abre Claude Code o usa el motor Dive."), "error")
                 return
             self._claude_used_continue = bool(self.claude_started)
             cmd = build_claude_code_command(
@@ -3165,7 +3235,7 @@ class PopupChat(BaseHUD):
             exe = find_exe("opencode")
             if not exe:
                 self._finish_busy()
-                self._add_assistant("não encontrei o comando `opencode` no PATH. Use o motor Dive ou o chat do OpenCode com @bemtevi.", "error")
+                self._add_assistant(T("não encontrei o comando `opencode` no PATH. Use o motor Dive ou o chat do OpenCode com @bemtevi.", "I could not find the `opencode` command in PATH. Use the Dive engine or the OpenCode chat with @bemtevi.", "no encontré el comando `opencode` en el PATH. Usa el motor Dive o el chat de OpenCode con @bemtevi."), "error")
                 return
             prompt = bemtevi_mode_prompt(text)
             pure = bool(self.cfg.get("popup.opencode_pure", True))
@@ -3174,7 +3244,7 @@ class PopupChat(BaseHUD):
                     mode_env = prepare_opencode_engine(self.cfg, planner=self.planner)
                     pure = False
                 except Exception as exc:
-                    self._add_chip(f"modo bemtevi do OpenCode indisponível ({type(exc).__name__}); usando --pure", "chip_warn")
+                    self._add_chip(T(f"modo bemtevi do OpenCode indisponível ({type(exc).__name__}); usando --pure", f"OpenCode bemtevi mode unavailable ({type(exc).__name__}); using --pure", f"modo bemtevi de OpenCode no disponible ({type(exc).__name__}); usando --pure"), "chip_warn")
                     mode_env = {}
                     pure = bool(self.cfg.get("popup.opencode_pure", True))
             cmd = build_opencode_command(
@@ -3203,14 +3273,14 @@ class PopupChat(BaseHUD):
         self._engine_run = run
         sid_txt = ""
         if kind == "hermes" and self.hermes_session:
-            sid_txt = "sessão " + self.hermes_session
+            sid_txt = T("sessão ", "session ", "sesión ") + self.hermes_session
         elif kind == "opencode" and self.oc_session:
-            sid_txt = "sessão " + self.oc_session
-        mode_txt = sid_txt or ("continuação" if kind == "claude-code" and self._claude_used_continue else "nova sessão")
-        ctx_note = f"{label} · {mode_txt} · projeto {self.cwd}"
+            sid_txt = T("sessão ", "session ", "sesión ") + self.oc_session
+        mode_txt = sid_txt or (T("continuação", "continue", "continuación") if kind == "claude-code" and self._claude_used_continue else T("nova sessão", "new session", "sesión nueva"))
+        ctx_note = T(f"{label} · {mode_txt} · projeto {self.cwd}", f"{label} · {mode_txt} · project {self.cwd}", f"{label} · {mode_txt} · proyecto {self.cwd}")
         if kind == "hermes" and (self.hermes_profile or self.hermes_home):
             prof = self.hermes_profile or os.path.basename(self.hermes_home.rstrip("/\\"))
-            ctx_note += f" · perfil {prof}"
+            ctx_note += T(f" · perfil {prof}", f" · profile {prof}", f" · perfil {prof}")
         self._add_chip(ctx_note, "chip")
         run.start()
         self._sync_buttons()
@@ -3249,24 +3319,24 @@ class PopupChat(BaseHUD):
         elif t == "error":
             self._turn_error = True
             self._end_stream()
-            msg = str(ev.get("text", "erro"))[:500]
+            msg = str(ev.get("text", T("erro", "error", "error")))[:500]
             self._add_assistant(msg, "error")
-            self._set_status("erro do motor — veja a conversa", "error")
+            self._set_status(T("erro do motor — veja a conversa", "engine error — see the conversation", "error del motor — mira la conversación"), "error")
             cap = getattr(self, "_caption", None)
             if cap is not None:
                 try:
-                    cap.say("erro: " + msg[:140])
+                    cap.say(T("erro: ", "error: ", "error: ") + msg[:140])
                 except Exception:
                     pass
             low = msg.lower()
             if any(k in low for k in ("api key", "api_key", "unauthorized", "expired", "invalid key", "401")):
                 self._add_chip(
-                    "dica: renove/atualize a chave do provedor no harness (ex.: OpenCode Console) ou troque de motor na barra (ex.: Hermes)",
+                    T("dica: renove/atualize a chave do provedor no harness (ex.: OpenCode Console) ou troque de motor na barra (ex.: Hermes)", "tip: renew/update the provider key in the harness (e.g. OpenCode Console) or switch engines in the bar (e.g. Hermes)", "consejo: renueva/actualiza la clave del proveedor en el harness (p. ej. OpenCode Console) o cambia de motor en la barra (p. ej. Hermes)"),
                     "chip_warn",
                 )
             elif "unexpected server error" in low:
                 self._add_chip(
-                    "dica: o motor OpenCode isolado falhou; tente de novo ou troque de motor (Dive/Hermes)",
+                    T("dica: o motor OpenCode isolado falhou; tente de novo ou troque de motor (Dive/Hermes)", "tip: the isolated OpenCode engine failed; try again or switch engines (Dive/Hermes)", "consejo: el motor OpenCode aislado falló; inténtalo de nuevo o cambia de motor (Dive/Hermes)"),
                     "chip_warn",
                 )
         elif t == "exit":
@@ -3285,7 +3355,7 @@ class PopupChat(BaseHUD):
                     self.oc_session = str(sid)
                 if new_sid:
                     self._update_drawer_header()
-                    self._add_chip(f"sessão {sid} · {self.cwd}", "chip")
+                    self._add_chip(T(f"sessão {sid} · {self.cwd}", f"session {sid} · {self.cwd}", f"sesión {sid} · {self.cwd}"), "chip")
             code = int(ev.get("code", 0))
             if (
                 kind == "claude-code" and code != 0 and self._claude_used_continue and not cancelled
@@ -3296,27 +3366,27 @@ class PopupChat(BaseHUD):
                 self.claude_started = False
                 self._claude_used_continue = False
                 self._engine_run = None
-                self._add_chip("Claude Code: sem sessão anterior; iniciando nova…", "chip_warn")
+                self._add_chip(T("Claude Code: sem sessão anterior; iniciando nova…", "Claude Code: no previous session; starting a new one…", "Claude Code: sin sesión anterior; iniciando una nueva…"), "chip_warn")
                 self._start_engine("claude-code", self._engine_input_text)
                 return
             if cancelled:
-                self._add_chip("parado", "chip_warn")
-                self._set_status("parado", "info")
+                self._add_chip(T("parado", "stopped", "detenido"), "chip_warn")
+                self._set_status(T("parado", "stopped", "detenido"), "info")
             elif code != 0 and not self._turn_error:
                 tail = " | ".join(ev.get("tail") or [])[:220]
-                msg = f"{ENGINE_LABEL[kind]} saiu com código {code}" + (f": {tail}" if tail else "")
+                msg = T(f"{ENGINE_LABEL[kind]} saiu com código {code}", f"{ENGINE_LABEL[kind]} exited with code {code}", f"{ENGINE_LABEL[kind]} salió con código {code}") + (f": {tail}" if tail else "")
                 if kind == "opencode":
-                    msg += " — se o CLI do OpenCode estiver com problema, use o motor Hermes ou o botão do bemtevi."
+                    msg += T(" — se o CLI do OpenCode estiver com problema, use o motor Hermes ou o botão do bemtevi.", " — if the OpenCode CLI is having trouble, use the Hermes engine or the bemtevi button.", " — si el CLI de OpenCode tiene problemas, usa el motor Hermes o el botón de bemtevi.")
                 self._add_assistant(msg, "error")
-                self._set_status("falhou — veja a conversa", "error")
+                self._set_status(T("falhou — veja a conversa", "failed — see the conversation", "falló — mira la conversación"), "error")
             elif kind in ("opencode", "claude-code") and not self._turn_text.strip() and not self._turn_error:
-                self._add_chip(f"{ENGINE_LABEL[kind]} terminou sem texto de resposta", "chip")
+                self._add_chip(T(f"{ENGINE_LABEL[kind]} terminou sem texto de resposta", f"{ENGINE_LABEL[kind]} finished without a text reply", f"{ENGINE_LABEL[kind]} terminó sin texto de respuesta"), "chip")
             cap = getattr(self, "_caption", None)
             final_text = (self._last_engine_text or self._turn_text or "").strip()
             if code == 0 and not cancelled and not self._turn_error:
                 if kind == "claude-code":
                     self.claude_started = True
-                self._set_status(f"concluído · {self._context_summary()}", "ok")
+                self._set_status(T(f"concluído · {self._context_summary()}", f"done · {self._context_summary()}", f"completado · {self._context_summary()}"), "ok")
                 if cap is not None:
                     try:
                         cap.finish(final_text or None)
@@ -3465,7 +3535,7 @@ class PopupChat(BaseHUD):
         self._hide_subtitle()
         if error:
             self._set_status(f"Live: {error[:70]}", "error")
-            self._add_chip(f"Live indisponível: {error[:140]}", "chip_err")
+            self._add_chip(T(f"Live indisponível: {error[:140]}", f"Live unavailable: {error[:140]}", f"Live no disponible: {error[:140]}"), "chip_err")
         else:
             self._set_status("Live encerrado", "info")
         if self.busy:
@@ -3488,16 +3558,16 @@ class PopupChat(BaseHUD):
                     sess.pause_for_human(reason or "physical_input")
                 except Exception:
                     pass
-            self._add_chip("✋ você assumiu o controle — agente pausado (diga “continuar” ou ▶ para retomar)", "chip_warn")
-            self._set_status("pausado — você está no controle (diga “continuar” ou ▶)", "confirm")
+            self._add_chip(T("✋ você assumiu o controle — agente pausado (diga “continuar” ou ▶ para retomar)", "✋ you took over — agent paused (say “continue” or ▶ to resume)", "✋ tomaste el control — agente en pausa (di “continuar” o ▶ para retomar)"), "chip_warn")
+            self._set_status(T("pausado — você está no controle (diga “continuar” ou ▶)", "paused — you are in control (say “continue” or ▶)", "en pausa — tienes el control (di “continuar” o ▶)"), "confirm")
         else:
             if reason == "stopped":
                 return
-            self._add_chip("▶ retomando…", "chip_ok")
+            self._add_chip(T("▶ retomando…", "▶ resuming…", "▶ retomando…"), "chip_ok")
             if self._live is not None and getattr(self._live, "_started", False):
-                self._set_status("ao vivo — fale ou digite (■ parar encerra)", "working")
+                self._set_status(T("ao vivo — fale ou digite (■ parar encerra)", "live — talk or type (■ stop ends it)", "en vivo — habla o escribe (■ parar termina)"), "working")
             else:
-                self._set_status("retomando…", "working")
+                self._set_status(T("retomando…", "resuming…", "retomando…"), "working")
         try:
             self._sync_buttons()
         except Exception:
@@ -3511,10 +3581,10 @@ class PopupChat(BaseHUD):
         if t == "ready":
             self._live_ready = True
             self._add_chip(
-                f"🎙 Live conectado · {ev.get('provider')}:{ev.get('model')} — fale à vontade ou digite (■ parar encerra)",
+                T(f"🎙 Live conectado · {ev.get('provider')}:{ev.get('model')} — fale à vontade ou digite (■ parar encerra)", f"🎙 Live connected · {ev.get('provider')}:{ev.get('model')} — talk freely or type (■ stop ends it)", f"🎙 Live conectado · {ev.get('provider')}:{ev.get('model')} — habla con libertad o escribe (■ parar termina)"),
                 "chip_ok",
             )
-            self._set_status("ao vivo — fale ou digite (■ parar encerra)", "working")
+            self._set_status(T("ao vivo — fale ou digite (■ parar encerra)", "live — talk or type (■ stop ends it)", "en vivo — habla o escribe (■ parar termina)"), "working")
             try:
                 self._show(expand=False)
             except Exception:
@@ -3556,7 +3626,7 @@ class PopupChat(BaseHUD):
             self._live_user_buf = ""
             self._hide_subtitle()
             if self._live is not None:
-                self._set_status("ao vivo — fale ou digite (■ parar encerra)", "working")
+                self._set_status(T("ao vivo — fale ou digite (■ parar encerra)", "live — talk or type (■ stop ends it)", "en vivo — habla o escribe (■ parar termina)"), "working")
         elif t == "interrupted":
             if self._stream_open or self._live_stream_open:
                 self._end_stream()
@@ -3564,7 +3634,7 @@ class PopupChat(BaseHUD):
             self._live_stream_open = False
             self._live_user_buf = ""
             self._hide_subtitle()
-            self._set_status("interrompido — ouvindo… (barge-in)", "listening")
+            self._set_status(T("interrompido — ouvindo… (barge-in)", "interrupted — listening… (barge-in)", "interrumpido — escuchando… (barge-in)"), "listening")
         elif t == "action":
             kind = str(ev.get("kind") or "")
             st = str(ev.get("status") or "")
@@ -3576,7 +3646,12 @@ class PopupChat(BaseHUD):
                     tag = "chip_err" if st == "failed" else "chip_warn"
                     self._add_chip(f"› {raw} · {st}" + (f" · {detail[:50]}" if detail else ""), tag)
             else:
-                icons = {"ok": "ok", "dry-run": "dry-run", "denied": "negado", "failed": "falhou", "invalid": "inválido"}
+                icons = {
+                    "ok": "ok", "dry-run": "dry-run",
+                    "denied": T("negado", "denied", "negado"),
+                    "failed": T("falhou", "failed", "falló"),
+                    "invalid": T("inválido", "invalid", "inválido"),
+                }
                 icon = icons.get(st, st)
                 tag = "chip_ok" if st == "ok" else ("chip_warn" if st in ("denied", "dry-run", "invalid") else "chip_err")
                 self._add_chip(
@@ -3623,7 +3698,9 @@ class PopupChat(BaseHUD):
         self._sync_listen_pause()
         self._sync_presence()
 
-    def _stop_current(self, reason: str = "parado") -> None:
+    def _stop_current(self, reason: str | None = None) -> None:
+        if reason is None:
+            reason = T("parado", "stopped", "detenido")
         rt = getattr(self, "rt", None)
         if rt is not None:
             try:
@@ -3692,8 +3769,8 @@ class PopupChat(BaseHUD):
         if not self.busy:
             return
         self._end_stream()
-        self._add_chip("parado", "chip_warn")
-        self._set_status("parado", "info")
+        self._add_chip(T("parado", "stopped", "detenido"), "chip_warn")
+        self._set_status(T("parado", "stopped", "detenido"), "info")
         self._engine_run = None
         self._engine_retried = False
         self._last_engine_text = ""
@@ -3709,7 +3786,7 @@ class PopupChat(BaseHUD):
 
     def _new_chat(self) -> None:
         if self.busy:
-            self._add_chip("pare a tarefa atual antes de iniciar uma nova conversa", "chip_warn")
+            self._add_chip(T("pare a tarefa atual antes de iniciar uma nova conversa", "stop the current task before starting a new chat", "detén la tarea actual antes de iniciar una conversa nueva"), "chip_warn")
             return
         if getattr(self, "_settings_open", False):
             self._close_settings(restore=True)
@@ -3725,7 +3802,7 @@ class PopupChat(BaseHUD):
         self._early_started = False
         self._early_text = ""
         self._clear_transcript()
-        self._add_assistant("Nova conversa. O que você quer fazer?", tag="note")
+        self._add_assistant(T("Nova conversa. O que você quer fazer?", "New chat. What do you want to do?", "Conversa nueva. ¿Qué quieres hacer?"), tag="note")
         self._refresh_engine_ui()
         try:
             self.entry.focus_set()
@@ -3751,10 +3828,10 @@ class PopupChat(BaseHUD):
             box, text="", bg="#2b2000", fg="#fff4d6", font=("Segoe UI", 10, "bold"), justify="left", anchor="w", wraplength=360,
         )
         self._confirm_lbl2.pack(side="left", fill="x", expand=True)
-        no_b = tk.Label(box, text="Não (Esc)", bg="#2a2d35", fg=FG, font=("Segoe UI", 8), padx=8, pady=4, cursor="hand2")
+        no_b = tk.Label(box, text=T("Não (Esc)", "No (Esc)", "No (Esc)"), bg="#2a2d35", fg=FG, font=("Segoe UI", 8), padx=8, pady=4, cursor="hand2")
         no_b.pack(side="right", padx=(8, 0))
         no_b.bind("<Button-1>", lambda _e: self._resolve_confirm(False))
-        yes_b = tk.Label(box, text="Sim (Enter)", bg=ACCENT, fg="#201600", font=("Segoe UI", 8, "bold"), padx=8, pady=4, cursor="hand2")
+        yes_b = tk.Label(box, text=T("Sim (Enter)", "Yes (Enter)", "Sí (Enter)"), bg=ACCENT, fg="#201600", font=("Segoe UI", 8, "bold"), padx=8, pady=4, cursor="hand2")
         yes_b.pack(side="right", padx=(8, 0))
         yes_b.bind("<Button-1>", lambda _e: self._resolve_confirm(True))
         for widget in (win, outer, box, self._confirm_lbl2, self._confirm_ring, no_b, yes_b):
@@ -3804,12 +3881,12 @@ class PopupChat(BaseHUD):
         try:
             if self._confirm_paused:
                 rem_f = max(0.0, self._confirm_remaining)
-                clock = f"⏸ {int(-(-rem_f // 1))}s pausado"
+                clock = f"⏸ {int(-(-rem_f // 1))}s " + T("pausado", "paused", "en pausa")
             else:
                 rem_f = max(0.0, self._confirm_deadline - time.time())
                 clock = f"⏱ {int(-(-rem_f // 1))}s"
             if self._confirm_lbl2 is not None:
-                self._confirm_lbl2.configure(text=f"Confirmar? {self._confirm_text}  ·  voz: sim/não  ·  {clock}")
+                self._confirm_lbl2.configure(text=T(f"Confirmar? {self._confirm_text}  ·  voz: sim/não  ·  {clock}", f"Confirm? {self._confirm_text}  ·  voice: yes/no  ·  {clock}", f"¿Confirmar? {self._confirm_text}  ·  voz: sí/no  ·  {clock}"))
             cv = self._confirm_ring
             if cv is not None:
                 cv.delete("all")
@@ -3878,7 +3955,7 @@ class PopupChat(BaseHUD):
             self._exclude_capture(win)
         except Exception:
             pass
-        self._set_status("aguardando confirmação…", "confirm")
+        self._set_status(T("aguardando confirmação…", "waiting for confirmation…", "esperando confirmación…"), "confirm")
         if self._confirm_tick_job is not None:
             try:
                 self.root.after_cancel(self._confirm_tick_job)
@@ -3927,13 +4004,13 @@ class PopupChat(BaseHUD):
                     max_seconds=float(self.cfg.get("voice.max_record_s", 30)),
                 )
             except Exception as exc:
-                self._set_status(f"microfone indisponível: {exc}", "error")
+                self._set_status(T(f"microfone indisponível: {exc}", f"microphone unavailable: {exc}", f"micrófono no disponible: {exc}"), "error")
                 return
         self._listening = True
         self._interrupt_speech()
         self._sync_listen_pause()
         self._show(expand=False)
-        self._set_status("Ouvindo… solte para enviar (Esc cancela)", "listening")
+        self._set_status(T("Ouvindo… solte para enviar (Esc cancela)", "Listening… release to send (Esc cancels)", "Escuchando… suelta para enviar (Esc cancela)"), "listening")
         try:
             self._paint_controls()
         except Exception:
@@ -3985,7 +4062,7 @@ class PopupChat(BaseHUD):
             self._paint_controls()
         except Exception:
             pass
-        self._set_status("gravação cancelada", "info")
+        self._set_status(T("gravação cancelada", "recording cancelled", "grabación cancelada"), "info")
         self._sync_listen_pause()
         self._refresh_engine_ui()
 
@@ -4053,7 +4130,7 @@ class PopupChat(BaseHUD):
                         pad = "=" * (-len(arg) % 4)
                         payload = json.loads(base64.urlsafe_b64decode((arg + pad).encode("ascii")).decode("utf-8"))
                         if not isinstance(payload, dict):
-                            raise ValueError("payload inválido")
+                            raise ValueError(T("payload inválido", "invalid payload", "payload inválido"))
                     except Exception as exc:
                         conn.sendall(f"err payload ({type(exc).__name__})\n".encode())
                         return
@@ -4189,12 +4266,12 @@ class PopupChat(BaseHUD):
                     self._handle(kind, payload)
                 except Exception as exc:  # keep UI alive on a single bad event
                     try:
-                        self._add_chip(f"erro interno do popup: {exc}", "chip_err")
+                        self._add_chip(T(f"erro interno do popup: {exc}", f"internal popup error: {exc}", f"error interno del popup: {exc}"), "chip_err")
                     except Exception:
                         pass
         except Exception as exc:
             try:
-                self._add_assistant(f"erro interno do popup: {exc}", "error")
+                self._add_assistant(T(f"erro interno do popup: {exc}", f"internal popup error: {exc}", f"error interno del popup: {exc}"), "error")
             except Exception:
                 pass
         if not self._closed:
@@ -4236,7 +4313,7 @@ class PopupChat(BaseHUD):
             self._spawn_cli('onboard')
         elif kind == "tray_stop":
             self._cancel_record()
-            self._stop_current('Parado (tray)')
+            self._stop_current(T("Parado (tray)", "Stopped (tray)", "Detenido (bandeja)"))
         elif kind == "remote_status":
             self._on_remote_status(payload[0], payload[1])
         elif kind == "remote_annotate":
@@ -4265,16 +4342,16 @@ class PopupChat(BaseHUD):
             except Exception:
                 pass
             self._set_status(str(payload)[:120], "error")
-            self._add_assistant(f"voz: {payload}", "error")
+            self._add_assistant(T(f"voz: {payload}", f"voice: {payload}", f"voz: {payload}"), "error")
             self._sync_listen_pause()
         elif kind == "speech_start":
             self._partial_sent = False
             self._last_partial_text = ""
             if self._interrupt_speech():
                 self._arm_followup()
-                self._set_status("Ouvindo… (interrompeu a fala)", "listening")
+                self._set_status(T("Ouvindo… (interrompeu a fala)", "Listening… (interrupted speech)", "Escuchando… (interrumpió el habla)"), "listening")
             else:
-                self._set_status("Ouvindo…", "listening")
+                self._set_status(T("Ouvindo…", "Listening…", "Escuchando…"), "listening")
         elif kind == "continuous_text":
             self._on_continuous_text(str(payload or ""))
         elif kind == "continuous_partial_text":
@@ -4288,7 +4365,7 @@ class PopupChat(BaseHUD):
             text = str(payload or "").strip()
             self._sync_listen_pause()
             if not text:
-                self._set_status("não entendi — tente de novo", "error")
+                self._set_status(T("não entendi — tente de novo", "I did not catch that — try again", "no entendí — inténtalo de nuevo"), "error")
                 return
             self._set_status(f'🎤 "{text[:70]}"', "info")
             self._send(text)
@@ -4302,7 +4379,7 @@ class PopupChat(BaseHUD):
                 self._apply_open_context(dict(payload or {}))
             except Exception as exc:
                 try:
-                    self._set_status(f"bemtevi: falha ao abrir contexto ({exc})", "error")
+                    self._set_status(T(f"bemtevi: falha ao abrir contexto ({exc})", f"bemtevi: failed to open context ({exc})", f"bemtevi: fallo al abrir el contexto ({exc})"), "error")
                 except Exception:
                     pass
         elif kind == "ctl_mini":
@@ -4340,7 +4417,7 @@ class PopupChat(BaseHUD):
         elif kind == "toggle":
             self._toggle_key()
         elif kind == "kill":
-            self._stop_current("Parado (Esc×2)")
+            self._stop_current(T("Parado (Esc×2)", "Stopped (Esc×2)", "Detenido (Esc×2)"))
             self._cancel_record()
 
     def _toggle_key(self) -> None:
@@ -4406,7 +4483,7 @@ class PopupChat(BaseHUD):
             )
         except Exception:
             pass
-        self._add_chip("voz de resposta ligada" if self.speak_enabled else "voz de resposta desligada", "chip")
+        self._add_chip(T("voz de resposta ligada", "reply voice on", "voz de respuesta activada") if self.speak_enabled else T("voz de resposta desligada", "reply voice off", "voz de respuesta desactivada"), "chip")
 
     def _speak(self, text: str) -> None:
         if not self.speak_enabled or not text:
@@ -4546,13 +4623,13 @@ class PopupChat(BaseHUD):
             self._start_live()
             return
         if self.continuous is None:
-            self._add_chip("escuta contínua indisponível (instale o extra [voice] e reinicie o popup)", "chip_warn")
+            self._add_chip(T("escuta contínua indisponível (instale o extra [voice] e reinicie o popup)", "continuous listening unavailable (install the [voice] extra and restart the popup)", "escucha continua no disponible (instala el extra [voice] y reinicia el popup)"), "chip_warn")
             self._sync_listen_pause()
             return
         self.listen_enabled = not self.listen_enabled
         self._refresh_engine_ui()
         self._sync_listen_pause()
-        self._add_chip("mãos livres ligadas — diga 'oi bemtevi'" if self.listen_enabled else "mãos livres pausadas (use Ctrl+Alt+Espaço)", "chip")
+        self._add_chip(T("mãos livres ligadas — diga 'oi bemtevi'", "hands-free on — say 'oi bemtevi'", "manos libres activadas — di 'oi bemtevi'") if self.listen_enabled else T("mãos livres pausadas (use Ctrl+Alt+Espaço)", "hands-free paused (use Ctrl+Alt+Space)", "manos libres en pausa (usa Ctrl+Alt+Espacio)"), "chip")
 
     def _apply_listen_threshold(self) -> None:
         """Raise the RMS gate while the agent speaks so only a clear voice (barge-in) triggers it."""
@@ -4603,7 +4680,7 @@ class PopupChat(BaseHUD):
             self._sync_listen_pause()
         except Exception as exc:
             self.continuous = None
-            self._add_chip(f"escuta contínua indisponível: {exc}", "chip")
+            self._add_chip(T(f"escuta contínua indisponível: {exc}", f"continuous listening unavailable: {exc}", f"escucha continua no disponible: {exc}"), "chip")
             self._set_status(self._idle_hint(), "info")
 
     def _stt_text(self, audio) -> str:
@@ -4640,7 +4717,7 @@ class PopupChat(BaseHUD):
             self._partial_sent = False
             self._early_started = False
             self._early_text = ""
-            self._stop_current("Parado (voz)")
+            self._stop_current(T("Parado (voz)", "Stopped (voice)", "Detenido (voz)"))
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
             from .voice.intents import confirm_intent
@@ -4713,7 +4790,7 @@ class PopupChat(BaseHUD):
         self._show_subtitle("🎤 " + tail, ttl_s=0)
         if is_stop(text):
             if self.busy or self._listening or self._transcribing:
-                self._stop_current("Parado (voz)")
+                self._stop_current(T("Parado (voz)", "Stopped (voice)", "Detenido (voz)"))
             return
         has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
         in_followup = time.time() < self._followup_until
@@ -4726,7 +4803,7 @@ class PopupChat(BaseHUD):
                     self._partial_sent = True
                     self._last_partial_text = fold(cand or text)
                     self.rt.resume()
-                    self._add_chip("▶ retomando (voz)…", "chip_ok")
+                    self._add_chip(T("▶ retomando (voz)…", "▶ resuming (voice)…", "▶ retomando (voz)…"), "chip_ok")
                     return
             except Exception:
                 pass
@@ -4744,7 +4821,7 @@ class PopupChat(BaseHUD):
                 self._last_partial_text = fold(cand).strip(" .!?")
                 self._followup_until = 0.0
                 self._hide_subtitle()
-                self._add_chip("⚡ executei enquanto você ainda falava", "chip_ok")
+                self._add_chip(T("⚡ executei enquanto você ainda falava", "⚡ ran while you were still speaking", "⚡ ejecuté mientras aún hablabas"), "chip_ok")
                 self._send(cand)
                 return
             # "Starts working while you are still talking": launch the planner on a plausible partial request.
@@ -4760,13 +4837,13 @@ class PopupChat(BaseHUD):
                 self._last_partial_text = fold(cand).strip(" .!?")
                 self._followup_until = 0.0
                 self._hide_subtitle()
-                self._add_chip("⚡ comecei a agir enquanto você fala — pode continuar", "chip_ok")
+                self._add_chip(T("⚡ comecei a agir enquanto você fala — pode continuar", "⚡ started acting while you speak — you can keep talking", "⚡ empecé a actuar mientras hablas — puedes seguir"), "chip_ok")
                 self._send(cand)
 
     # ------------------------------------------------------------------ lifecycle
     def _quit(self) -> None:
         if self.busy:
-            self._stop_current("encerrando…")
+            self._stop_current(T("encerrando…", "closing…", "cerrando…"))
         self._closed = True
         icon = getattr(self, '_tray_icon', None)
         self._tray_icon = None

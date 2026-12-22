@@ -13,7 +13,13 @@ qualquer endpoint OpenAI-compatível).
 
 > 🐣 **Novo por aqui? Comece pelo tutorial explicado como se você tivesse 5 anos:** [`docs/tutorial-eli5.md`](docs/tutorial-eli5.md) · [English](docs/tutorial-eli5.en.md)
 >
-> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.19.0/bemtevi-0.19.0-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.0/bemtevi-0.20.0-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+
+## Novidades da v0.20.0 — bemtevi em 3 idiomas (Português, English, Español) com troca nas Configurações
+
+- **Multi-idioma de verdade (PT/EN/ES)**: popup (status, chips, confirmações, botões, menus, mini, voz, live, erros), Configurações/onboarding (modelos, dicas, segurança, integrações, perfil Hermes, resumos) e mensagens do executor/política/runtime agora falam o idioma escolhido em `ui.language`.
+- **Trocar o idioma nas Configurações**: **Configurações → Segurança & visual → Idioma** → `Português (BR)` · `English` · `Español` → **Salvar**. A tela de Configurações recarrega na hora no idioma novo e o popup atualiza seus rótulos/menus na hora; feche e reabra o bemtevi para aplicar o tema/idioma em todo o app (o resumo avisa).
+- **Testes/versão**: novo `tests/test_i18n.py` (tr3/catálogo + fluxo Tk completo trocando para Español dentro das Configurações); **299 testes passando**, wheel `bemtevi-0.20.0-py3-none-any.whl`.
 
 ## Novidades da v0.19.0 — cursor próprio do agente (seu mouse fica livre) + Parar de verdade
 

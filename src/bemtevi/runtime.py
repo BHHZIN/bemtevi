@@ -25,6 +25,7 @@ from .core.overlay import BaseHUD, NullHUD, TkHUD, create_hud
 from .core.policy import PolicyEngine, mode_from_str
 from .core.types import Mode
 from .core.winapi import IS_WINDOWS
+from .ui import tr3 as T
 
 
 def _eprint(*args: Any) -> None:
@@ -152,7 +153,7 @@ class Runtime:
         if isinstance(self.monitor, InputMonitor):
             self.monitor.start()
             if not self.monitor.hooked:
-                _eprint("[bemtevi] aviso: não consegui instalar os hooks globais de teclado/mouse (Esc×2 pode não funcionar)")
+                _eprint(T("[bemtevi] aviso: não consegui instalar os hooks globais de teclado/mouse (Esc×2 pode não funcionar)", "[bemtevi] warning: could not install the global keyboard/mouse hooks (Esc×2 may not work)", "[bemtevi] aviso: no pude instalar los hooks globales de teclado/ratón (Esc×2 puede no funcionar)"))
 
     def stop(self) -> None:
         try:
@@ -218,7 +219,7 @@ class Runtime:
         self.human_paused.set()
         if paused_any:
             try:
-                self.hud.status("pausado — você está no controle (diga “continuar” ou ▶ para retomar)", "confirm")
+                self.hud.status(T("pausado — você está no controle (diga “continuar” ou ▶ para retomar)", "paused — you are in control (say “continue” or ▶ to resume)", "en pausa — tienes el control (di “continuar” o ▶ para retomar)"), "confirm")
             except Exception:
                 pass
         self._notify_takeover(True, self._takeover_reason)
@@ -239,7 +240,7 @@ class Runtime:
                 pass
         if resumed:
             try:
-                self.hud.status("retomando — o agente vai reobservar a tela…", "working")
+                self.hud.status(T("retomando — o agente vai reobservar a tela…", "resuming — the agent will re-observe the screen…", "retomando — el agente volverá a observar la pantalla…"), "working")
             except Exception:
                 pass
         self._notify_takeover(False, self._takeover_reason)
@@ -344,8 +345,14 @@ class Runtime:
                 if not ensure_consent(planner_spec, config=self.config, assume_yes=self.assume_yes, interactive=interactive):
                     _ = assume
                     raise ProviderError(
-                        "consentimento não registrado para enviar tela/texto ao provedor "
-                        f"({planner_spec}). Rode `bemtevi consent --yes` ou `bemtevi run ... --yes`."
+                        T(
+                            f"consentimento não registrado para enviar tela/texto ao provedor ({planner_spec}). "
+                            "Rode `bemtevi consent --yes` ou `bemtevi run ... --yes`.",
+                            f"consent not recorded to send screen/text to the provider ({planner_spec}). "
+                            "Run `bemtevi consent --yes` or `bemtevi run ... --yes`.",
+                            f"consentimiento no registrado para enviar pantalla/texto al proveedor ({planner_spec}). "
+                            "Ejecuta `bemtevi consent --yes` o `bemtevi run ... --yes`.",
+                        )
                     )
                 provider = create_provider(planner_spec, self.config, session_id=self.session_id)
                 dec = make_decider(decider_spec, self.config)

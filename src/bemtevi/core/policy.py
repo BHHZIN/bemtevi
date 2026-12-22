@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 
 from ..config import Config
+from ..ui import tr3 as T
 from .types import Command, Mode, Observation, PolicyDecision, Verdict, WindowInfo
 
 DRY_RUN_REASON = "dry-run"
@@ -119,31 +120,31 @@ class PolicyEngine:
         base = first.replace("\\", "/").rsplit("/", 1)[-1]
         stem = base.split(".")[0]
         if base and any(fnmatch.fnmatch(base, pat) or fnmatch.fnmatch(stem, pat) for pat in self.deny_apps):
-            return PolicyDecision(Verdict.DENY, f"abrir app protegido é bloqueado: {target}", "high")
+            return PolicyDecision(Verdict.DENY, T(f"abrir app protegido é bloqueado: {target}", f"opening a protected app is blocked: {target}", f"abrir una app protegida está bloqueado: {target}"), "high")
         if low.startswith(("javascript:", "data:", "vbscript:")):
-            return PolicyDecision(Verdict.DENY, f"esquema perigoso bloqueado em open: {low.split(':', 1)[0]}:", "high")
+            return PolicyDecision(Verdict.DENY, T(f"esquema perigoso bloqueado em open: {low.split(':', 1)[0]}:", f"dangerous scheme blocked in open: {low.split(':', 1)[0]}:", f"esquema peligroso bloqueado en open: {low.split(':', 1)[0]}:"), "high")
         is_url = low.startswith(("http://", "https://", "www."))
         if first in self.open_deny or base in self.open_deny or stem in self.open_deny:
-            return PolicyDecision(Verdict.DENY, f"abrir shell/ferramenta de sistema é bloqueado: {target}", "high")
+            return PolicyDecision(Verdict.DENY, T(f"abrir shell/ferramenta de sistema é bloqueado: {target}", f"opening a shell/system tool is blocked: {target}", f"abrir shell/herramienta del sistema está bloqueado: {target}"), "high")
         if not is_url and not low.startswith(("mailto:", "tel:", "sms:")) and _SHELL_META.search(low):
-            return PolicyDecision(Verdict.DENY, "caracteres de shell no alvo de open são bloqueados", "high")
+            return PolicyDecision(Verdict.DENY, T("caracteres de shell no alvo de open são bloqueados", "shell characters in the open target are blocked", "los caracteres de shell en el objetivo de open están bloqueados"), "high")
         if low.startswith(("mailto:", "tel:", "sms:")) or low.startswith("file:"):
-            return self._confirm(ctx, f"abrir link externo/local: {low.split(':', 1)[0]}:…", "medium")
+            return self._confirm(ctx, T(f"abrir link externo/local: {low.split(':', 1)[0]}:…", f"open external/local link: {low.split(':', 1)[0]}:…", f"abrir enlace externo/local: {low.split(':', 1)[0]}:…"), "medium")
         if any(base.endswith(ext) or low.endswith(ext) for ext in DANGEROUS_EXTENSIONS):
-            return self._confirm(ctx, f"abrir arquivo executável/script: {base}", "high")
+            return self._confirm(ctx, T(f"abrir arquivo executável/script: {base}", f"open executable/script file: {base}", f"abrir archivo ejecutable/script: {base}"), "high")
         return PolicyDecision(Verdict.ALLOW)
 
     def _typed_decision(self, text: str, ctx: PolicyContext) -> PolicyDecision:
         sec = self.find_secret(text)
         if sec:
-            return PolicyDecision(Verdict.DENY, "segredo detectado no texto digitado (padrão de chave/token); digitação bloqueada", "high")
+            return PolicyDecision(Verdict.DENY, T("segredo detectado no texto digitado (padrão de chave/token); digitação bloqueada", "secret detected in the typed text (key/token pattern); typing blocked", "secreto detectado en el texto escrito (patrón de clave/token); escritura bloqueada"), "high")
         shell = self.find_shell_text(text)
         if shell:
-            return PolicyDecision(Verdict.DENY, "texto de shell destrutivo bloqueado (comando destrutivo detectado)", "high")
+            return PolicyDecision(Verdict.DENY, T("texto de shell destrutivo bloqueado (comando destrutivo detectado)", "destructive shell text blocked (destructive command detected)", "texto de shell destructivo bloqueado (comando destructivo detectado)"), "high")
         if "\n" in text or "\r" in text:
             return self._confirm(
-                ctx, "texto digitado contém quebra de linha (pode enviar mensagem/formulário)", "medium",
-                excerpt="texto: " + _excerpt(text),
+                ctx, T("texto digitado contém quebra de linha (pode enviar mensagem/formulário)", "typed text contains a line break (may send a message/form)", "el texto escrito contiene un salto de línea (puede enviar mensaje/formulario)"), "medium",
+                excerpt=T("texto: ", "text: ", "texto: ") + _excerpt(text),
             )
         return PolicyDecision(Verdict.ALLOW)
 
@@ -153,13 +154,13 @@ class PolicyEngine:
         kind = cmd.kind
 
         if kind not in ACTION_KINDS and kind not in ANNOTATION_KINDS:
-            return PolicyDecision(Verdict.DENY, f"comando não permitido: {kind}", "high")
+            return PolicyDecision(Verdict.DENY, T(f"comando não permitido: {kind}", f"command not allowed: {kind}", f"comando no permitido: {kind}"), "high")
 
         if kind in ANNOTATION_KINDS:
             return PolicyDecision(Verdict.ALLOW)
 
         if mode == Mode.GUIDE:
-            return PolicyDecision(Verdict.DENY, "modo guide: apenas aponta e explica, não executa ações", "low")
+            return PolicyDecision(Verdict.DENY, T("modo guide: apenas aponta e explica, não executa ações", "guide mode: only points and explains, never acts", "modo guide: solo señala y explica, no ejecuta acciones"), "low")
 
         if mode == Mode.DRY_RUN:
             return PolicyDecision(Verdict.DENY, DRY_RUN_REASON, "none")
@@ -169,47 +170,47 @@ class PolicyEngine:
 
         # Protected apps and elevation.
         if kind != "open" and self.app_denied(fg.process if fg else None):
-            return PolicyDecision(Verdict.DENY, f"app protegido pela política: {fg.process}", "high")
+            return PolicyDecision(Verdict.DENY, T(f"app protegido pela política: {fg.process}", f"app protected by policy: {fg.process}", f"app protegida por la política: {fg.process}"), "high")
         if ctx.target_elevated and not ctx.self_elevated:
             return PolicyDecision(
-                Verdict.DENY, "janela alvo é elevada (UIPI): rode o bemtevi elevado ou evite esta janela", "high"
+                Verdict.DENY, T("janela alvo é elevada (UIPI): rode o bemtevi elevado ou evite esta janela", "target window is elevated (UIPI): run bemtevi elevated or avoid this window", "la ventana objetivo es elevada (UIPI): ejecuta bemtevi elevado o evita esta ventana"), "high"
             )
 
         # Validate element references exist in the current observation.
         if "ref" in cmd.args and obs is not None:
             ref = int(cmd.args["ref"])
             if obs.element(ref) is None:
-                return PolicyDecision(Verdict.DENY, f"elemento #{ref} não existe na observação atual", "low")
+                return PolicyDecision(Verdict.DENY, T(f"elemento #{ref} não existe na observação atual", f"element #{ref} is not in the current observation", f"el elemento #{ref} no existe en la observación actual"), "low")
 
         if kind == "type":
             ref = cmd.args.get("ref")
             if ref is not None and obs is not None:
                 el = obs.element(int(ref))
                 if el is not None and el.password:
-                    return PolicyDecision(Verdict.DENY, "campo de senha: digitação bloqueada", "high")
+                    return PolicyDecision(Verdict.DENY, T("campo de senha: digitação bloqueada", "password field: typing blocked", "campo de contraseña: escritura bloqueada"), "high")
             if obs is not None:
                 focused = next((e for e in obs.elements if e.focused), None)
                 if focused is not None and focused.password and ref is None:
-                    return PolicyDecision(Verdict.DENY, "campo de senha focado: digitação bloqueada", "high")
+                    return PolicyDecision(Verdict.DENY, T("campo de senha focado: digitação bloqueada", "focused password field: typing blocked", "campo de contraseña enfocado: escritura bloqueada"), "high")
             return self._typed_decision(str(cmd.args.get("text", "")), ctx)
 
         if kind == "press":
             combo = str(cmd.args.get("keys", "")).lower().replace(" ", "")
             if combo == "ctrl+alt+delete":
-                return PolicyDecision(Verdict.DENY, "ctrl+alt+delete não é permitido", "high")
+                return PolicyDecision(Verdict.DENY, T("ctrl+alt+delete não é permitido", "ctrl+alt+delete is not allowed", "ctrl+alt+delete no está permitido"), "high")
             if combo in SEND_BY_KEY_COMBOS:
                 typed = (ctx.typed_recent or "").strip()
                 if len(typed) >= self.send_text_min_chars:
                     return self._confirm(
-                        ctx, f"enviar? {combo} após digitar {len(typed)} caracteres", "high",
-                        excerpt="texto: " + _excerpt(typed),
+                        ctx, T(f"enviar? {combo} após digitar {len(typed)} caracteres", f"send? {combo} after typing {len(typed)} characters", f"¿enviar? {combo} tras escribir {len(typed)} caracteres"), "high",
+                        excerpt=T("texto: ", "text: ", "texto: ") + _excerpt(typed),
                     )
             if combo == "delete":
                 proc = (fg.process if fg else "").lower()
                 if proc.startswith("explorer"):
-                    return self._confirm(ctx, "apagar item no Explorador de Arquivos (Delete)", "high")
+                    return self._confirm(ctx, T("apagar item no Explorador de Arquivos (Delete)", "delete item in File Explorer (Delete)", "borrar elemento en el Explorador de Archivos (Delete)"), "high")
             if combo in self.risky_keys:
-                return self._confirm(ctx, f"atalho potencialmente destrutivo: {combo}", "medium")
+                return self._confirm(ctx, T(f"atalho potencialmente destrutivo: {combo}", f"potentially destructive shortcut: {combo}", f"atajo potencialmente destructivo: {combo}"), "medium")
             return PolicyDecision(Verdict.ALLOW)
 
         if kind == "open":
@@ -219,11 +220,11 @@ class PolicyEngine:
             if "ref" in cmd.args and obs is not None:
                 el = obs.element(int(cmd.args["ref"]))
                 if el is not None and not el.enabled:
-                    return PolicyDecision(Verdict.DENY, f"elemento #{el.id} está desabilitado", "low")
+                    return PolicyDecision(Verdict.DENY, T(f"elemento #{el.id} está desabilitado", f"element #{el.id} is disabled", f"el elemento #{el.id} está deshabilitado"), "low")
             label, _ = self._label_for(cmd, ctx)
             hit = self.risky_text(label)
             if hit:
-                return self._confirm(ctx, f"ação de risco ({hit}) em: {label or 'alvo'}", "high")
+                return self._confirm(ctx, T(f"ação de risco ({hit}) em: {label or 'alvo'}", f"risky action ({hit}) on: {label or 'target'}", f"acción de riesgo ({hit}) en: {label or 'objetivo'}"), "high")
             return PolicyDecision(Verdict.ALLOW)
 
         if kind == "drag":
@@ -241,19 +242,19 @@ class PolicyEngine:
                     _ = low_start
                     if end_hit is not None:
                         return self._confirm(
-                            ctx, f"ação de risco: arrastar para {end_name} (contém '{end_hit}')", "high",
-                            excerpt=f"origem: {_excerpt(start_name, 40)}",
+                            ctx, T(f"ação de risco: arrastar para {end_name} (contém '{end_hit}')", f"risky action: drag to {end_name} (contains '{end_hit}')", f"acción de riesgo: arrastrar a {end_name} (contiene '{end_hit}')"), "high",
+                            excerpt=T(f"origem: {_excerpt(start_name, 40)}", f"source: {_excerpt(start_name, 40)}", f"origen: {_excerpt(start_name, 40)}"),
                         )
                     danger = next((w for w in DRAG_DESTROY_WORDS if w in low_end), None)
                     if danger is not None:
                         return self._confirm(
-                            ctx, f"arrastar para destino destrutivo ({danger}): {end_name or 'alvo'}", "high",
+                            ctx, T(f"arrastar para destino destrutivo ({danger}): {end_name or 'alvo'}", f"drag to destructive destination ({danger}): {end_name or 'target'}", f"arrastrar a destino destructivo ({danger}): {end_name or 'objetivo'}"), "high",
                             excerpt=f"origem: {_excerpt(start_name, 40)}",
                         )
                     src_danger = next((w for w in DRAG_DESTROY_WORDS if w in low_start), None)
                     if src_hit is not None or src_danger is not None:
                         return self._confirm(
-                            ctx, f"arrastar item de risco ({src_hit or src_danger}): {start_name}", "high"
+                            ctx, T(f"arrastar item de risco ({src_hit or src_danger}): {start_name}", f"drag risky item ({src_hit or src_danger}): {start_name}", f"arrastrar elemento de riesgo ({src_hit or src_danger}): {start_name}"), "high"
                         )
                 except Exception:
                     pass

@@ -62,10 +62,10 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 **Feche a janela do terminal e abra de novo** (para ele aprender o caminho novo). Se depois disser que `uv` não é reconhecido, rode `uv tool update-shell` e abra o terminal de novo.
 
 ### Passo 2 — Instalar o bemtevi
-Cole uma das linhas. A primeira baixa direto a versão pronta (v0.19.0) e funciona em qualquer Windows com internet:
+Cole uma das linhas. A primeira baixa direto a versão pronta (v0.20.0) e funciona em qualquer Windows com internet:
 
 ```powershell
-uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.19.0/bemtevi-0.19.0-py3-none-any.whl"
+uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.0/bemtevi-0.20.0-py3-none-any.whl"
 ```
 
 Se quiser a versão mais nova direto do código:
@@ -209,6 +209,8 @@ Se escolher **Hermes**, o bemtevi **descobre sozinho** qual perfil do Hermes est
 Na barra do chat, do lado do `⋯`, tem uma engrenagem **⚙** — e na pílula pequenininha (ao lado do balãozinho 💬) tem a mesma engrenagem. Clique nela e as **Configurações** abrem **dentro do próprio bemtevi** (sem janela separada): **Modelo**, **Segurança & visual**, **Integrações** (incluindo o perfil do Hermes) e **Pronto**. Use **Avançar →** / **← Voltar** / **Salvar**; **Fechar** (ou `Esc`) volta para a conversa.
 
 O que você salvar já vale no próximo turno (modelo, modo de segurança, perfil Hermes, integrações). **Tema e idioma** valem quando você fechar e abrir o bemtevi de novo.
+
+O **idioma** fica em **Configurações → Segurança & visual → Idioma** (Português, English, Español). Ao salvar, a própria tela de Configurações já muda de idioma na hora; feche e reabra o bemtevi para aplicar em todo o app.
 
 O mesmo caminho vale pelo menu **⋯ → Configurações…**, botão direito no orbe, bandeja ou `bemtevi settings` — com o bemtevi aberto, tudo abre dentro do app.
 

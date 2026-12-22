@@ -8,6 +8,7 @@ import unicodedata
 from typing import Any
 
 from ..config import Config
+from ..ui import tr3 as T
 from . import speed
 from .act import glide_duration_ms
 from .desktop import BaseDesktop
@@ -33,17 +34,25 @@ def human_command(cmd: Command, obs: Observation | None = None) -> str:
         return ""
 
     if cmd.kind in ("click", "double", "right"):
-        verb = {"click": "Clicar", "double": "Clicar duas vezes", "right": "Clicar com botão direito"}[cmd.kind]
+        verb = {
+            "click": T("Clicar", "Click", "Hacer clic"),
+            "double": T("Clicar duas vezes", "Double-click", "Hacer doble clic"),
+            "right": T("Clicar com botão direito", "Right-click", "Hacer clic derecho"),
+        }[cmd.kind]
         t = target()
-        return f"{verb} em {t}" if t else f"{verb} em ({a.get('x')},{a.get('y')})"
+        if t:
+            return f"{verb} " + T("em ", "on ", "en ") + t
+        return f"{verb} " + T("em ", "on ", "en ") + f"({a.get('x')},{a.get('y')})"
     if cmd.kind == "press":
-        return f"Apertar {a.get('keys')}"
+        return T(f"Apertar {a.get('keys')}", f"Press {a.get('keys')}", f"Pulsar {a.get('keys')}")
     if cmd.kind == "type":
         txt = str(a.get("text", ""))
         if len(txt) > 40:
             txt = txt[:37] + "…"
         t = target()
-        return f'Digitar "{txt}" em {t}' if t else f'Digitar "{txt}"'
+        if t:
+            return T(f'Digitar "{txt}" em {t}', f'Type "{txt}" in {t}', f'Escribir "{txt}" en {t}')
+        return T(f'Digitar "{txt}"', f'Type "{txt}"', f'Escribir "{txt}"')
     return format_command(cmd)
 
 
@@ -61,36 +70,42 @@ def progress_text(cmd: Command, obs: Observation | None = None) -> str:
 
     if k == "click":
         t = tgt()
-        return f"clicando em {t}" if t else f"clicando em ({a.get('x')},{a.get('y')})"
+        if t:
+            return T(f"clicando em {t}", f"clicking {t}", f"clicando en {t}")
+        return T(f"clicando em ({a.get('x')},{a.get('y')})", f"clicking ({a.get('x')},{a.get('y')})", f"clicando en ({a.get('x')},{a.get('y')})")
     if k == "double":
         t = tgt()
-        return f"clicando 2x em {t}" if t else "clicando duas vezes"
+        if t:
+            return T(f"clicando 2x em {t}", f"double-clicking {t}", f"haciendo doble clic en {t}")
+        return T("clicando duas vezes", "double-clicking", "haciendo doble clic")
     if k == "right":
         t = tgt()
-        return f"clique direito em {t}" if t else "clique direito"
+        if t:
+            return T(f"clique direito em {t}", f"right-clicking {t}", f"clic derecho en {t}")
+        return T("clique direito", "right click", "clic derecho")
     if k == "type":
         txt = str(a.get("text", ""))
         short = (txt[:24] + "…") if len(txt) > 24 else txt
         t = tgt()
-        return f'digitando "{short}"' + (f" em {t}" if t else "")
+        return T(f'digitando "{short}"', f'typing "{short}"', f'escribiendo "{short}"') + (T(f" em {t}", f" in {t}", f" en {t}") if t else "")
     if k == "press":
-        return f"teclando {a.get('keys', '')}"
+        return T(f"teclando {a.get('keys', '')}", f"pressing {a.get('keys', '')}", f"pulsando {a.get('keys', '')}")
     if k == "open":
-        return f"abrindo {str(a.get('target', ''))[:30]}"
+        return T(f"abrindo {str(a.get('target', ''))[:30]}", f"opening {str(a.get('target', ''))[:30]}", f"abriendo {str(a.get('target', ''))[:30]}")
     if k == "focus":
-        return f"focando {tgt() or ('\"' + str(a.get('title', ''))[:30] + '\"')}"
+        return T("focando ", "focusing ", "enfocando ") + (tgt() or ('\"' + str(a.get('title', ''))[:30] + '\"'))
     if k == "drag":
-        return "arrastando"
+        return T("arrastando", "dragging", "arrastrando")
     if k == "scroll":
-        return "rolando a tela"
+        return T("rolando a tela", "scrolling the screen", "desplazando la pantalla")
     if k == "wait":
-        return f"aguardando {int(a.get('ms', 0))} ms"
+        return T(f"aguardando {int(a.get('ms', 0))} ms", f"waiting {int(a.get('ms', 0))} ms", f"esperando {int(a.get('ms', 0))} ms")
     if k == "callout":
-        return "apontando na tela"
+        return T("apontando na tela", "pointing on screen", "señalando en pantalla")
     if k in ("point", "circle", "highlight"):
-        return "destacando na tela"
+        return T("destacando na tela", "highlighting on screen", "resaltando en pantalla")
     if k == "say":
-        return f'falando: {str(a.get("text", ""))[:40]}'
+        return T("falando: ", "saying: ", "hablando: ") + str(a.get("text", ""))[:40]
     return k
 
 
@@ -188,28 +203,28 @@ class Executor:
     def _action_label(self, kind: str, a: dict[str, Any], el: Any = None) -> str:
         name = str(getattr(el, "name", "") or "").strip().rstrip(":")[:20]
         if kind == "click":
-            return f"clique em {name}" if name else "clique"
+            return T(f"clique em {name}", f"click {name}", f"clic en {name}") if name else T("clique", "click", "clic")
         if kind == "double":
-            return f"clique duplo em {name}" if name else "clique duplo"
+            return T(f"clique duplo em {name}", f"double-click {name}", f"doble clic en {name}") if name else T("clique duplo", "double-click", "doble clic")
         if kind == "right":
-            return f"clique direito em {name}" if name else "clique direito"
+            return T(f"clique direito em {name}", f"right-click {name}", f"clic derecho en {name}") if name else T("clique direito", "right-click", "clic derecho")
         if kind == "drag":
-            return "arrastando"
+            return T("arrastando", "dragging", "arrastrando")
         if kind == "type":
-            return "digitando"
+            return T("digitando", "typing", "escribiendo")
         if kind == "press":
-            return "tecla " + str(a.get("keys", ""))[:18]
+            return T("tecla ", "key ", "tecla ") + str(a.get("keys", ""))[:18]
         if kind == "open":
-            return "abrindo " + str(a.get("target", ""))[:18]
+            return T("abrindo ", "opening ", "abriendo ") + str(a.get("target", ""))[:18]
         if kind == "move":
-            return "movendo"
+            return T("movendo", "moving", "moviendo")
         return kind
 
     def _resolve(self, obs: Observation, args: dict[str, Any], xk: str = "x", yk: str = "y") -> tuple[int, int]:
         if "ref" in args:
             el = obs.element(int(args["ref"]))
             if el is None:
-                raise LookupError(f"elemento #{args['ref']} não existe mais")
+                raise LookupError(T(f"elemento #{args['ref']} não existe mais", f"element #{args['ref']} no longer exists", f"el elemento #{args['ref']} ya no existe"))
             return el.center
         return obs.map_to_screen(float(args[xk]), float(args[yk]))
 
@@ -413,7 +428,7 @@ class Executor:
             prompt = f"{human_command(cmd, obs)}? ({decision.reason})"
             if decision.excerpt:
                 prompt = f"{prompt} · {decision.excerpt}"
-            self.hud.status("Aguardando sua confirmação… (Enter = sim, Esc = não ou diga sim/não)", "confirm")
+            self.hud.status(T("Aguardando sua confirmação… (Enter = sim, Esc = não ou diga sim/não)", "Waiting for your confirmation… (Enter = yes, Esc = no or say yes/no)", "Esperando tu confirmación… (Enter = sí, Esc = no o di sí/no)"), "confirm")
             hooked = hasattr(self.monitor, "key_decision_handler")
             if hooked:
                 self.monitor.key_decision_handler = lambda answer: self.hud.resolve_confirm(bool(answer))
@@ -427,7 +442,7 @@ class Executor:
                 if hooked:
                     self.monitor.key_decision_handler = None
             if not ok:
-                return decision, ActionResult(ok=False, kind=kind, detail="confirmação negada ou expirada", denied=True, ms=int((time.perf_counter() - t0) * 1000))
+                return decision, ActionResult(ok=False, kind=kind, detail=T("confirmação negada ou expirada", "confirmation denied or timed out", "confirmación negada o expirada"), denied=True, ms=int((time.perf_counter() - t0) * 1000))
 
         # Annotation and non-action kinds.
         if kind in ("say", "done", "fail"):
@@ -448,7 +463,7 @@ class Executor:
         if kind in ("point", "circle", "highlight", "callout"):
             item = self._annotation_item(cmd, obs)
             if item is None:
-                return decision, ActionResult(ok=False, kind=kind, detail="referência inválida para anotação", ms=0)
+                return decision, ActionResult(ok=False, kind=kind, detail=T("referência inválida para anotação", "invalid reference for annotation", "referencia inválida para la anotación"), ms=0)
             tgt = {k: item[k] for k in ("kind", "tx", "ty", "x", "y", "l", "t", "r", "b", "text", "label") if k in item}
             if item.get("kind") == "callout":
                 cx, cy = int(item.get("tx", 0)), int(item.get("ty", 0))
@@ -459,15 +474,15 @@ class Executor:
             # Visible agent cursor glides to the target first, then the bubble/outline appears.
             self._emit_cursor(cx, cy, ms=self._cursor_default_ms())
             self.hud.annotate([item], ttl_s=14.0 if kind == "callout" else 2.6)
-            return decision, ActionResult(ok=True, kind=kind, detail="anotado", ms=0, target=tgt)
+            return decision, ActionResult(ok=True, kind=kind, detail=T("anotado", "annotated", "anotado"), ms=0, target=tgt)
 
         if kind == "clear":
             self.hud.annotate([], ttl_s=0)
-            return decision, ActionResult(ok=True, kind=kind, detail="anotações limpas", ms=0)
+            return decision, ActionResult(ok=True, kind=kind, detail=T("anotações limpas", "annotations cleared", "anotaciones limpias"), ms=0)
 
         # Real actions (need an observation for coordinate mapping).
         if obs is None:
-            return decision, ActionResult(ok=False, kind=kind, detail="sem observação atual", ms=0)
+            return decision, ActionResult(ok=False, kind=kind, detail=T("sem observação atual", "no current observation", "sin observación actual"), ms=0)
 
         started = time.perf_counter()
         abort = self._abort_check(started)
@@ -487,9 +502,9 @@ class Executor:
                 if bg:
                     if own:
                         self._emit_cursor(sx, sy, ms=self._cursor_move_ms(sx, sy), label="movendo")
-                        detail = "cursor próprio movido"
+                        detail = T("cursor próprio movido", "own cursor moved", "cursor propio movido")
                     else:
-                        detail = "background: cursor não movido"
+                        detail = T("background: cursor não movido", "background: cursor not moved", "background: cursor no movido")
                 else:
                     ok = self.desktop.move(sx, sy, self._move_ms_for(sx, sy), abort)
             elif kind in ("click", "double", "right"):
@@ -497,7 +512,7 @@ class Executor:
                 if "ref" in a:
                     el = obs.element(int(a["ref"]))
                     if el is None or not self.desktop.validate_element(fg_hwnd, el):
-                        return decision, ActionResult(ok=False, kind=kind, detail=f"elemento #{a['ref']} mudou antes de agir", ms=0)
+                        return decision, ActionResult(ok=False, kind=kind, detail=T(f"elemento #{a['ref']} mudou antes de agir", f"element #{a['ref']} changed before acting", f"el elemento #{a['ref']} cambió antes de actuar"), ms=0)
                 sx, sy = self._resolve(obs, a)
                 button = a.get("button", "right" if kind == "right" else "left")
                 count = int(a.get("count", 2 if kind == "double" else 1))
@@ -568,10 +583,10 @@ class Executor:
                     if not ok and (self._bg_fallback() or own):
                         if own:
                             self._borrow(lambda: self.desktop.scroll(sx, sy, dx, dy))
-                            bdetail = "cursor emprestado (fallback): " + bdetail
+                            bdetail = T("cursor emprestado (fallback): ", "borrowed cursor (fallback): ", "cursor prestado (fallback): ") + bdetail
                         else:
                             self.desktop.scroll(sx, sy, dx, dy)
-                            bdetail = "foreground (fallback): " + bdetail
+                            bdetail = T("foreground (fallback): ", "foreground (fallback): ", "foreground (fallback): ") + bdetail
                         ok = True
                     detail = f"scroll dx={dx} dy={dy}" + (f" — {bdetail}" if bdetail else "")
                 else:
@@ -589,7 +604,7 @@ class Executor:
                 if "ref" in a:
                     el = obs.element(int(a["ref"]))
                     if el is None or not self.desktop.validate_element(fg_hwnd, el):
-                        return decision, ActionResult(ok=False, kind=kind, detail=f"elemento #{a['ref']} mudou antes de agir", ms=0)
+                        return decision, ActionResult(ok=False, kind=kind, detail=T(f"elemento #{a['ref']} mudou antes de agir", f"element #{a['ref']} changed before acting", f"el elemento #{a['ref']} cambió antes de actuar"), ms=0)
                     target = self._point_target(el.center[0], el.center[1], el, text=text)
                     if bg or self._overlay_cursor_mode() == "always":
                         self._emit_cursor(el.center[0], el.center[1], ms=self._cursor_move_ms(el.center[0], el.center[1]), label="digitando")
@@ -600,13 +615,13 @@ class Executor:
                     if bg_keys:
                         ok, bdetail = self.desktop.type_background(fg_hwnd, text, element=el, abort_check=abort)
                         if ok:
-                            detail = f"{len(text)} caracteres — {bdetail}" if bdetail else f"{len(text)} caracteres"
+                            detail = (T(f"{len(text)} caracteres — {bdetail}", f"{len(text)} characters — {bdetail}", f"{len(text)} caracteres — {bdetail}") if bdetail else T(f"{len(text)} caracteres", f"{len(text)} characters", f"{len(text)} caracteres"))
                         elif self._bg_fallback():
                             self.desktop.click(el.center[0], el.center[1], "left", 1, dur, abort)
                             ring_at = el.center
                             self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
                             ok = True
-                            detail = f"{len(text)} caracteres — foreground (fallback)"
+                            detail = T(f"{len(text)} caracteres — foreground (fallback)", f"{len(text)} characters — foreground (fallback)", f"{len(text)} caracteres — foreground (fallback)")
                         else:
                             detail = bdetail
                     elif own:
@@ -623,7 +638,7 @@ class Executor:
                             self._ensure_foreground(fg_hwnd)
                             self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
                             ring_at = el.center
-                            detail = f"{len(text)} caracteres · foco: {fdetail}"
+                            detail = T(f"{len(text)} caracteres · foco: {fdetail}", f"{len(text)} characters · focus: {fdetail}", f"{len(text)} caracteres · foco: {fdetail}")
                         else:
                             ok = False
                             detail = fdetail or "não consegui focar o campo"
@@ -631,7 +646,7 @@ class Executor:
                         self.desktop.click(el.center[0], el.center[1], "left", 1, dur, abort)
                         ring_at = el.center
                         self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
-                        detail = f"{len(text)} caracteres"
+                        detail = T(f"{len(text)} caracteres", f"{len(text)} characters", f"{len(text)} caracteres")
                 else:
                     anchor_xy = self.desktop.cursor_pos()
                     target = self._point_target(anchor_xy[0], anchor_xy[1], text=text)
@@ -639,18 +654,18 @@ class Executor:
                     if bg_keys:
                         ok, bdetail = self.desktop.type_background(fg_hwnd, text, element=None, abort_check=abort)
                         if ok:
-                            detail = f"{len(text)} caracteres — {bdetail}" if bdetail else f"{len(text)} caracteres"
+                            detail = (T(f"{len(text)} caracteres — {bdetail}", f"{len(text)} characters — {bdetail}", f"{len(text)} caracteres — {bdetail}") if bdetail else T(f"{len(text)} caracteres", f"{len(text)} characters", f"{len(text)} caracteres"))
                         elif self._bg_fallback():
                             self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
                             ok = True
-                            detail = f"{len(text)} caracteres — foreground (fallback)"
+                            detail = T(f"{len(text)} caracteres — foreground (fallback)", f"{len(text)} characters — foreground (fallback)", f"{len(text)} caracteres — foreground (fallback)")
                         else:
                             detail = bdetail
                     else:
                         if own:
                             self._ensure_foreground(fg_hwnd)
                         self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
-                        detail = f"{len(text)} caracteres"
+                        detail = T(f"{len(text)} caracteres", f"{len(text)} characters", f"{len(text)} caracteres")
             elif kind == "press":
                 keys = str(a.get("keys", ""))
                 cx, cy = self.desktop.cursor_pos()
@@ -687,7 +702,7 @@ class Executor:
                             target_w = w
                             break
                     if target_w is None:
-                        ok, detail = False, f'janela não encontrada: "{a.get("title")}"'
+                        ok, detail = False, T(f'janela não encontrada: "{a.get("title")}"', f'window not found: "{a.get("title")}"', f'ventana no encontrada: "{a.get("title")}"')
                     else:
                         ok = self.desktop.focus_hwnd(target_w.hwnd)
                         l, t, r, b = target_w.rect
@@ -696,11 +711,11 @@ class Executor:
             elif kind == "open":
                 ok, detail = self.desktop.open(str(a.get("target", "")))
             else:
-                ok, detail = False, f"comando não suportado: {kind}"
+                ok, detail = False, T(f"comando não suportado: {kind}", f"unsupported command: {kind}", f"comando no soportado: {kind}")
             if not ok and not detail:
-                detail = "ação interrompida (entrada física do usuário ou alvo não respondeu)"
+                detail = T("ação interrompida (entrada física do usuário ou alvo não respondeu)", "action interrupted (physical user input or target did not respond)", "acción interrumpida (entrada física del usuario o el objetivo no respondió)")
         except Exception as exc:
-            ok, detail = False, f"erro ao executar {kind}: {exc}"
+            ok, detail = False, T(f"erro ao executar {kind}: {exc}", f"error running {kind}: {exc}", f"error al ejecutar {kind}: {exc}")
         ms = int((time.perf_counter() - t0) * 1000)
         # Track typed bursts (same window, 3 min) so Enter/alt+s after composing asks for review.
         if kind == "type":

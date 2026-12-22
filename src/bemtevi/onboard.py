@@ -17,6 +17,7 @@ from .core.policy import mode_from_str
 from .core.secrets import load_secrets, save_secret
 from .core.types import Mode
 from .ui import LANGUAGES, THEMES, palette, rounded_window, set_language, tr
+from .ui import tr3 as T
 
 PRESETS: list[dict[str, Any]] = [
     {
@@ -71,6 +72,55 @@ THEME_LABELS = {"midnight": "Midnight (escuro quente)", "aurora": "Aurora (verde
 COMPACT_LABELS = {"bar": "Barra flutuante (estilo Skydive)", "orb": "Orbe no canto"}
 
 
+def _preset_title(p: dict[str, Any]) -> str:
+    return {
+        "openai": T("OpenAI / compatível", "OpenAI / compatible", "OpenAI / compatible"),
+        "fake": T("Demo offline", "Offline demo", "Demo offline"),
+    }.get(str(p.get("id")), str(p.get("title", "")))
+
+
+def _preset_subtitle(p: dict[str, Any]) -> str:
+    return {
+        "opencode-go": T("DeepSeek / GLM / Qwen pelo OpenCode Go", "DeepSeek / GLM / Qwen via OpenCode Go", "DeepSeek / GLM / Qwen por OpenCode Go"),
+        "ollama": T("Grátis, offline, roda na sua máquina", "Free, offline, runs on your machine", "Gratis, offline, corre en tu máquina"),
+        "openai": "OpenAI, OpenRouter, LM Studio, vLLM…",
+        "fake": T("Sem chave e sem rede — só para conhecer", "No key and no network — just to try it", "Sin clave y sin red — solo para conocer"),
+    }.get(str(p.get("id")), str(p.get("subtitle", "")))
+
+
+def _preset_hint(p: dict[str, Any]) -> str:
+    return {
+        "opencode-go": T("usa a mesma OPENCODE_API_KEY do OpenCode (cota mensal Go)", "uses the same OPENCODE_API_KEY as OpenCode (Go monthly quota)", "usa la misma OPENCODE_API_KEY de OpenCode (cuota mensual Go)"),
+        "ollama": T("precisa de `ollama serve` em 127.0.0.1:11434 (use um modelo com visão)", "needs `ollama serve` at 127.0.0.1:11434 (use a vision model)", "necesita `ollama serve` en 127.0.0.1:11434 (usa un modelo con visión)"),
+        "openai": T("para outro provedor digite o spec completo, ex.: openrouter:modelo ou lmstudio:modelo", "for another provider type the full spec, e.g. openrouter:model or lmstudio:model", "para otro proveedor escribe el spec completo, p. ej. openrouter:modelo o lmstudio:modelo"),
+        "fake": T("testa a interface e a trava de segurança sem gastar nada", "tests the interface and the safety gate without spending anything", "prueba la interfaz y el freno de seguridad sin gastar nada"),
+    }.get(str(p.get("id")), str(p.get("hint", "")))
+
+
+def _safety_desc(mode: str) -> str:
+    return {
+        "review": T("Recomendado: ações de risco pedem confirmação física (Enter/Esc, botão ou voz).", "Recommended: risky actions ask for physical confirmation (Enter/Esc, button or voice).", "Recomendado: las acciones de riesgo piden confirmación física (Enter/Esc, botón o voz)."),
+        "auto": T("Não pede confirmação para ações de risco (bloqueios duros continuam).", "Does not ask confirmation for risky actions (hard blocks still apply).", "No pide confirmación para acciones de riesgo (los bloqueos duros siguen)."),
+        "dry-run": T("Só planeja e mostra o que faria; nada é clicado ou digitado.", "Only plans and shows what it would do; nothing is clicked or typed.", "Solo planifica y muestra lo que haría; nada se clica ni se escribe."),
+        "guide": T("Só aponta e explica na tela (balões/realces), nunca age.", "Only points and explains on screen (callouts/highlights), never acts.", "Solo señala y explica en pantalla (globos/realces), nunca actúa."),
+    }.get(str(mode), "")
+
+
+def _theme_labels() -> dict[str, str]:
+    return {
+        "midnight": T("Midnight (escuro quente)", "Midnight (warm dark)", "Midnight (oscuro cálido)"),
+        "aurora": T("Aurora (verde/ciano)", "Aurora (green/cyan)", "Aurora (verde/cian)"),
+        "daylight": T("Daylight (claro)", "Daylight (light)", "Daylight (claro)"),
+    }
+
+
+def _compact_labels() -> dict[str, str]:
+    return {
+        "bar": T("Barra flutuante (estilo Skydive)", "Floating bar (Skydive style)", "Barra flotante (estilo Skydive)"),
+        "orb": T("Orbe no canto", "Corner orb", "Orbe en la esquina"),
+    }
+
+
 def preset_for_spec(spec: str) -> dict[str, Any]:
     pid = str(spec or "").split(":", 1)[0].strip().lower()
     for p in PRESETS:
@@ -89,12 +139,12 @@ def compose_planner(prefix: str, model: str) -> str:
 def env_key_status(env_name: str) -> tuple[str, str]:
     """Return (state, label): state in ('env', 'secret', 'missing', 'not_needed')."""
     if not env_name:
-        return "not_needed", "não precisa de chave"
+        return "not_needed", T("não precisa de chave", "no key needed", "no necesita clave")
     if os.environ.get(env_name):
-        return "env", f"{env_name} detectada no ambiente"
+        return "env", T(f"{env_name} detectada no ambiente", f"{env_name} detected in the environment", f"{env_name} detectada en el entorno")
     if env_name in load_secrets():
-        return "secret", f"{env_name} salva com DPAPI (Windows)"
-    return "missing", f"{env_name} ausente — cole a chave abaixo ou defina a variável"
+        return "secret", T(f"{env_name} salva com DPAPI (Windows)", f"{env_name} saved with DPAPI (Windows)", f"{env_name} guardada con DPAPI (Windows)")
+    return "missing", T(f"{env_name} ausente — cole a chave abaixo ou defina a variável", f"{env_name} missing — paste the key below or set the variable", f"{env_name} ausente — pega la clave abajo o define la variable")
 
 
 def detection_summary() -> dict[str, Any]:
@@ -165,7 +215,7 @@ def apply_onboarding(
     if env_key_name and env_key_value:
         save_secret(env_key_name, env_key_value)
         os.environ[env_key_name] = env_key_value.strip()
-        notes.append(f"chave {env_key_name} salva com DPAPI")
+        notes.append(T(f"chave {env_key_name} salva com DPAPI", f"key {env_key_name} saved with DPAPI", f"clave {env_key_name} guardada con DPAPI"))
     cfg_path = cfg.save()
     set_language(str(cfg.get("ui.language", "pt")))
     if consent:
@@ -227,6 +277,7 @@ class SetupApp:
         self._on_close_cb = on_close
         self._on_saved_cb = on_saved
         self._closed = False
+        self._lang_at_open = str(self.cfg.get("ui.language", "pt") or "pt")
         self.steps = ["welcome", "model", "safety", "integrations", "done"] if self.mode == "onboard" else ["model", "safety", "integrations", "done"]
         self.step_idx = max(0, min(len(self.steps) - 1, int(initial_step)))
         self.result: dict[str, Any] | None = None
@@ -356,16 +407,16 @@ class SetupApp:
         info = detection_summary()
         box = tk.Frame(f, bg=c("PANEL2"), padx=12, pady=10)
         box.pack(fill="x")
-        tk.Label(box, text="Ambiente detectado", bg=c("PANEL2"), fg=c("ACCENT"), font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
-        lines = [f"Python {info['python']} · {info['platform']} · tema {self.theme_name}"]
+        tk.Label(box, text=T("Ambiente detectado", "Detected environment", "Entorno detectado"), bg=c("PANEL2"), fg=c("ACCENT"), font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+        lines = [T(f"Python {info['python']} · {info['platform']} · tema {self.theme_name}", f"Python {info['python']} · {info['platform']} · theme {self.theme_name}", f"Python {info['python']} · {info['platform']} · tema {self.theme_name}")]
         ready = [INTEGRATION_LABELS[t] for t in INTEGRATION_TARGETS if info["integrations"].get(integration_status_prefix(t) + "_skill")]
-        lines.append("Integrações prontas: " + (", ".join(ready) if ready else "nenhuma ainda — instale no passo Integrações"))
-        lines.append("Consentimentos registrados: " + (", ".join(info["consents"]) if info["consents"] else "nenhum ainda"))
+        lines.append(T("Integrações prontas: ", "Integrations ready: ", "Integraciones listas: ") + (", ".join(ready) if ready else T("nenhuma ainda — instale no passo Integrações", "none yet — install in the Integrations step", "ninguna aún — instala en el paso Integraciones")))
+        lines.append(T("Consentimentos registrados: ", "Registered consents: ", "Consentimientos registrados: ") + (", ".join(info["consents"]) if info["consents"] else T("nenhum ainda", "none yet", "ninguno aún")))
         tk.Label(box, text="\n".join(lines), bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 9), justify="left", anchor="w").pack(fill="x", pady=(4, 0))
 
     def _build_model(self, f) -> None:
         tk, c = self.tk, self._c
-        self._heading(f, tr("model.head"), "Você escolhe o modelo; o bemtevi só usa as credenciais que você fornecer.")
+        self._heading(f, tr("model.head"), T("Você escolhe o modelo; o bemtevi só usa as credenciais que você fornecer.", "You pick the model; bemtevi only uses the credentials you provide.", "Tú eliges el modelo; bemtevi solo usa las credenciales que tú proporciones."))
         planner = self.cfg.role("planner")
         prefix = planner.split(":", 1)[0] if ":" in planner else "opencode-go"
         model = planner.split(":", 1)[1] if ":" in planner else planner
@@ -382,15 +433,15 @@ class SetupApp:
             card = tk.Frame(cards, bg=c("PANEL2"), highlightthickness=2, highlightbackground=c("PANEL2"), padx=10, pady=7, cursor="hand2")
             card.grid(row=i // 2, column=i % 2, sticky="ew", padx=5, pady=4)
             cards.grid_columnconfigure(i % 2, weight=1)
-            tk.Label(card, text=p["title"], bg=c("PANEL2"), fg=c("FG"), font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
-            tk.Label(card, text=p["subtitle"], bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 8), anchor="w").pack(fill="x")
+            tk.Label(card, text=_preset_title(p), bg=c("PANEL2"), fg=c("FG"), font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
+            tk.Label(card, text=_preset_subtitle(p), bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 8), anchor="w").pack(fill="x")
             for w in (card,) + tuple(card.winfo_children()):
                 w.bind("<Button-1>", lambda _e, pid=p["id"]: self._select_preset(pid))
             self._cards[p["id"]] = card
 
         row = tk.Frame(f, bg=c("PANEL"))
         row.pack(fill="x", pady=(12, 4))
-        tk.Label(row, text="Modelo:", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(row, text=T("Modelo:", "Model:", "Modelo:"), bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9)).pack(side="left")
         self.prefix_lbl = tk.Label(row, text=f"{prefix}:", bg=c("PANEL"), fg=c("ACCENT"), font=("Segoe UI", 10, "bold"))
         self.prefix_lbl.pack(side="left", padx=(6, 2))
         tk.Entry(
@@ -443,7 +494,7 @@ class SetupApp:
             self.prefix_lbl.configure(text=f"{p['prefix']}:")
             if not keep_model:
                 self.model_var.set(p["model"])
-            self.preset_hint.configure(text=p["hint"])
+            self.preset_hint.configure(text=_preset_hint(p))
             for w in self.preset_models_frame.winfo_children():
                 w.destroy()
             for m in p["models"]:
@@ -487,7 +538,7 @@ class SetupApp:
                 row, text=m, variable=self.mode_var, value=m, bg=c("PANEL"), fg=c("FG"), selectcolor=c("PANEL2"),
                 activebackground=c("PANEL"), activeforeground=c("FG"), font=("Segoe UI", 9, "bold"), anchor="w",
             ).pack(side="left")
-            tk.Label(row, text=SAFETY_DESCRIPTIONS.get(m, ""), bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 8)).pack(side="left", padx=(8, 0))
+            tk.Label(row, text=_safety_desc(m), bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 8)).pack(side="left", padx=(8, 0))
 
         tk.Checkbutton(
             f, text=tr("safety.consent"), variable=self.consent_var, bg=c("PANEL"), fg=c("FG"), selectcolor=c("PANEL2"),
@@ -505,9 +556,9 @@ class SetupApp:
         grid = tk.Frame(f, bg=c("PANEL"))
         grid.pack(fill="x", pady=(12, 0))
         for i, (label, var, labels) in enumerate((
-            (tr("safety.theme"), self.theme_var, THEME_LABELS),
+            (tr("safety.theme"), self.theme_var, _theme_labels()),
             (tr("safety.lang"), self.lang_var, {"pt": "Português (BR)", "en": "English", "es": "Español"}),
-            (tr("safety.compact"), self.compact_var, COMPACT_LABELS),
+            (tr("safety.compact"), self.compact_var, _compact_labels()),
         )):
             tk.Label(grid, text=label, bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9)).grid(row=i, column=0, sticky="w", pady=5, padx=(0, 12))
             for j, (val, text) in enumerate(labels.items()):
@@ -531,9 +582,14 @@ class SetupApp:
                 row, text=INTEGRATION_LABELS[target], variable=var, bg=c("PANEL2"), fg=c("FG"), selectcolor=c("PANEL"),
                 activebackground=c("PANEL2"), activeforeground=c("FG"), font=("Segoe UI", 10, "bold"), anchor="w",
             ).pack(side="left")
-            state = "instalado" if ok_skill and ok_cfg else ("parcial" if ok_skill or ok_cfg else "não configurado")
-            color = c("OK") if state == "instalado" else (c("WARN") if state == "parcial" else c("DIM"))
-            tk.Label(row, text=state, bg=c("PANEL2"), fg=color, font=("Segoe UI", 9)).pack(side="right")
+            state_code = "installed" if ok_skill and ok_cfg else ("partial" if ok_skill or ok_cfg else "missing")
+            state_txt = {
+                "installed": T("instalado", "installed", "instalado"),
+                "partial": T("parcial", "partial", "parcial"),
+                "missing": T("não configurado", "not configured", "no configurado"),
+            }[state_code]
+            color = c("OK") if ok_skill and ok_cfg else (c("WARN") if ok_skill or ok_cfg else c("DIM"))
+            tk.Label(row, text=state_txt, bg=c("PANEL2"), fg=color, font=("Segoe UI", 9)).pack(side="right")
         self._build_hermes_profile_picker(f)
 
     def _build_hermes_profile_picker(self, f) -> None:
@@ -547,12 +603,12 @@ class SetupApp:
         profiles = list(info.get("profiles") or [])
         active = str(info.get("active") or "")
         configured = str(info.get("configured") or "")
-        active_txt = f"ativa agora: {active}" if active else "nenhum perfil ativo detectado"
-        auto_lbl = f"Automático — seguir o Hermes ({active_txt})"
+        active_txt = T(f"ativa agora: {active}", f"active now: {active}", f"activo ahora: {active}") if active else T("nenhum perfil ativo detectado", "no active profile detected", "ningún perfil activo detectado")
+        auto_lbl = T(f"Automático — seguir o Hermes ({active_txt})", f"Automatic — follow Hermes ({active_txt})", f"Automático — seguir a Hermes ({active_txt})")
         self._hermes_profile_map: dict[str, str] = {auto_lbl: ""}
         choices = [auto_lbl]
         for name in profiles:
-            lbl = f"{name}" + ("  • ativo agora" if name == active else "")
+            lbl = f"{name}" + (T("  • ativo agora", "  • active now", "  • activo ahora") if name == active else "")
             if lbl in self._hermes_profile_map:
                 continue
             self._hermes_profile_map[lbl] = name
@@ -569,7 +625,7 @@ class SetupApp:
         top = tk.Frame(box, bg=c("PANEL2"))
         top.pack(fill="x")
         tk.Label(
-            top, text="Perfil do Hermes (motor Hermes):", bg=c("PANEL2"), fg=c("FG"), font=("Segoe UI", 10, "bold"),
+            top, text=T("Perfil do Hermes (motor Hermes):", "Hermes profile (Hermes engine):", "Perfil de Hermes (motor Hermes):"), bg=c("PANEL2"), fg=c("FG"), font=("Segoe UI", 10, "bold"),
         ).pack(side="left")
         om = tk.OptionMenu(top, self.hermes_profile_var, *choices)
         try:
@@ -587,9 +643,13 @@ class SetupApp:
         om.pack(side="left", padx=(10, 0))
         tk.Label(
             box,
-            text=(
+            text=T(
                 "O bemtevi usa este perfil quando o motor escolhido é Hermes. Em Automático ele segue o perfil ativo "
-                "do Hermes Desktop; escolher um perfil aqui fixa a escolha e vale já no próximo turno do popup."
+                "do Hermes Desktop; escolher um perfil aqui fixa a escolha e vale já no próximo turno do popup.",
+                "bemtevi uses this profile when the selected engine is Hermes. On Automatic it follows the active profile "
+                "of Hermes Desktop; picking a profile here pins the choice and applies on the popup's next turn.",
+                "bemtevi usa este perfil cuando el motor elegido es Hermes. En Automático sigue el perfil activo "
+                "de Hermes Desktop; elegir un perfil aquí fija la elección y vale ya en el próximo turno del popup.",
             ),
             bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 8), anchor="w", justify="left", wraplength=640,
         ).pack(fill="x", pady=(6, 0))
@@ -602,13 +662,13 @@ class SetupApp:
             wraplength=640, height=10,
         )
         self.summary_lbl.pack(fill="x")
-        self.summary_lbl.configure(text="Clique em " + (tr("btn.finish") if self.mode == "onboard" else tr("btn.save")) + " para salvar.")
+        self.summary_lbl.configure(text=T("Clique em ", "Click ", "Haz clic en ") + (tr("btn.finish") if self.mode == "onboard" else tr("btn.save")) + T(" para salvar.", " to save.", " para guardar."))
         btns = tk.Frame(f, bg=c("PANEL"))
         btns.pack(fill="x", pady=(14, 0))
         self._button(btns, tr("btn.test"), self._test_demo, primary=False).pack(side="left")
         if not self._embedded:
-            self._button(btns, "Abrir app flutuante (bemtevi popup)", self._open_popup, primary=False).pack(side="left", padx=(8, 0))
-            self._button(btns, "Abrir Console", self._open_console, primary=False).pack(side="left", padx=(8, 0))
+            self._button(btns, T("Abrir app flutuante (bemtevi popup)", "Open floating app (bemtevi popup)", "Abrir app flotante (bemtevi popup)"), self._open_popup, primary=False).pack(side="left", padx=(8, 0))
+            self._button(btns, T("Abrir Console", "Open Console", "Abrir Consola"), self._open_console, primary=False).pack(side="left", padx=(8, 0))
         else:
             self._button(btns, tr("btn.back_chat"), self._close, primary=False).pack(side="left", padx=(8, 0))
 
@@ -654,18 +714,20 @@ class SetupApp:
             return
         p = next((x for x in PRESETS if x["id"] == self._preset_id), PRESETS[0])
         env_name = str(p.get("env", ""))
-        key_line = f"{env_name}: {'vou salvar a chave digitada (DPAPI)' if (self.key_var.get().strip() and env_name) else env_key_status(env_name)[1]}"
+        key_line = f"{env_name}: " + (T("vou salvar a chave digitada (DPAPI)", "will save the typed key (DPAPI)", "guardaré la clave escrita (DPAPI)") if (self.key_var.get().strip() and env_name) else env_key_status(env_name)[1])
         integs = [t for t, v in self._integ_vars.items() if v.get()]
+        def onoff(on):
+            return T("ligado", "on", "activado") if on else T("desligado", "off", "desactivado")
         text = "\n".join([
-            f"Modelo (planner): {self._chosen_planner()}",
-            f"Chave: {key_line}",
-            f"Modelo realtime (Live): {self.realtime_var.get().strip() or '(padrão)'}",
-            f"Modo de segurança: {self.mode_var.get()}",
-            f"Consentimento ao provedor: {'sim' if self.consent_var.get() else 'não (marque no passo Segurança se quiser)'}",
-            f"Aparência: tema {self.theme_var.get()} · pílula {self.compact_var.get()} · idioma {self.lang_var.get()}",
-            f"Background mode: {'ligado' if self.bg_var.get() else 'desligado'} · mãos livres: {'ligado' if self.listen_var.get() else 'desligado'}",
-            f"Integrações a instalar: {', '.join(INTEGRATION_LABELS.get(t, t) for t in integs) if integs else 'nenhuma'}",
-            "Perfil Hermes: " + self._hermes_profile_label(),
+            T("Modelo (planner): ", "Model (planner): ", "Modelo (planner): ") + self._chosen_planner(),
+            T("Chave: ", "Key: ", "Clave: ") + key_line,
+            T("Modelo realtime (Live): ", "Realtime model (Live): ", "Modelo realtime (Live): ") + (self.realtime_var.get().strip() or T("(padrão)", "(default)", "(predeterminado)")),
+            T("Modo de segurança: ", "Safety mode: ", "Modo de seguridad: ") + self.mode_var.get(),
+            T("Consentimento ao provedor: ", "Provider consent: ", "Consentimiento al proveedor: ") + (T("sim", "yes", "sí") if self.consent_var.get() else T("não (marque no passo Segurança se quiser)", "no (tick it in the Safety step if you want)", "no (márcalo en el paso Seguridad si quieres)")),
+            T("Aparência: tema ", "Look: theme ", "Apariencia: tema ") + f"{self.theme_var.get()} · " + T("pílula ", "pill ", "píldora ") + f"{self.compact_var.get()} · " + T("idioma ", "language ", "idioma ") + self.lang_var.get(),
+            "Background mode: " + onoff(bool(self.bg_var.get())) + T(" · mãos livres: ", " · hands-free: ", " · manos libres: ") + onoff(bool(self.listen_var.get())),
+            T("Integrações a instalar: ", "Integrations to install: ", "Integraciones a instalar: ") + (", ".join(INTEGRATION_LABELS.get(t, t) for t in integs) if integs else T("nenhuma", "none", "ninguna")),
+            T("Perfil Hermes: ", "Hermes profile: ", "Perfil Hermes: ") + self._hermes_profile_label(),
         ])
         try:
             self.summary_lbl.configure(text=text)
@@ -678,7 +740,7 @@ class SetupApp:
         except Exception:
             lbl = ""
         val = getattr(self, "_hermes_profile_map", {}).get(lbl, "")
-        return f"{val} (fixo)" if val else "Automático (segue o perfil ativo do Hermes)"
+        return T(f"{val} (fixo)", f"{val} (fixed)", f"{val} (fijo)") if val else T("Automático (segue o perfil ativo do Hermes)", "Automatic (follows the active Hermes profile)", "Automático (sigue el perfil activo de Hermes)")
 
     def _finish(self) -> None:
         self._refresh_summary()
@@ -700,29 +762,32 @@ class SetupApp:
             )
             self.result = res
             lines = [
-                "✔ Configuração salva!",
+                T("✔ Configuração salva!", "✔ Settings saved!", "✔ ¡Configuración guardada!"),
                 f"config: {res['config_path']}",
-                f"planner: {res['planner']} · modo: {res['safety_mode']}",
-                f"consentimentos novos: {', '.join(res['consents']) if res['consents'] else 'nenhum'}",
+                f"planner: {res['planner']} · " + T("modo: ", "mode: ", "modo: ") + str(res['safety_mode']),
+                T("consentimentos novos: ", "new consents: ", "consentimientos nuevos: ") + (", ".join(res['consents']) if res['consents'] else T("nenhum", "none", "ninguno")),
             ]
             for target, out in res.get("installed", {}).items():
                 if out.get("error"):
                     lines.append(f"✗ {INTEGRATION_LABELS.get(target, target)}: {out['error']}")
                 else:
-                    lines.append(f"✓ {INTEGRATION_LABELS.get(target, target)}: {out.get('note', 'instalado')}")
+                    lines.append(f"✓ {INTEGRATION_LABELS.get(target, target)}: {out.get('note', T('instalado', 'installed', 'instalado'))}")
             for n in res.get("notes", []):
                 lines.append("• " + n)
-            lines.append("Dica: feche e reabra o agente (OpenCode/Hermes/Claude Code) para ele recarregar o MCP/skill.")
+            lines.append(T("Dica: feche e reabra o agente (OpenCode/Hermes/Claude Code) para ele recarregar o MCP/skill.", "Tip: close and reopen the agent (OpenCode/Hermes/Claude Code) so it reloads the MCP/skill.", "Consejo: cierra y vuelve a abrir el agente (OpenCode/Hermes/Claude Code) para que recargue el MCP/skill."))
             if self._embedded:
-                lines.append("• Tema e idioma valem ao reabrir o bemtevi; o resto já vale no próximo turno.")
+                lines.append(T("• Tema e idioma valem ao reabrir o bemtevi; o resto já vale no próximo turno.", "• Theme and language apply after reopening bemtevi; everything else applies on the next turn.", "• Tema e idioma se aplican al reabrir bemtevi; el resto ya vale en el próximo turno."))
+                lang_changed = str(res.get("language", "")) != getattr(self, "_lang_at_open", str(self.cfg.get("ui.language", "pt")))
+                if lang_changed:
+                    lines.append(T("• Idioma alterado: as Configurações já estão no idioma novo; reabra o bemtevi para aplicar no app todo.", "• Language changed: Settings is already in the new language; reopen bemtevi to apply it to the whole app.", "• Idioma cambiado: Configuración ya está en el nuevo idioma; vuelve a abrir bemtevi para aplicarlo a toda la app."))
             state = "ok"
             text = "\n".join(lines)
         except Exception as exc:
             state = "err"
-            text = f"✗ Não consegui salvar: {type(exc).__name__}: {exc}"
+            text = T(f"✗ Não consegui salvar: {type(exc).__name__}: {exc}", f"✗ Could not save: {type(exc).__name__}: {exc}", f"✗ No pude guardar: {type(exc).__name__}: {exc}")
         c = self._c
         try:
-            self.status_lbl.configure(text="Configuração salva." if state == "ok" else "Erro ao salvar.", fg=c("OK") if state == "ok" else c("ERR"))
+            self.status_lbl.configure(text=T("Configuração salva.", "Settings saved.", "Configuración guardada.") if state == "ok" else T("Erro ao salvar.", "Error saving.", "Error al guardar."), fg=c("OK") if state == "ok" else c("ERR"))
             self.summary_lbl.configure(text=text)
         except Exception:
             pass
@@ -736,7 +801,7 @@ class SetupApp:
     def _test_demo(self) -> None:
         if hasattr(self, "summary_lbl"):
             try:
-                self.summary_lbl.configure(text="Rodando demo offline no desktop falso…")
+                self.summary_lbl.configure(text=T("Rodando demo offline no desktop falso…", "Running offline demo on the fake desktop…", "Ejecutando demo offline en el escritorio falso…"))
             except Exception:
                 pass
 
@@ -747,9 +812,9 @@ class SetupApp:
 
                 rt = Runtime(Config(), fake=True, headless=True, no_hooks=True)
                 res = rt.run_goal("mostra uma anotação de teste", planner="fake:callout", interactive=False)
-                msg = f"Demo offline: status={res.get('status')} — {str(res.get('summary', ''))[:120]}\n(run salvo para você ver no Console)"
+                msg = T(f"Demo offline: status={res.get('status')} — {str(res.get('summary', ''))[:120]}\n(run salvo para você ver no Console)", f"Offline demo: status={res.get('status')} — {str(res.get('summary', ''))[:120]}\n(run saved so you can inspect it in the Console)", f"Demo offline: estado={res.get('status')} — {str(res.get('summary', ''))[:120]}\n(run guardado para que lo veas en la Consola)")
             except Exception as exc:
-                msg = f"Demo falhou: {type(exc).__name__}: {exc}"
+                msg = T(f"Demo falhou: {type(exc).__name__}: {exc}", f"Demo failed: {type(exc).__name__}: {exc}", f"La demo falló: {type(exc).__name__}: {exc}")
             try:
                 self.root.after(0, lambda: self.summary_lbl.configure(text=msg) if hasattr(self, "summary_lbl") else None)
             except Exception:
@@ -764,7 +829,7 @@ class SetupApp:
             ensure_popup(show=True, quiet=True)
         except Exception as exc:
             try:
-                self.status_lbl.configure(text=f"não abri o popup: {exc}", fg=self._c("ERR"))
+                self.status_lbl.configure(text=T(f"não abri o popup: {exc}", f"could not open the popup: {exc}", f"no pude abrir el popup: {exc}"), fg=self._c("ERR"))
             except Exception:
                 pass
 

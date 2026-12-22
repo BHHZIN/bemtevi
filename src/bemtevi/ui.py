@@ -154,6 +154,15 @@ def language() -> str:
     return _LANG
 
 
+def tr3(pt: str, en: str, es: str = "") -> str:
+    """Inline trilingual string (pt/en/es) following the current UI language."""
+    if _LANG == "en":
+        return en
+    if _LANG == "es":
+        return es or en or pt
+    return pt
+
+
 def tr(key: str, lang: str | None = None, **kwargs: Any) -> str:
     table = _STRINGS.get(key)
     if not table:
@@ -202,5 +211,6 @@ def rounded_window(win: Any, *, dark_titlebar: bool = True) -> None:
 
 
 __all__ = [
-    "PALETTES", "THEMES", "LANGUAGES", "set_language", "language", "tr", "palette", "apply_theme", "rounded_window",
+    "PALETTES", "THEMES", "LANGUAGES", "set_language", "language", "tr", "tr3", "palette", "apply_theme",
+    "rounded_window",
 ]

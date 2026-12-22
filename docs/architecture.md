@@ -43,7 +43,7 @@
 | `src/bemtevi/core/journal.py` | `events.jsonl` por run, métricas (`summarize_events`), `format_replay`; observações gravam `capture`/`monitor`, comandos gravam `action.target` (sem imagens) |
 | `src/bemtevi/core/history.py` | Camada de leitura do Console: resumo de runs, busca (`search_runs`), passos legíveis (`human_step`/`build_steps`), mapeamento para a prévia (`map_to_canvas`) |
 | `src/bemtevi/core/remote_hud.py` | `RemoteHud`: ponte dos servidores MCP para o app flutuante (status/anotações/logs/confirmação pelo canal TCP autenticado; abre o app no primeiro uso; fallback TkHUD) |
-| `src/bemtevi/onboard.py` · `src/bemtevi/ui.py` | `SetupApp`: wizard de primeiro uso (`bemtevi onboard`) e Configurações (`bemtevi settings`); modo embutido (`parent=..., embedded=True`, `on_close`, `on_saved`) usado dentro do popup pela engrenagem ⚙; temas (`midnight/aurora/daylight`), i18n (pt/en/es), cantos arredondados |
+| `src/bemtevi/onboard.py` · `src/bemtevi/ui.py` | `SetupApp`: wizard de primeiro uso (`bemtevi onboard`) e Configurações (`bemtevi settings`); modo embutido (`parent=..., embedded=True`, `on_close`, `on_saved`) usado dentro do popup pela engrenagem ⚙; temas (`midnight/aurora/daylight`), i18n pt/en/es (`tr(key)` + `tr3(pt, en, es)`, troca em Configurações → Segurança & visual → Idioma com reload ao vivo), cantos arredondados |
 | `src/bemtevi/core/secrets.py` | Chaves de API protegidas por DPAPI do Windows (`secrets.dat`), carregadas no ambiente na inicialização |
 | `src/bemtevi/console.py` | `ConsoleApp` (Tk): histórico pesquisável, lista de passos, prévia esquemática e replay somente-leitura |
 | `src/bemtevi/core/consent.py` | Consentimento por provedor/host (`consent.json`) |
