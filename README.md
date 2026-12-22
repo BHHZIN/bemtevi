@@ -11,6 +11,10 @@ qualquer endpoint OpenAI-compatível).
 
 > Projeto independente, licença MIT. **Não afiliado** à OpenAI, ao OpenCode, ao Nous Research ou ao Freefall.
 
+## Novidades da v0.13.1 — orbe flutuante idêntico ao ícone da barra de tarefas
+
+- **Orbe do mini sem “barras pretas”**: o badge flutuante agora usa exatamente o mesmo desenho do ícone da barra de tarefas (`bar_ui.app_icon`): disco escuro + **anel âmbar** na borda + orbe amarelo brilhante com highlight (sem os anéis cinzas/extras do badge antigo). O contorno externo é binário no transparentcolor (sem franja), com respiração bem sutil de ±2,5% e cores por estado (âmbar ocioso/trabalhando, laranja ouvindo, branco confirmando, verde ok, vermelho erro, cinza pausado). **264 testes passando**; wheel `bemtevi-0.13.1-py3-none-any.whl`.
+
 ## Novidades da v0.13.0 — mini chat estilo Skydive: orbe em cima, pílula minúscula que cresce com o input e aparece no hover/clique; legenda ajustável e sem anotações pinadas
 
 - **Dois modos só: mini ou Conversa expandida (a barra compacta 780×124 deixou de existir)**: o antigo modo “barra compacta” e o botão `mini` do cabeçalho foram removidos. Agora o popup vive em **mini** (orbe; passar o mouse ou clicar revela a pílula minúscula) ou na **Conversa expandida** (drawer com histórico + composer). O ícone de balão na pílula abre a conversa expandida; `Recolher` no cabeçalho dela volta direto para o orbe (sem passar por barra intermediária), e a posição do orbe é restaurada exatamente onde estava (a menos que você tenha arrastado a janela grande). `--expanded` (ou `popup.mini = false`) já abre a conversa expandida. Dentro do mini, `Esc` fecha a pílula revelada antes de esconder o orbe.

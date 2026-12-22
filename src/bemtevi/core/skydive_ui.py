@@ -279,17 +279,15 @@ def orb_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "
 
 
 def orb_badge_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "working", bg: str = "#04060a") -> Any:
-    """Dark circular badge with the breathing orb inside, flattened on the transparent key ``bg``.
+    """Floating orb badge identical to the taskbar icon (`bar_ui.app_icon`): dark disc + amber rim + glossy orb,
+    flattened on the transparent key ``bg`` (pixels outside the disc are exactly ``bg`` for Tk -transparentcolor)."""
+    import math
 
-    Pixels outside the circle are exactly ``bg`` (hidden by Tk -transparentcolor), which avoids the
-    dark antialias fringe a raw orb frame leaves when floating over bright windows.
-    """
     from PIL import Image, ImageDraw
 
     s = max(24, int(size))
     ss = 4
     S = s * ss
-    badge = str(pal.get("BAR", "#11151f") or "#11151f")
 
     def _rgb(c: str) -> tuple[int, int, int]:
         h = str(c or "").strip().lstrip("#")
@@ -300,34 +298,62 @@ def orb_badge_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: s
         except Exception:
             return 17, 21, 31
 
-    border = _rgb(str(pal.get("BORDER", "#2a3142") or "#2a3142"))
-    fg = _rgb(str(pal.get("FG", "#f4f6fb") or "#f4f6fb"))
-    ring = tuple(round(b + (f - b) * 0.20) for b, f in zip(border, fg, strict=True))
-    img = Image.new("RGB", (S, S), badge)
-    d = ImageDraw.Draw(img)
-    inset = max(ss, round(S * 0.035))
-    d.ellipse((inset, inset, S - 1 - inset, S - 1 - inset), outline=ring, width=max(ss, round(S * 0.045)))
-    hi = tuple(round(b + (f - b) * 0.34) for b, f in zip(border, fg, strict=True))
+    def _mixc(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+        t = max(0.0, min(1.0, t))
+        return round(a[0] + (b[0] - a[0]) * t), round(a[1] + (b[1] - a[1]) * t), round(a[2] + (b[2] - a[2]) * t)
+
+    bar = _rgb(str(pal.get("BAR", "#11151f") or "#11151f"))
+    accent_hex = str(pal.get("ACCENT", "#ffb000") or "#ffb000")
+    if state == "confirm":
+        accent_hex = "#ffffff"
+    elif state == "paused":
+        accent_hex = str(pal.get("MUTED", "#6d788e") or "#6d788e")
+    elif state == "listening":
+        accent_hex = "#ff7a45"
+    elif state == "ok":
+        accent_hex = str(pal.get("OK", "#5ad67d") or "#5ad67d")
+    elif state == "error":
+        accent_hex = str(pal.get("ERR", "#ff6b6b") or "#ff6b6b")
+    accent = _rgb(accent_hex)
     try:
-        d.arc((inset * 2, inset * 2, S - 1 - inset * 2, S - 1 - inset * 2), start=205, end=320, fill=hi, width=ss)
+        pulse = 0.5 - 0.5 * math.cos(2.0 * math.pi * float(phase))
     except Exception:
-        pass
-    badge_img = img.resize((s, s), Image.Resampling.LANCZOS)
-    inner_s = max(20, int(round(s * 0.86)))
-    inner = orb_frame(inner_s, pal, phase=phase, state=state, bg=badge)
-    off = (s - inner_s) // 2
-    badge_img.paste(inner, (off, off))
+        pulse = 0.0
+    if state in ("idle", "working", "ok", "listening", "confirm"):
+        # gentle breathing while keeping the taskbar-icon silhouette/colors
+        accent = _mixc(accent, (255, 250, 235), 0.04 * pulse)
+
+    img = Image.new("RGB", (S, S), bar)
+    d = ImageDraw.Draw(img)
+    m = S * 0.06
+    rim = max(ss, int(S * 0.045))
+    d.ellipse((m, m, S - m, S - m), fill=bar, outline=accent, width=rim)
+    # orb: radial glossy layers (same geometry as bar_ui.app_icon)
+    c = S / 2.0
+    r_orb = S * 0.31 * (1.0 + 0.025 * pulse)
+    for i in range(14):
+        t = i / 13.0
+        rr = r_orb * (1.0 - 0.78 * t)
+        cx = c - S * 0.05 * t
+        cy = c - S * 0.05 * t
+        col = _mixc(accent, (255, 250, 235), 0.08 + 0.62 * t)
+        d.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=col)
+    hr = S * 0.06
+    hx, hy = c - S * 0.125, c - S * 0.135
+    d.ellipse((hx - hr, hy - hr * 0.8, hx + hr, hy + hr * 0.8), fill=(255, 253, 245))
+    out = img.resize((s, s), Image.Resampling.LANCZOS)
+    # binary alpha disc: outside the circle = exact transparent key (clean edges on any background, no fringe)
     mask = Image.new("L", (S, S), 0)
     ImageDraw.Draw(mask).ellipse((0, 0, S - 1, S - 1), fill=255)
     mask = mask.resize((s, s), Image.Resampling.LANCZOS)
     b_rgb = _rgb(bg)
-    px = badge_img.load()
+    px = out.load()
     mp = mask.load()
     for y in range(s):
         for x in range(s):
             if mp[x, y] < 110:
                 px[x, y] = b_rgb
-    return badge_img
+    return out
 
 
 def _exclude_capture_only(win) -> None:

@@ -11,6 +11,10 @@ any OpenAI-compatible endpoint).
 
 > Independent MIT project. **Not affiliated** with OpenAI, OpenCode, Nous Research or Freefall.
 
+## v0.13.1 — floating orb now identical to the taskbar icon
+
+- **No more dark rings on the mini orb**: the floating badge now reuses the exact taskbar icon design (`bar_ui.app_icon`): dark disc + **amber rim ring** + glossy bright amber orb with highlight (the old gray/extra badge rings are gone). The outer silhouette is binary on the transparent color (no fringe), with a subtle ±2.5% breathing and state colors (amber idle/working, orange listening, white confirming, green ok, red error, grey paused). **264 tests passing**; wheel `bemtevi-0.13.1-py3-none-any.whl`.
+
 ## v0.13.0 — Skydive-style mini chat: orb on top, tiny pill that hugs your typing and appears on hover/click; resizable caption and no pinned annotations
 
 - **Only two modes: mini or expanded chat (the 780×124 compact bar is gone)**: the old "compact bar" state and the header `mini` button were removed. The popup now lives in **mini** (orb; hover or click reveals the tiny pill) or in the **expanded chat** (history drawer + composer). The speech-bubble icon in the pill opens the expanded chat; `Collapse` in its header returns straight to the orb (no intermediate bar), restoring the orb to its exact previous spot unless you dragged the big window. `--expanded` (or `popup.mini = false`) starts in the expanded chat. Inside mini, `Esc` closes the revealed pill before hiding the orb.

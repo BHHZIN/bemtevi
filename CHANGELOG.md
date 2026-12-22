@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.13.1 — orbe flutuante idêntico ao ícone da barra de tarefas (sem anéis/barras pretas extras)
+
+- **`core/skydive_ui.py::orb_badge_frame`**: reescrito para usar a mesma geometria/cores de `bar_ui.app_icon` (ícone da barra de tarefas): disco `pal["BAR"]` com anel âmbar `width=max(ss, 0.045*S)`, orbe radial de 14 camadas (raio 0.31·S, deslocado para baixo-direita no sombreado), highlight especular e rim no accent do estado (âmbar ocioso/trabalhando, `#ff7a45` ouvindo, branco confirmando, verde ok, vermelho erro, cinza pausado). Respiração sutil (`phase`: escala do orbe ±2,5% e accent +4% claro no pico). Máscara circular binária no final (pixels fora do disco = chave `BAR_SHADOW`) para manter borda limpa em qualquer fundo; removidos o anel cinza e o brilho escuro extras que pareciam barras pretas ao redor da bola. `mini_orb_canvas` continua 40×40 com `orb_badge_frame(40, ...)`.
+- **Testes/versão**: asserção extra em `test_orb_badge_frame_flattens_edges_on_key` (anel âmbar na borda + orbe aceso no interior, além dos cantos na chave); 264 testes passando; versão 0.13.1 em pacote/plugins; wheel `bemtevi-0.13.1-py3-none-any.whl`.
+
 ## v0.13.0 — mini chat Skydive: orbe em cima + pílula minúscula que cresce com o input, aparece no hover/clique, legenda ajustável e sem anotações pinadas
 
 - **Mini chat reformulado (`popup.py`, `bar_ui.py`, `core/skydive_ui.py`)**: `popup.mini=true` vira padrão. Unidade flutuante móvel = **orbe âmbar (badge circular 40 px via `orb_badge_frame`, fora do card, sem fringe no `-transparentcolor`)** em cima + **pílula de conversa minúscula** (46 px de altura; largura inicial ~184 px calculada por `mini_width_for_px`) embaixo. Campo de texto sem borda interna (estilo OpenAI), botões circulares de microfone/enviar (28 px) e novo `bar_ui.chat_icon` (balão de fala) que abre a barra grande com o drawer de histórico; onda animada de 6 barras no lugar do campo enquanto ouve/transcreve; linha de foco âmbar; placeholder `Digite…`.

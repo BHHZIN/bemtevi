@@ -409,6 +409,10 @@ def test_orb_badge_frame_flattens_edges_on_key():
     for xy in ((0, 0), (39, 0), (0, 39), (39, 39)):
         assert img.getpixel(xy) == (4, 6, 10)   # exact transparent key, no dark fringe
     assert img.getpixel((20, 20)) != (4, 6, 10)
+    # same silhouette as the taskbar app icon: amber rim ring, dark band, glossy orb (no gray badge rings)
+    row = [img.getpixel((x, 20)) for x in range(40)]
+    assert any(r > 180 and g > 110 and b < 60 for r, g, b in row[:8])   # amber rim near the outer edge
+    assert any(r > 220 and g > 180 and b > 60 for r, g, b in row[14:26])  # lit orb inside
 
 
 def test_mini_collapses_to_orb_and_reveals_on_hover_or_click():
