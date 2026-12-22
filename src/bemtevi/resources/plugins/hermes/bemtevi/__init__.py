@@ -166,7 +166,7 @@ class _Bridge:
                     "initialize",
                     {
                         "protocolVersion": "2025-06-18", "capabilities": {},
-                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.14.0"},
+                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.14.1"},
                     },
                     30.0,
                 )
@@ -271,7 +271,10 @@ TOOLS: list[tuple[str, dict, str]] = [
         _schema(
             "bemtevi_act",
             "Executa linhas de comando no desktop pela trava de segurança do bemtevi (confirmação física em ações de "
-            "risco). Devolve o resultado por comando + observação nova. Comandos: click #N | click X Y | double | right | "
+            "risco). Devolve o resultado por comando + observação nova. Aja como uma pessoa no PC (estilo Skydive): "
+            "pesquisar = press ctrl+t, press ctrl+l, type \"termo\", press enter, wait 900; depois observe/clique/role "
+            "os resultados (nunca responda de memória). Abrir site = press ctrl+l, type \"url\", press enter. "
+            "Comandos: click #N | click X Y | double | right | "
             "move X Y | drag X1 Y1 X2 Y2 | scroll X Y DX DY | type \"texto\" | type #N \"texto\" | press ctrl+s | "
             "focus \"janela\" | open \"notepad\" | wait MS | say \"...\" | callout #N \"frase\" | point/circle/highlight | "
             "done \"resumo\" | fail \"motivo\".",

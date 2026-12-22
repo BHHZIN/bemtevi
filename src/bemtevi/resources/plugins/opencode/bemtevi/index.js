@@ -37,9 +37,9 @@ async function callMcp(name, args) {
 // Tool definitions (names, descriptions, JSON-schema for V2)
 // ---------------------------------------------------------------------------
 const OBSERVE_DESC =
-  "bemtevi: observa o desktop — screenshot do monitor ativo + janela em foco + elementos de UI Automation numerados (#N) com retângulos no espaço da imagem. Chame antes de agir e quando a tela mudar."
+  "bemtevi: observa o desktop — screenshot do monitor ativo + janela em foco + elementos de UI Automation numerados (#N) com retângulos no espaço da imagem. Chame antes de agir e quando a tela mudar. Para pesquisar na web como uma pessoa: observe, depois use bemtevi_act com press ctrl+t, press ctrl+l, type \"termo\", press enter, wait 900."
 const ACT_DESC =
-  'bemtevi: executa linhas de comando no desktop pela trava de segurança (ações de risco podem pedir confirmação física). Devolve resultado por comando + observação nova. Linhas: click #12 | click 640 360 | double #3 | right #3 | type #2 "olá" | type "texto" | press ctrl+s | scroll 640 360 0 3 | drag x1 y1 x2 y2 | focus "janela" | open "notepad" | wait 400 | callout #N "frase" | point/circle/highlight | say "..." | done "resumo" | fail "motivo". Use #N da última observação.'
+  'bemtevi: executa linhas de comando no desktop pela trava de segurança (ações de risco podem pedir confirmação física). Devolve resultado por comando + observação nova. Aja como uma pessoa no PC (estilo Skydive): pesquisar = press ctrl+t (nova aba), press ctrl+l, type "termo de busca", press enter, wait 900; depois observe e clique/role os resultados — nunca responda pesquisa de memória. Abrir site = press ctrl+l, type "url", press enter. Linhas: click #12 | click 640 360 | double #3 | right #3 | type #2 "olá" | type "texto" | press ctrl+s | scroll 640 360 0 3 | drag x1 y1 x2 y2 | focus "janela" | open "notepad" | wait 400 | callout #N "frase" | point/circle/highlight | say "..." | done "resumo" | fail "motivo". Use #N da última observação.'
 const RUN_DESC =
   "bemtevi: inicia uma tarefa Dive em background (loop próprio: observar → planejar → política → executar), com voz/barge-in opcional. Devolve task_id; acompanhe com bemtevi_task_status. Comandos instantâneos simples rodam sem modelo."
 const STATUS_DESC = "bemtevi: status de uma tarefa Dive (task_id opcional: ativa ou a última)."

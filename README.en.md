@@ -11,6 +11,12 @@ any OpenAI-compatible endpoint).
 
 > Independent MIT project. **Not affiliated** with OpenAI, OpenCode, Nous Research or Freefall.
 
+## v0.14.1 — full Skydive style: searching means opening a tab and typing like a person
+
+- **Human-like recipes in the contract and tools**: the `[MODO BEMTEVI ATIVADO]` prompt, tool descriptions (OpenCode plugin, Hermes plugin and MCP/Claude Code server) and the `bemtevi` skill now spell out how a person uses the PC: **search = `press ctrl+t` → `press ctrl+l` → `type "query"` → `press enter` → `wait 900`**, then observe, click/scroll/read the results and only then answer — never answer searches from memory or `webfetch`. Also: open a site (`ctrl+l` + URL), open an app (`open`/Start), switch tab/window, fill forms, find text (`ctrl+f`) and verify each step on screen.
+- **Continuity**: the isolated OpenCode engine still denies `webfetch`, `websearch`, `skill`, `bash`, `read`, `edit`, etc. (only `bemtevi_*` tools enabled) and the configured model (DeepSeek with reasoning in `roles.planner`/`popup.opencode_model`) is unchanged — same brain, better hands.
+- **Updated skill**: `skills/bemtevi/SKILL.md` gained the **“Estilo Skydive: use o PC como uma pessoa (receitas)”** section and the 2–6 command batches with `wait 300–900` rule; the wheel embeds it as `bemtevi/resources/SKILL.md`. **267 tests passing**; wheel `bemtevi-0.14.1-py3-none-any.whl`.
+
 ## v0.14.0 — real computer use: clicks work again, only bemtevi_* tools, and less lag
 
 - **Clicks work again (critical bug fix)**: the physical-input hook stored `last_activity_ts` with `time.time()` (epoch) while `Executor._abort_check` compared it against `time.perf_counter()` (monotonic). After any earlier physical input, **every** `click`/`move`/`drag`/`type` aborted immediately with “interrupted action” — pushing the agent to keyboard/`webfetch`. Both now use `perf_counter()`. `safety.takeover_move_px` (default **6 px**) is now applied: mouse jitter under 6 px no longer aborts actions; buttons/keys/scroll still count immediately.

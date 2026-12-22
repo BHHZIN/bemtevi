@@ -11,6 +11,12 @@ qualquer endpoint OpenAI-compatível).
 
 > Projeto independente, licença MIT. **Não afiliado** à OpenAI, ao OpenCode, ao Nous Research ou ao Freefall.
 
+## Novidades da v0.14.1 — Skydive completo: pesquisar é abrir aba e digitar como uma pessoa
+
+- **Receitas humanas no contrato e nas ferramentas**: o prompt `[MODO BEMTEVI ATIVADO]`, as descrições das ferramentas (plugin OpenCode, plugin Hermes e servidor MCP/Claude Code) e a skill `bemtevi` agora ensinam explicitamente o comportamento de pessoa usando o PC: **pesquisar = `press ctrl+t` → `press ctrl+l` → `type "termo"` → `press enter` → `wait 900`**, depois observar, clicar/rolar/ler os resultados e só então responder — nunca pesquisa de memória nem `webfetch`. Também: abrir site (`ctrl+l` + URL), abrir app (`open`/Iniciar), trocar guia/janela, preencher formulários, achar texto (`ctrl+f`) e confirmar cada passo pela tela.
+- **Continuidade**: o motor OpenCode isolado segue com `webfetch`, `websearch`, `skill`, `bash`, `read`, `edit` etc. negados (só ferramentas `bemtevi_*` habilitadas) e o modelo configurado (DeepSeek com reasoning em `roles.planner`/`popup.opencode_model`) continua o mesmo — nada de trocar o cérebro, só o jeito de usar as mãos.
+- **Skill atualizada**: `skills/bemtevi/SKILL.md` ganhou a seção **“Estilo Skydive: use o PC como uma pessoa (receitas)”** e a regra de lotes 2–6 comandos com `wait 300–900`; o wheel embute a skill nova em `bemtevi/resources/SKILL.md`. **267 testes passando**; wheel `bemtevi-0.14.1-py3-none-any.whl`.
+
 ## Novidades da v0.14.0 — computer use de verdade: cliques funcionando, só ferramentas bemtevi_* e menos lag
 
 - **Cliques voltaram a funcionar de verdade (bug crítico corrigido)**: o monitor de entrada física dos hooks carimbava `last_activity_ts` com `time.time()` (relógio epoch) enquanto o `Executor._abort_check` compara com `time.perf_counter()` (relógio monotônico). Resultado: depois de qualquer input físico anterior, **todo** `click`/`move`/`drag`/`type` abortava na hora com “ação interrompida (entrada física do usuário ou alvo não respondeu)” — e o agente caía para teclado/`webfetch`. Agora os dois usam `perf_counter()`. Além disso `safety.takeover_move_px` (padrão **6 px**) passou a valer: tremor/jiro do mouse abaixo de 6 px não aborta mais a ação; cliques de botão, teclado e scroll contam na hora.

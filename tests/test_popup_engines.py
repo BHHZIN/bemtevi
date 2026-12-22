@@ -47,6 +47,9 @@ def test_bemtevi_mode_prompt_and_isolated_opencode_engine(tmp_path, monkeypatch)
     assert "bemtevi_observe" in prompt and "bemtevi_act" in prompt
     assert "open-computer-use" in prompt and "callout" in prompt and "say" in prompt
     assert "Skydive" in prompt and "webfetch" in prompt and "cliques" in prompt
+    # person-like browsing recipes: new tab -> address bar -> type -> enter, never answer searches from memory
+    for frag in ("press ctrl+t", "press ctrl+l", 'type \"termo\"', "press enter", "Pesquisar"):
+        assert frag in prompt, frag
     assert prompt.endswith("Pedido do usuário: analise a tela")
     assert "\n" not in prompt  # Windows OpenCode CLI truncates multi-line positional messages
 
@@ -343,3 +346,17 @@ def test_popup_control_without_running_instance(tmp_path):
 
     ok, reply = popup_control("status", timeout=0.5)
     assert ok is False and "não está rodando" in reply
+
+
+def test_skydive_style_recipes_in_tool_descriptions_and_skill():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "src" / "bemtevi" / "resources" / "plugins" / "opencode" / "bemtevi" / "index.js").read_text(encoding="utf-8")
+    assert "press ctrl+t" in js and "press ctrl+l" in js and "nunca responda pesquisa de memória" in js
+    assert js.count("mcp.ensure().catch") == 2  # pre-warmed in V2 setup and V1 server
+    hm = (root / "src" / "bemtevi" / "resources" / "plugins" / "hermes" / "bemtevi" / "__init__.py").read_text(encoding="utf-8")
+    assert "press ctrl+t" in hm and "press ctrl+l" in hm
+    skill = (root / "skills" / "bemtevi" / "SKILL.md").read_text(encoding="utf-8")
+    assert "Pesquisar na web" in skill and "press ctrl+t" in skill and "press ctrl+l" in skill
+    assert "não por `webfetch`" in skill

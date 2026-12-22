@@ -21,10 +21,13 @@ from .runtime import Runtime
 MCP_INSTRUCTIONS = (
     "bemtevi gives you eyes and hands on a Windows desktop: screen captures, UI Automation elements, "
     "click/type/scroll with a safety gate (risky actions show a confirmation pill to the human). "
-    "Load the `bemtevi` skill for the workflow. Always call bemtevi_observe before bemtevi_act, prefer element "
-    "references (#N) over pixel coordinates, keep batches short and re-observe after actions that change the screen. "
-    "When the user wants the bemtevi button/app inside an MCP-Apps Desktop (OpenCode Desktop), call bemtevi_app: "
-    "it renders an interactive card with buttons that control the floating bemtevi bar."
+    "Act like a person using the PC, Skydive-style: for web searches open a new tab (press ctrl+t), focus the "
+    "address bar (press ctrl+l), type the query and press enter, wait, observe and click/scroll the results — never "
+    "answer searches from memory or webfetch. Always call bemtevi_observe before bemtevi_act, prefer element "
+    "references (#N) over pixel coordinates, keep batches short (2-6 commands, waits 200-900 ms) — each bemtevi_act "
+    "already returns a fresh observation. When the user wants the bemtevi button/app inside an MCP-Apps Desktop "
+    "(OpenCode Desktop), call bemtevi_app: it renders an interactive card with buttons that control the floating "
+    "bemtevi bar."
 )
 
 
@@ -194,14 +197,20 @@ def build_server(runtime: Runtime):
     )
     def bemtevi_observe(private: bool = False, include_image: bool = True) -> list[Any]:
         obs = _observe(private=private, include_image=include_image)
-        text = obs.text_summary() + "\n\nNext: call bemtevi_act with command lines like `click #3` or `type \"olá\"`."
+        text = (
+            obs.text_summary()
+            + "\n\nNext: call bemtevi_act with command lines like `click #3` or `type \"olá\"`."
+            + " To search the web like a person: `press ctrl+t`, `press ctrl+l`, `type \"termo\"`, `press enter`, `wait 900`."
+        )
         return _image_content(obs, text)
 
     @srv.tool(
         name="bemtevi_act",
         description=(
             "Execute command lines on the desktop through the safety gate (risky actions may show a confirmation "
-            "pill to the human). Pass one command per line, e.g.:\n"
+            "pill to the human). Search like a person (Skydive-style): press ctrl+t (new tab), press ctrl+l "
+            "(address bar), type \"termo\", press enter, wait 900 — then observe/click/scroll the results; never "
+            "answer web searches from memory or webfetch. Pass one command per line, e.g.:\n"
             "click #12\n"
             "type \"olá mundo\"\n"
             "press ctrl+s\n"
