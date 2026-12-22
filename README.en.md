@@ -11,6 +11,10 @@ any OpenAI-compatible endpoint).
 
 > Independent MIT project. **Not affiliated** with OpenAI, OpenCode, Nous Research or Freefall.
 
+> 🐣 **New here? Start with the tutorial explained like you are five:** [`docs/tutorial-eli5.en.md`](docs/tutorial-eli5.en.md) · [Português](docs/tutorial-eli5.md)
+>
+> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.16.0/bemtevi-0.16.0-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+
 ## v0.16.0 — automatic Hermes profile detection + bemtevi’s own app icon shortcut (Desktop/Start Menu)
 
 - **Hermes active profile detected automatically (`core/hermes_profile.py`)**: when using the Hermes engine in the popup (or `--engine hermes` without `--hermes-home`), bemtevi resolves the profile in order: explicit `--hermes-home` (Hermes Desktop button) → `HERMES_HOME` when it names a concrete profile → `%APPDATA%\Hermes\active-profile.json` (the Desktop app’s active profile, e.g. `operator`) → sticky `active_profile` file → default profile → most recently modified profile. The profile shows in the status (`hermes_profile=operator`), context (`Hermes · <project> · operator`) and engine-switch note (`— motor: Hermes · perfil operator (auto) —`); if the active profile changes between turns, the internal Hermes session is reset and uses the new `HERMES_HOME`. The Hermes Desktop button handoff keeps its explicit profile and wins over detection. Verified live: `HERMES_HOME` at the root + `active-profile.json` = `operator` started the popup with `hermes_home=...\profiles\operator` and `hermes_profile=operator`.
