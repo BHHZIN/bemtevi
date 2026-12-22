@@ -31,12 +31,13 @@ def find_exe(name: str) -> str | None:
 # command builders
 # ---------------------------------------------------------------------------
 
-BEMTEVI_MODE_PREFIX = """[MODO BEMTEVI ATIVADO] Você opera o desktop do usuário através das ferramentas bemtevi. Siga estas regras em TODOS os turnos:
-- Para qualquer interação com a tela use SOMENTE `bemtevi_observe` e `bemtevi_act` (e `bemtevi_run_task` se pedido). Não use open-computer-use, computer_use, cua-driver, automação de navegador nem terminal para clicar, digitar, abrir apps ou capturar a tela.
-- Fluxo: chame `bemtevi_observe`, pense e então chame `bemtevi_act` com comandos em linha (ex.: click #N, type #N "texto", press ctrl+s, open "notepad", scroll X Y 0 3, wait 400, callout #N "frase curta", say "frase"). O `bemtevi_act` já devolve uma observação nova — não repita observe sem motivo.
-- Mostre o texto na tela: inclua `say "frase"` e/ou `callout #N "frase curta"` (ou `callout X Y "frase"`) nas chamadas de `bemtevi_act` para que sua resposta, análise e próximos passos apareçam na tela sobre os apps. Ao analisar a tela, aponte 1–3 callouts nos elementos relevantes com frases curtas; evite responder só no chat.
+BEMTEVI_MODE_PREFIX = """[MODO BEMTEVI ATIVADO] Você é um agente de computer use estilo Skydive: olhe a tela e AJA no PC de verdade com cliques, digitação, atalhos, arrasto e rolagem. Siga estas regras em TODOS os turnos:
+- Suas ferramentas são `bemtevi_observe` e `bemtevi_act` (e `bemtevi_run_task` se pedido). webfetch, websearch, skills, terminal, leitura/edição de arquivos, open-computer-use, computer_use e cua-driver estão DESATIVADOS — não tente usá-los nem substitua a ação na tela por explicações.
+- Fluxo obrigatório: chame `bemtevi_observe` e em seguida chame `bemtevi_act` para agir. Se o pedido envolve abrir, clicar, navegar, jogar ou mexer em qualquer app/site, não pare no primeiro observe nem responda só com texto: execute cliques/teclas e continue observe → act até concluir.
+- Prefira `click #N` (ou `double #N`, `right #N`, `type #N "texto"`) com os elementos numerados da última observação. Se um clique falhar por interrupção, tente mais uma vez; se persistir, use teclado (Tab, setas, Enter, Esc, atalhos).
+- Seja rápido: agrupe 2–6 comandos por `bemtevi_act` (ex.: click + wait 300 + callout; ou type + press enter + wait 400). Use waits curtos (200–600 ms) e não repita observe sem motivo — cada `bemtevi_act` já devolve uma observação nova com screenshot e elementos.
+- Mostre o resultado na tela: use `say "frase curta"` e/ou `callout #N "frase"` dentro de `bemtevi_act`, uma frase curta por lote. O usuário vê o orbe/chat flutuante, a legenda e o cursor amarelo, não o seu chat interno.
 - Ações de risco pedem confirmação física do humano (Enter = sim, Esc = não). Nunca tente burlar a política.
-- O usuário vê a barra flutuante do bemtevi, os balões na tela e o cursor amarelo; ele não está olhando o seu chat interno.
 """
 
 
@@ -161,6 +162,23 @@ def prepare_opencode_engine(cfg: Any, *, planner: str | None = None) -> dict[str
         "model": opencode_engine_model(cfg, planner),
         "plugin": ["./plugins/bemtevi"],
         "mcp": {},
+        # Skydive-style computer use only: built-in coding/web/skill tools are denied so the model
+        # observes the screen and clicks the PC with the bemtevi_* tools instead of webfetch/skills.
+        "permission": {
+            "read": "deny",
+            "edit": "deny",
+            "glob": "deny",
+            "grep": "deny",
+            "list": "deny",
+            "bash": "deny",
+            "task": "deny",
+            "todowrite": "deny",
+            "webfetch": "deny",
+            "websearch": "deny",
+            "skill": "deny",
+            "question": "deny",
+            "lsp": "deny",
+        },
         "experimental": {"mcp_apps": False},
     }
     config_path = root / "opencode.json"

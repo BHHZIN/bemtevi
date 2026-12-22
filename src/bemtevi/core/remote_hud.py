@@ -11,7 +11,9 @@ from __future__ import annotations
 import base64
 import json
 import os
+import queue
 import socket
+import threading
 import time
 from typing import Any
 
@@ -39,6 +41,11 @@ class RemoteHud(BaseHUD):
         self._state_cache: tuple[tuple[int, int], int, str] | None = None
         self.on_remote_ready = None
         self._notified_ready = False
+        # fire-and-forget HUD pushes are queued to a tiny sender thread so tool actions never wait on
+        # the popup's Tk pump or on loopback connect jitter
+        self._push_q: queue.Queue[str | None] = queue.Queue()
+        self._push_thread: threading.Thread | None = None
+        self._push_lock = threading.Lock()
 
     # -- transport -------------------------------------------------------------
     @staticmethod
@@ -47,20 +54,86 @@ class RemoteHud(BaseHUD):
 
         return _state_file()
 
+    def _endpoint(self) -> tuple[int, str]:
+        path = self._state_file()
+        st = path.stat()
+        key = (int(st.st_mtime_ns), int(st.st_size))
+        cached = self._state_cache
+        if cached is not None and cached[0] == key:
+            return cached[1], cached[2]
+        info = json.loads(path.read_text(encoding="utf-8"))
+        port, token = int(info["port"]), str(info["token"])
+        self._state_cache = (key, port, token)
+        return port, token
+
+    @staticmethod
+    def _connect(port: int, timeout: float) -> socket.socket:
+        # Direct AF_INET connect: socket.create_connection resolves the host via getaddrinfo, which
+        # costs ~10-25 ms on Windows for every HUD push.
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(float(timeout))
+            sock.connect(("127.0.0.1", int(port)))
+            return sock
+        except Exception:
+            try:
+                sock.close()
+            except Exception:
+                pass
+            raise
+
+    def _notify(self, command: str) -> bool:
+        """Fire-and-forget push: send the command and close without waiting for the popup's Tk pump reply."""
+        try:
+            port, token = self._endpoint()
+            with self._connect(port, 0.35) as sock:
+                sock.sendall(f"{token} {command}\n".encode())
+            self.remote_ok = True
+            self._last_ok = time.monotonic()
+            return True
+        except Exception:
+            self.remote_ok = False
+            return False
+
+    def _push_loop(self) -> None:
+        while True:
+            cmd = self._push_q.get()
+            try:
+                if cmd is None:
+                    return
+                if not self._notify(cmd):
+                    # transient hiccup (backlog / popup restarting): one short retry, then mark remote down
+                    time.sleep(0.015)
+                    if not self._notify(cmd):
+                        self.remote_ok = False
+                        self._last_ok = 0.0
+            finally:
+                self._push_q.task_done()
+
+    def _push(self, command: str) -> bool:
+        if not self._ensure_remote():
+            return False
+        with self._push_lock:
+            th = self._push_thread
+            if th is None or not th.is_alive():
+                th = threading.Thread(target=self._push_loop, name="bemtevi-hud-push", daemon=True)
+                self._push_thread = th
+                th.start()
+        self._push_q.put(command)
+        return True
+
+    def _flush_pushes(self, timeout: float = 0.8) -> None:
+        """Wait until queued fire-and-forget pushes were sent (keeps ask_confirm ordering)."""
+        if self._push_thread is None:
+            return
+        deadline = time.monotonic() + timeout
+        while self._push_q.unfinished_tasks and time.monotonic() < deadline:
+            time.sleep(0.002)
+
     def _call(self, command: str, *, timeout: float = 1.5) -> str | None:
         try:
-            path = self._state_file()
-            st = path.stat()
-            key = (int(st.st_mtime_ns), int(st.st_size))
-            cached = self._state_cache
-            if cached is not None and cached[0] == key:
-                port, token = cached[1], cached[2]
-            else:
-                info = json.loads(path.read_text(encoding="utf-8"))
-                port, token = int(info["port"]), str(info["token"])
-                self._state_cache = (key, port, token)
-            with socket.create_connection(("127.0.0.1", port), timeout=min(1.0, timeout)) as sock:
-                sock.settimeout(max(0.3, timeout))
+            port, token = self._endpoint()
+            with self._connect(port, max(0.3, float(timeout))) as sock:
                 sock.sendall(f"{token} {command}\n".encode())
                 data = b""
                 while not data.endswith(b"\n") and len(data) < 2_000_000:
@@ -131,6 +204,11 @@ class RemoteHud(BaseHUD):
         self.close()
 
     def close(self) -> None:
+        th = self._push_thread
+        if th is not None and th.is_alive():
+            self._flush_pushes(0.5)
+            self._push_q.put(None)
+        self._push_thread = None
         fb = self._fallback
         self._fallback = None
         if fb is not None:
@@ -141,29 +219,25 @@ class RemoteHud(BaseHUD):
 
     def status(self, text: str, state: str = "info") -> None:
         if self._ensure_remote():
-            reply = self._call("hud_status " + _enc({"text": str(text), "state": str(state)}), timeout=0.9)
-            if reply is not None:
+            if self._push("hud_status " + _enc({"text": str(text), "state": str(state)})):
                 return
         self._fb().status(text, state)
 
     def annotate(self, items: list[dict[str, Any]], ttl_s: float = 2.5) -> None:
         if self._ensure_remote():
-            reply = self._call("hud_annotate " + _enc({"items": items, "ttl_s": float(ttl_s)}), timeout=0.9)
-            if reply is not None:
+            if self._push("hud_annotate " + _enc({"items": items, "ttl_s": float(ttl_s)})):
                 return
         self._fb().annotate(items, ttl_s)
 
     def log(self, text: str, kind: str = "chip") -> None:
         if self._ensure_remote():
-            reply = self._call("hud_log " + _enc({"text": str(text), "kind": str(kind)}), timeout=0.9)
-            if reply is not None:
+            if self._push("hud_log " + _enc({"text": str(text), "kind": str(kind)})):
                 return
         self._fb().log(text, kind)
 
     def say(self, text: str, ttl_s: float = 6.0) -> None:
         if self._ensure_remote():
-            reply = self._call("hud_say " + _enc({"text": str(text), "ttl_s": float(ttl_s)}), timeout=0.9)
-            if reply is not None:
+            if self._push("hud_say " + _enc({"text": str(text), "ttl_s": float(ttl_s)})):
                 return
         fb = self._fb()
         say_fn = getattr(fb, "say", None)
@@ -171,6 +245,7 @@ class RemoteHud(BaseHUD):
             say_fn(text, ttl_s)
 
     def ask_confirm(self, text: str, timeout_s: float = 45.0, anchor: tuple[int, int] | None = None) -> bool:
+        self._flush_pushes()
         payload = _enc({
             "text": str(text), "timeout_s": float(timeout_s),
             "anchor": [int(anchor[0]), int(anchor[1])] if anchor is not None else None,

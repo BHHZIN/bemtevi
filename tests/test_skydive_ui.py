@@ -231,6 +231,7 @@ def test_mini_mode_defaults_and_no_auto_expand():
     assert cfg.get("overlay.presence") == "off" and cfg.get("overlay.annotations") == "off"
     assert cfg.get("overlay.cursor_ttl_s") == 1.2
     assert cfg.get("popup.caption_font_px") == 15
+    assert cfg.get("popup.caption_cps") == 100 and cfg.get("popup.caption_catchup_cps") == 1400
     p = object.__new__(PopupChat)
     p.cfg = cfg
     p.engine = "dive"
@@ -269,7 +270,7 @@ def test_legacy_config_migration_preserves_custom_values(tmp_path, monkeypatch):
     assert cfg.get("popup.mini") is True
     assert cfg.get("popup.bar_width") == 900
     assert cfg.get("popup.mini_height") == 88
-    assert cfg.get("meta.schema") == 15
+    assert cfg.get("meta.schema") == 16
     # once saved with the new schema, an explicit "bar" choice stays put after reload
     cfg.set("popup.mini", False)
     cfg.save()
@@ -290,14 +291,27 @@ def test_legacy_config_migration_preserves_custom_values(tmp_path, monkeypatch):
     assert cfg4.get("popup.mini") is False
     assert cfg4.get("overlay.presence") == "auto"
     assert cfg4.get("popup.mini_height") == 88
-    assert cfg4.get("meta.schema") == 15
+    assert cfg4.get("meta.schema") == 16
     # schema-14 file (v0.13.1): only the slimmer mini_height migration runs
     (tmp_path / "config.toml").write_text(
         '[meta]\nschema = 14\n[overlay]\npresence = "off"\n[popup]\nmini = true\nmini_height = 90\n',
         encoding="utf-8",
     )
     cfg5 = Config.load()
-    assert cfg5.get("popup.mini_height") == 88 and cfg5.get("meta.schema") == 15
+    assert cfg5.get("popup.mini_height") == 88 and cfg5.get("meta.schema") == 16
+    # schema-15 file with old caption speeds: migrated to the snappier defaults
+    (tmp_path / "config.toml").write_text(
+        '[meta]\nschema = 15\n[popup]\ncaption_cps = 85\ncaption_catchup_cps = 620\n', encoding="utf-8"
+    )
+    cfg6 = Config.load()
+    assert cfg6.get("popup.caption_cps") == 100 and cfg6.get("popup.caption_catchup_cps") == 1400
+    assert cfg6.get("meta.schema") == 16
+    # custom speeds survive the migration
+    (tmp_path / "config.toml").write_text(
+        '[meta]\nschema = 15\n[popup]\ncaption_cps = 70\ncaption_catchup_cps = 900\n', encoding="utf-8"
+    )
+    cfg7 = Config.load()
+    assert cfg7.get("popup.caption_cps") == 70 and cfg7.get("popup.caption_catchup_cps") == 900
 
 
 def test_pinned_annotations_off_routes_callout_to_caption_and_drops_markers():

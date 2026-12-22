@@ -113,6 +113,7 @@ class Runtime:
                     combo=str(self.config.get("voice.hotkey", "ctrl+alt+space")),
                     toggle_combo=str(self.config.get("popup.hotkey", "ctrl+alt+b") or "") or None,
                     listen_combo=str(self.config.get("voice.listen_hotkey", "ctrl+shift+space") or "") or None,
+                    move_threshold_px=float(self.config.get("safety.takeover_move_px", 6) or 6),
                 )
         self.monitor = monitor
 

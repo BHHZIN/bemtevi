@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import threading
 from typing import Any
 
@@ -174,11 +175,11 @@ def build_server(runtime: Runtime):
     def _mode(mode: str | None) -> Mode:
         return mode_from_str(mode or getattr(runtime, "mode_override", None) or cfg.get("safety.mode"), Mode.REVIEW)
 
-    def _observe(private: bool = False, include_image: bool = True):
+    def _observe(private: bool = False, include_image: bool = True, include_elements: bool = True):
         return runtime.desktop.observe(
             private=bool(private) or bool(cfg.get("safety.private", False)),
             include_image=include_image,
-            include_elements=True,
+            include_elements=include_elements,
             max_width=int(cfg.get("capture.max_width", 1280)),
             max_elements=int(cfg.get("capture.max_elements", 120)),
         )
@@ -218,13 +219,17 @@ def build_server(runtime: Runtime):
         commands: str, mode: str = "", private: bool = False, include_image: bool = True, background: bool | None = None
     ) -> list[Any]:
         use_mode = _mode(mode or None)
-        obs = _observe(private=private, include_image=False)
-        lines = [ln.strip() for ln in str(commands or "").splitlines() if ln.strip()]
+        lines = [ln.strip() for ln in str(commands or "").splitlines() if ln.strip()][:24]
         if not lines:
+            obs = _observe(private=private, include_image=False, include_elements=False)
             return _image_content(obs, "nenhum comando recebido")
+        # The UIA tree costs ~0.2-0.4 s per scan: only build it up-front when the batch references
+        # elements (#N); coordinate-only batches start from a ~1 ms lightweight observation.
+        needs_refs = any(re.search(r"#\d+", ln) for ln in lines)
+        obs = _observe(private=private, include_image=False, include_elements=needs_refs)
         report: list[str] = []
         failed = 0
-        for raw in lines[:24]:
+        for raw in lines:
             try:
                 cmd = parse_line(raw)
             except CommandParseError as exc:
@@ -260,8 +265,9 @@ def build_server(runtime: Runtime):
                     runtime.hud.log(f"› {raw[:90]} · {state[:70]}", log_kind)
                 except Exception:
                     pass
-            if cmd.kind in ("click", "double", "right", "type", "press", "focus", "open", "drag"):
-                obs = _observe(private=private, include_image=False)
+            # No intermediate re-observation: commands in a batch resolve #N/coordinates against the
+            # observation the model just saw (the one from the previous tool result); the fresh
+            # observation attached to this response is the only extra scan we need.
         try:
             runtime.hud.status(
                 f"bemtevi: {len(lines)} comando(s) — " + ("ok" if not failed else f"{failed} com falha/negada"),

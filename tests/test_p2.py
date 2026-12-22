@@ -250,6 +250,32 @@ def test_input_monitor_listen_combo_parsing():
     assert mon2._listen_main == ""
 
 
+def test_input_monitor_uses_perf_counter_clock_and_move_threshold():
+    import time as _time
+
+    mon = InputMonitor(move_threshold_px=6.0)
+    fired = []
+    mon.on_activity = lambda: fired.append(1)
+    t0 = _time.perf_counter()
+    t1 = t0 + 0.001  # physical event arrives shortly after the action started (same perf_counter clock)
+    # small jitter (< 6 px) does not count as physical takeover
+    mon._note_mouse_move(100, 100, t1)
+    mon._note_mouse_move(102, 100, t1)
+    mon._note_mouse_move(104, 101, t1)
+    assert mon.physical_activity_since(t0) is False and fired == []
+    mon._note_mouse_move(107, 101, t1)      # accumulated >= 6 px -> activity at perf_counter time
+    assert mon.physical_activity_since(t0) is True and len(fired) == 1
+    # clock consistency with Executor: an activity now is NOT "since" a later perf_counter instant
+    mon._mark_activity()
+    assert mon.physical_activity_since(_time.perf_counter() - 0.5) is True
+    assert mon.physical_activity_since(_time.perf_counter() + 5.0) is False
+    # a fresh monitor with no input never aborts actions started at perf_counter ~ uptime
+    fresh = InputMonitor()
+    assert fresh.physical_activity_since(_time.perf_counter()) is False
+    fresh._mark_activity()
+    assert fresh.physical_activity_since(_time.perf_counter() - 0.2) is True
+
+
 def test_console_frames_recording_and_steps(monkeypatch, tmp_path):
     monkeypatch.setenv("BEMTEVI_HOME", str(tmp_path / "home"))
     cfg = Config()

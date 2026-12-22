@@ -8,6 +8,7 @@ the injected flag and are ignored for takeover/PTT purposes; physical input upda
 from __future__ import annotations
 
 import ctypes
+import math
 import threading
 import time
 from collections import deque
@@ -124,7 +125,16 @@ def _parse_combo(combo: str) -> tuple[frozenset[str], str]:
 class InputMonitor:
     """Background input monitor. Callbacks run on the hook thread — keep them tiny."""
 
-    def __init__(self, combo: str = "ctrl+alt+space", toggle_combo: str | None = None, listen_combo: str | None = None):
+    def __init__(
+        self,
+        combo: str = "ctrl+alt+space",
+        toggle_combo: str | None = None,
+        listen_combo: str | None = None,
+        move_threshold_px: float = 6.0,
+    ):
+        self.move_threshold_px = max(0.0, float(move_threshold_px or 0.0))
+        self._last_mouse_xy: tuple[int, int] | None = None
+        self._move_accum = 0.0
         self._combo_mods, self._combo_main = _parse_combo(combo)
         self._toggle_mods, self._toggle_main = _parse_combo(toggle_combo) if toggle_combo else (frozenset(), "")
         self._listen_mods, self._listen_main = _parse_combo(listen_combo) if listen_combo else (frozenset(), "")
@@ -179,10 +189,37 @@ class InputMonitor:
         self._thread = None
 
     def physical_activity_since(self, ts: float) -> bool:
+        # Same clock as Executor (time.perf_counter): mixing time.time() with perf_counter made
+        # every abortable action fail after any earlier physical input.
         return self.last_activity_ts > ts
 
+    def _mark_activity(self, now: float | None = None) -> float:
+        ts = time.perf_counter() if now is None else float(now)
+        self.last_activity_ts = ts
+        self._move_accum = 0.0
+        cb = self.on_activity
+        if cb is not None:
+            try:
+                cb()
+            except Exception:
+                pass
+        return ts
+
+    def _note_mouse_move(self, x: int, y: int, now: float | None = None) -> bool:
+        """Count physical mouse movement; only a real move (>= takeover_move_px) counts as activity."""
+        if self._last_mouse_xy is None:
+            self._last_mouse_xy = (int(x), int(y))
+            return False
+        lx, ly = self._last_mouse_xy
+        self._last_mouse_xy = (int(x), int(y))
+        self._move_accum += math.hypot(int(x) - lx, int(y) - ly)
+        if self._move_accum >= self.move_threshold_px:
+            self._mark_activity(now)
+            return True
+        return False
+
     def mark_agent_action(self) -> float:
-        return time.time()
+        return time.perf_counter()
 
     # -- hook thread ---------------------------------------------------------
     def _run(self) -> None:
@@ -226,13 +263,8 @@ class InputMonitor:
                 down = w_param in (WM_KEYDOWN, WM_SYSKEYDOWN)
                 up = w_param in (WM_KEYUP, WM_SYSKEYUP)
                 if not injected:
-                    now = time.time()
-                    self.last_activity_ts = now
-                    if self.on_activity is not None:
-                        try:
-                            self.on_activity()
-                        except Exception:
-                            pass
+                    now = time.perf_counter()
+                    self._mark_activity(now)
                     # Confirmation pill: physical Enter = yes, Esc = no, regardless of window focus.
                     handler = self.key_decision_handler
                     skip_kill = False
@@ -314,12 +346,12 @@ class InputMonitor:
                     WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
                     WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_XBUTTONDOWN, WM_XBUTTONUP,
                 ):
-                    self.last_activity_ts = time.time()
-                    if self.on_activity is not None:
-                        try:
-                            self.on_activity()
-                        except Exception:
-                            pass
+                    now = time.perf_counter()
+                    if w_param == WM_MOUSEMOVE:
+                        self._note_mouse_move(int(info.pt.x), int(info.pt.y), now)
+                    else:
+                        self._last_mouse_xy = (int(info.pt.x), int(info.pt.y))
+                        self._mark_activity(now)
         except Exception:
             pass
         return user32.CallNextHookEx(None, n_code, w_param, l_param)
@@ -350,4 +382,4 @@ class NullMonitor:
         return False
 
     def mark_agent_action(self) -> float:
-        return time.time()
+        return time.perf_counter()

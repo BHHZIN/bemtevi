@@ -604,3 +604,43 @@ def test_cli_demo_and_replay_and_config(tmp_path, capsys, monkeypatch):
     assert "opencode-go@opencode.ai" in capsys.readouterr().out
     assert main(["consent", "--revoke"]) == 0
     assert "revogados" in capsys.readouterr().out
+
+
+def test_mcp_act_uses_minimal_observations():
+    import asyncio
+
+    from bemtevi.mcp_server import build_server
+    from bemtevi.runtime import Runtime
+
+    class CountingDesktop(FakeDesktop):
+        def __init__(self):
+            super().__init__()
+            self.obs_calls = []
+
+        def observe(self, **kw):
+            self.obs_calls.append({k: kw.get(k) for k in ("include_image", "include_elements")})
+            return super().observe(**kw)
+
+    cfg = Config.load()
+    cfg.set("safety.mode", "auto")
+    desk = CountingDesktop()
+    rt = Runtime(cfg, desktop=desk, hud=None, headless=True, no_hooks=True, fake=True)
+    srv = build_server(rt)
+
+    async def flow():
+        # coordinate/annotation-only batch: one ~1 ms observation + one final observation (no intermediate scans)
+        r = await srv.call_tool("bemtevi_act", {"commands": "say \"oi\"\nwait 10\ncallout 20 20 \"aqui\"", "include_image": False})
+        assert "ok" in r.content[0].text
+        assert desk.obs_calls == [
+            {"include_image": False, "include_elements": False},
+            {"include_image": False, "include_elements": True},
+        ], desk.obs_calls
+        # batch with #N refs: initial observation loads the UIA elements once, then only the final fresh one
+        desk.obs_calls.clear()
+        r = await srv.call_tool("bemtevi_act", {"commands": "click #2\nwait 10\nclick #3", "include_image": False})
+        assert desk.obs_calls == [
+            {"include_image": False, "include_elements": True},
+            {"include_image": False, "include_elements": True},
+        ], desk.obs_calls
+
+    asyncio.run(flow())

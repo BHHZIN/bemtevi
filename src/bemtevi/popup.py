@@ -3560,7 +3560,7 @@ class PopupChat(BaseHUD):
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             srv.bind(("127.0.0.1", 0))
-            srv.listen(8)
+            srv.listen(32)
             srv.settimeout(0.5)
         except Exception:
             return

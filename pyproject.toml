@@ -1,6 +1,6 @@
 [project]
 name = "bemtevi"
-version = "0.13.2"
+version = "0.14.0"
 description = "Voice-first, open-source computer-use companion for Hermes Agent and OpenCode (Windows-first)."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

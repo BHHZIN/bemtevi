@@ -203,6 +203,9 @@ function parseCommandMode(command) {
 export default {
   id: "bemtevi",
   async setup(ctx) {
+    // Pre-warm the persistent `bemtevi mcp` bridge while the model is still thinking (hides its
+    // Python/Runtime cold start from the first tool call of the turn).
+    mcp.ensure().catch(() => {})
     await ctx.tool.transform((editor) => {
       for (const def of TOOLS) {
         editor.add({
@@ -252,6 +255,8 @@ export default {
 
   // V1 hooks (OpenCode CLI). The same object also satisfies older V1 loaders.
   async server(_input, _options) {
+    // Pre-warm the persistent `bemtevi mcp` bridge while OpenCode starts / the model thinks.
+    mcp.ensure().catch(() => {})
     return {
       tool: v1Tools(),
       "command.execute.before": async (input) => {

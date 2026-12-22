@@ -105,7 +105,7 @@ DEFAULTS: dict[str, Any] = {
         "presence": "off",
         "annotations": "off",
     },
-    "meta": {"schema": 15},
+    "meta": {"schema": 16},
     "history": {"retention_days": 30, "flagged_retention_days": 90},
     "providers": {
         "opencode_go": {
@@ -189,8 +189,8 @@ DEFAULTS: dict[str, Any] = {
         "caption_width": 460,
         "caption_max_lines": 4,
         "caption_font_px": 15,
-        "caption_cps": 85,
-        "caption_catchup_cps": 620,
+        "caption_cps": 100,
+        "caption_catchup_cps": 1400,
         "caption_top": 74,
         "caption_dwell_s": 0.0,
         "opencode_mode_bemtevi": True,
@@ -339,6 +339,8 @@ def _migrate_legacy_config(data: dict[str, Any]) -> None:
       popup.mini_width is now the maximum width the tiny pill grows to while typing.
     v0.13.1 -> v0.13.2 (schema 15):
     - popup.mini_height 90 -> 88 (slimmer chat pill 40 px + 8 px gap under the orb badge: 40 + 8 + 40).
+    v0.13.2 -> v0.14.0 (schema 16):
+    - popup.caption_cps 85 -> 100 and popup.caption_catchup_cps 620 -> 1400 (answers show up sooner).
     """
     meta = data.get("meta")
     try:
@@ -374,11 +376,21 @@ def _migrate_legacy_config(data: dict[str, Any]) -> None:
                     pp["mini_height"] = 88
             except Exception:
                 pass
+    if schema < 16:
+        pp = data.get("popup")
+        if isinstance(pp, dict):
+            try:
+                if int(pp.get("caption_cps", 0) or 0) == 85:
+                    pp["caption_cps"] = 100
+                if int(pp.get("caption_catchup_cps", 0) or 0) == 620:
+                    pp["caption_catchup_cps"] = 1400
+            except Exception:
+                pass
     meta_out = data.get("meta")
     if isinstance(meta_out, dict):
-        meta_out["schema"] = 15
+        meta_out["schema"] = 16
     else:
-        data["meta"] = {"schema": 15}
+        data["meta"] = {"schema": 16}
 
 
 class Config:
@@ -404,7 +416,7 @@ class Config:
             schema = int(meta.get("schema", 0) or 0) if isinstance(meta, dict) else 0
         except Exception:
             schema = 0
-        if isinstance(data, dict) and data and schema < 15:
+        if isinstance(data, dict) and data and schema < 16:
             _migrate_legacy_config(data)
         return cls(data, p)
 

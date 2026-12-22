@@ -46,6 +46,7 @@ def test_bemtevi_mode_prompt_and_isolated_opencode_engine(tmp_path, monkeypatch)
     assert "[MODO BEMTEVI ATIVADO]" in prompt
     assert "bemtevi_observe" in prompt and "bemtevi_act" in prompt
     assert "open-computer-use" in prompt and "callout" in prompt and "say" in prompt
+    assert "Skydive" in prompt and "webfetch" in prompt and "cliques" in prompt
     assert prompt.endswith("Pedido do usuário: analise a tela")
     assert "\n" not in prompt  # Windows OpenCode CLI truncates multi-line positional messages
 
@@ -59,6 +60,11 @@ def test_bemtevi_mode_prompt_and_isolated_opencode_engine(tmp_path, monkeypatch)
     conf = json.loads((root / "opencode.json").read_text(encoding="utf-8"))
     assert conf["model"] == "opencode-go/deepseek-v4.1-flash"
     assert conf["plugin"] == ["./plugins/bemtevi"] and conf["mcp"] == {}
+    # Skydive-style computer use: built-in coding/web/skill tools are denied, bemtevi_* stays allowed
+    perm = conf["permission"]
+    for denied in ("webfetch", "websearch", "skill", "bash", "read", "edit", "glob", "grep", "list", "task", "todowrite"):
+        assert perm[denied] == "deny", denied
+    assert "bemtevi_observe" not in perm and "bemtevi_act" not in perm
     plugin_root = root / "plugins" / "bemtevi"
     assert (plugin_root / "index.js").exists() and (plugin_root / "plugin.toml").exists()
     gui = (plugin_root / "gui" / "init.js").read_text(encoding="utf-8")

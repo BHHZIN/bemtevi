@@ -108,7 +108,7 @@ class TypewriterBuffer:
     big backlog (a complete answer arriving at once) catches up fast so it never lags behind.
     """
 
-    def __init__(self, cps: float = 85.0, catchup_cps: float = 620.0):
+    def __init__(self, cps: float = 100.0, catchup_cps: float = 1400.0):
         self.cps = max(10.0, float(cps))
         self.catchup_cps = max(self.cps, float(catchup_cps))
         self.target = ""
@@ -153,10 +153,10 @@ class TypewriterBuffer:
         if backlog <= 0:
             return 0
         dt = max(0.0, min(0.25, float(dt_s)))
-        if backlog > 220:
+        if backlog > 160:
             rate = self.catchup_cps
-        elif backlog > 70:
-            rate = max(self.cps, min(self.catchup_cps, 260.0))
+        elif backlog > 48:
+            rate = max(self.cps, min(self.catchup_cps, 360.0))
         else:
             rate = self.cps
         self._carry += rate * dt
@@ -399,8 +399,8 @@ class CaptionOverlay:
         self._bg_key: tuple[int, int] | None = None
         self._photo = None
         self._buf = TypewriterBuffer(
-            cps=self._cfg_float("popup.caption_cps", 85.0),
-            catchup_cps=self._cfg_float("popup.caption_catchup_cps", 620.0),
+            cps=self._cfg_float("popup.caption_cps", 100.0),
+            catchup_cps=self._cfg_float("popup.caption_catchup_cps", 1400.0),
         )
         self._max_lines = max(1, int(self._cfg_float("popup.caption_max_lines", 4)))
         self._width, self._font_px = clamp_caption_style(
@@ -411,7 +411,7 @@ class CaptionOverlay:
         # A custom width (or a width drag) makes the bubble full-width instead of shrink-wrapped.
         self._full_width = int(self._width) != CAPTION_MAX_W
         self._hover = False
-        self._cps = self._cfg_float("popup.caption_cps", 85.0)
+        self._cps = self._cfg_float("popup.caption_cps", 100.0)
         self._resize: dict[str, Any] | None = None
         self._save_job = None
         self._target_for_size = ""
