@@ -157,6 +157,7 @@ def test_cmd_settings_opens_in_running_app(monkeypatch, capsys):
 
 
 def test_in_app_settings_from_gear_button_and_save(tmp_path, monkeypatch):
+    import time
     import tkinter as tk
 
     import pytest
@@ -201,8 +202,15 @@ def test_in_app_settings_from_gear_button_and_save(tmp_path, monkeypatch):
         p.root.update()
         assert app.steps[app.step_idx] == "done"
         assert set(app._step_frames) == set(app.steps)
-        app.btn_next.invoke()  # Salvar inside the app
+        app.btn_next.invoke()  # Salvar inside the app (async: UI must stay responsive)
         p.root.update()
+        assert app._saving is True and str(app.btn_next.cget("state")) == "disabled"
+        t0 = time.time()
+        while time.time() - t0 < 6.0 and app.result is None:
+            p.root.update()
+            time.sleep(0.03)
+        p.root.update()
+        assert app._saving is False and str(app.btn_next.cget("state")) == "normal"
         assert app.result is not None and "config_path" in app.result
         assert "Configuração salva" in app.status_lbl.cget("text")
         assert p.planner == app._chosen_planner()

@@ -84,12 +84,19 @@ def test_changing_language_in_settings_applies_and_rebuilds_in_new_language():
             var.set(False)
         app.btn_next.invoke()
         p.root.update()
-        app.btn_next.invoke()  # Salvar / Guardar
+        app.btn_next.invoke()  # Salvar / Guardar (async save thread; Tk loop keeps running)
+        p.root.update()
+        # The app must NOT freeze: Tk processes events while the save runs in the background.
+        assert app._saving is True and str(app.btn_next.cget("state")) == "disabled"
+        t0 = time.time()
+        while time.time() - t0 < 6.0 and app.result is None:
+            p.root.update()
+            time.sleep(0.03)
         p.root.update()
         assert app.result is not None and p.cfg.get("ui.language") == "es"
         # The Settings screen is rebuilt in Spanish (new embedded SetupApp) and the popup chrome refreshes.
         t0 = time.time()
-        while time.time() - t0 < 1.5:
+        while time.time() - t0 < 4.0:
             p.root.update()
             time.sleep(0.03)
             if p._settings_open and p._settings_app is not None and p._settings_app is not app:

@@ -13,7 +13,13 @@ qualquer endpoint OpenAI-compatível).
 
 > 🐣 **Novo por aqui? Comece pelo tutorial explicado como se você tivesse 5 anos:** [`docs/tutorial-eli5.md`](docs/tutorial-eli5.md) · [English](docs/tutorial-eli5.en.md)
 >
-> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.0/bemtevi-0.20.0-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.1/bemtevi-0.20.1-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+
+## Novidades da v0.20.1 — salvar Configurações não trava mais o app
+
+- **Bug corrigido**: clicar em **Salvar** nas Configurações congelava a janela porque a configuração das integrações rodava na thread do Tk e chamava `hermes plugins enable bemtevi` de forma síncrona (~10 s).
+- **Agora é assíncrono**: o botão mostra **“Salvando…”** (desabilitado, cursor de espera) e o app continua respondendo; ao terminar, o resumo aparece e a tela aplica o idioma/reabre se preciso. Se o plugin do Hermes já estava habilitado, nem chama o CLI (0,018 s vs ~10 s).
+- **Testes/versão**: novo `tests/test_save_async.py` + asserções de UI responsiva nos testes Tk; **300 testes passando**, wheel `bemtevi-0.20.1-py3-none-any.whl`.
 
 ## Novidades da v0.20.0 — bemtevi em 3 idiomas (Português, English, Español) com troca nas Configurações
 

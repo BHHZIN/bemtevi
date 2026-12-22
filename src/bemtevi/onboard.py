@@ -277,6 +277,7 @@ class SetupApp:
         self._on_close_cb = on_close
         self._on_saved_cb = on_saved
         self._closed = False
+        self._saving = False
         self._lang_at_open = str(self.cfg.get("ui.language", "pt") or "pt")
         self.steps = ["welcome", "model", "safety", "integrations", "done"] if self.mode == "onboard" else ["model", "safety", "integrations", "done"]
         self.step_idx = max(0, min(len(self.steps) - 1, int(initial_step)))
@@ -743,56 +744,107 @@ class SetupApp:
         return T(f"{val} (fixo)", f"{val} (fixed)", f"{val} (fijo)") if val else T("Automático (segue o perfil ativo do Hermes)", "Automatic (follows the active Hermes profile)", "Automático (sigue el perfil activo de Hermes)")
 
     def _finish(self) -> None:
+        if getattr(self, "_saving", False):
+            return
         self._refresh_summary()
         p = next((x for x in PRESETS if x["id"] == self._preset_id), PRESETS[0])
         env_name = str(p.get("env", ""))
         key_val = self.key_var.get().strip()
         hp_lbl = self.hermes_profile_var.get() if hasattr(self, "hermes_profile_var") else ""
         hp_name = getattr(self, "_hermes_profile_map", {}).get(hp_lbl, "")
+        integs = [t for t, v in self._integ_vars.items() if v.get()]
+        args = dict(
+            planner_spec=self._chosen_planner(), safety_mode=self.mode_var.get(), theme=self.theme_var.get(),
+            language=self.lang_var.get(), compact_style=self.compact_var.get(),
+            background=bool(self.bg_var.get()), listen=bool(self.listen_var.get()),
+            consent=bool(self.consent_var.get()), realtime_spec=self.realtime_var.get().strip(),
+            env_key_name=env_name if (env_name and key_val) else "", env_key_value=key_val,
+            integrations=integs, hermes_profile=hp_name,
+        )
+        # Saving may run slow integration setup (e.g. `hermes plugins enable`, ~10 s): never block the Tk loop.
+        self._saving = True
         try:
-            res = apply_onboarding(
-                self.cfg, planner_spec=self._chosen_planner(), safety_mode=self.mode_var.get(),
-                theme=self.theme_var.get(), language=self.lang_var.get(),
-                compact_style=self.compact_var.get(),
-                background=bool(self.bg_var.get()), listen=bool(self.listen_var.get()),
-                consent=bool(self.consent_var.get()), realtime_spec=self.realtime_var.get().strip(),
-                env_key_name=env_name if (env_name and key_val) else "", env_key_value=key_val,
-                integrations=[t for t, v in self._integ_vars.items() if v.get()],
-                hermes_profile=hp_name,
-            )
-            self.result = res
-            lines = [
-                T("✔ Configuração salva!", "✔ Settings saved!", "✔ ¡Configuración guardada!"),
-                f"config: {res['config_path']}",
-                f"planner: {res['planner']} · " + T("modo: ", "mode: ", "modo: ") + str(res['safety_mode']),
-                T("consentimentos novos: ", "new consents: ", "consentimientos nuevos: ") + (", ".join(res['consents']) if res['consents'] else T("nenhum", "none", "ninguno")),
-            ]
-            for target, out in res.get("installed", {}).items():
-                if out.get("error"):
-                    lines.append(f"✗ {INTEGRATION_LABELS.get(target, target)}: {out['error']}")
-                else:
-                    lines.append(f"✓ {INTEGRATION_LABELS.get(target, target)}: {out.get('note', T('instalado', 'installed', 'instalado'))}")
-            for n in res.get("notes", []):
-                lines.append("• " + n)
-            lines.append(T("Dica: feche e reabra o agente (OpenCode/Hermes/Claude Code) para ele recarregar o MCP/skill.", "Tip: close and reopen the agent (OpenCode/Hermes/Claude Code) so it reloads the MCP/skill.", "Consejo: cierra y vuelve a abrir el agente (OpenCode/Hermes/Claude Code) para que recargue el MCP/skill."))
-            if self._embedded:
-                lines.append(T("• Tema e idioma valem ao reabrir o bemtevi; o resto já vale no próximo turno.", "• Theme and language apply after reopening bemtevi; everything else applies on the next turn.", "• Tema e idioma se aplican al reabrir bemtevi; el resto ya vale en el próximo turno."))
-                lang_changed = str(res.get("language", "")) != getattr(self, "_lang_at_open", str(self.cfg.get("ui.language", "pt")))
-                if lang_changed:
-                    lines.append(T("• Idioma alterado: as Configurações já estão no idioma novo; reabra o bemtevi para aplicar no app todo.", "• Language changed: Settings is already in the new language; reopen bemtevi to apply it to the whole app.", "• Idioma cambiado: Configuración ya está en el nuevo idioma; vuelve a abrir bemtevi para aplicarlo a toda la app."))
-            state = "ok"
-            text = "\n".join(lines)
-        except Exception as exc:
-            state = "err"
-            text = T(f"✗ Não consegui salvar: {type(exc).__name__}: {exc}", f"✗ Could not save: {type(exc).__name__}: {exc}", f"✗ No pude guardar: {type(exc).__name__}: {exc}")
-        c = self._c
+            self.status_lbl.configure(text=T("Salvando…", "Saving…", "Guardando…"), fg=self._c("DIM"))
+            self.btn_next.configure(state="disabled", text=T("Salvando…", "Saving…", "Guardando…"))
+            self.root.configure(cursor="watch")
+        except Exception:
+            pass
+
+        box: dict[str, Any] = {"done": False, "res": None, "exc": None}
+
+        def work() -> None:
+            # Worker thread: never touch Tk here (Tkinter is not thread-safe); the UI polls `box`.
+            try:
+                box["res"] = apply_onboarding(self.cfg, **args)
+            except Exception as err:  # noqa: BLE001 - reported in the UI
+                box["exc"] = err
+            box["done"] = True
+
+        def poll() -> None:
+            if box["done"]:
+                self._finish_done(box["res"], box["exc"])
+                return
+            try:
+                self.root.after(40, poll)
+            except Exception:
+                pass
+
+        threading.Thread(target=work, name="bemtevi-settings-save", daemon=True).start()
         try:
-            self.status_lbl.configure(text=T("Configuração salva.", "Settings saved.", "Configuración guardada.") if state == "ok" else T("Erro ao salvar.", "Error saving.", "Error al guardar."), fg=c("OK") if state == "ok" else c("ERR"))
+            self.root.after(40, poll)
+        except Exception:
+            pass
+
+    def _finish_done(self, res: Any, exc: BaseException | None) -> None:
+        self._saving = False
+        try:
+            self.root.configure(cursor="")
+        except Exception:
+            pass
+        try:
+            self.btn_next.configure(state="normal")
+            self._show_step(self.step_idx)  # restores the localized button label/state
+        except Exception:
+            pass
+        if exc is not None or res is None:
+            if exc is not None:
+                text = T(f"✗ Não consegui salvar: {type(exc).__name__}: {exc}", f"✗ Could not save: {type(exc).__name__}: {exc}", f"✗ No pude guardar: {type(exc).__name__}: {exc}")
+            else:
+                text = T("✗ Não consegui salvar.", "✗ Could not save.", "✗ No pude guardar.")
+            try:
+                self.status_lbl.configure(text=T("Erro ao salvar.", "Error saving.", "Error al guardar."), fg=self._c("ERR"))
+                self.summary_lbl.configure(text=text)
+            except Exception:
+                pass
+            return
+        self.result = res
+        lines = [
+            T("✔ Configuração salva!", "✔ Settings saved!", "✔ ¡Configuración guardada!"),
+            f"config: {res['config_path']}",
+            f"planner: {res['planner']} · " + T("modo: ", "mode: ", "modo: ") + str(res['safety_mode']),
+            T("consentimentos novos: ", "new consents: ", "consentimientos nuevos: ") + (", ".join(res['consents']) if res['consents'] else T("nenhum", "none", "ninguno")),
+        ]
+        for target, out in res.get("installed", {}).items():
+            if out.get("error"):
+                lines.append(f"✗ {INTEGRATION_LABELS.get(target, target)}: {out['error']}")
+            else:
+                lines.append(f"✓ {INTEGRATION_LABELS.get(target, target)}: {out.get('note', T('instalado', 'installed', 'instalado'))}")
+        for n in res.get("notes", []):
+            lines.append("• " + n)
+        lines.append(T("Dica: feche e reabra o agente (OpenCode/Hermes/Claude Code) para ele recarregar o MCP/skill.", "Tip: close and reopen the agent (OpenCode/Hermes/Claude Code) so it reloads the MCP/skill.", "Consejo: cierra y vuelve a abrir el agente (OpenCode/Hermes/Claude Code) para que recargue el MCP/skill."))
+        if self._embedded:
+            lines.append(T("• Tema e idioma valem ao reabrir o bemtevi; o resto já vale no próximo turno.", "• Theme and language apply after reopening bemtevi; everything else applies on the next turn.", "• Tema e idioma se aplican al reabrir bemtevi; el resto ya vale en el próximo turno."))
+            lang_changed = str(res.get("language", "")) != getattr(self, "_lang_at_open", str(self.cfg.get("ui.language", "pt")))
+            if lang_changed:
+                lines.append(T("• Idioma alterado: as Configurações já estão no idioma novo; reabra o bemtevi para aplicar no app todo.", "• Language changed: Settings is already in the new language; reopen bemtevi to apply it to the whole app.", "• Idioma cambiado: Configuración ya está en el nuevo idioma; vuelve a abrir bemtevi para aplicarlo a toda la app."))
+        text = "\n".join(lines)
+        try:
+            self.status_lbl.configure(text=T("Configuração salva.", "Settings saved.", "Configuración guardada."), fg=self._c("OK"))
             self.summary_lbl.configure(text=text)
         except Exception:
             pass
         self.pal = palette(self.theme_var.get() if hasattr(self, "theme_var") else self.theme_name)
-        if state == "ok" and self._embedded and self._on_saved_cb is not None:
+        if self._embedded and self._on_saved_cb is not None:
             try:
                 self._on_saved_cb(self.result)
             except Exception:

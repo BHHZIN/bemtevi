@@ -459,7 +459,42 @@ def _merge_hermes_yaml(text: str) -> tuple[str | None, str]:
     return new_text, "ok"
 
 
+def _hermes_plugin_enabled_in_config(text: str, name: str = "bemtevi") -> bool:
+    """Line-based check whether `plugins.enabled` in Hermes' config.yaml already lists `name`."""
+    lines = text.splitlines()
+    in_plugins = in_enabled = False
+    plugins_indent = enabled_indent = 0
+    item_re = re.compile(r"^[ 	]*-[ 	]*['\"]?" + re.escape(name) + r"['\"]?[ 	]*(#.*)?$")
+    for raw in lines:
+        stripped = raw.strip()
+        indent = len(raw) - len(raw.lstrip(" 	"))
+        if in_plugins and indent <= plugins_indent and stripped and not stripped.startswith("#"):
+            in_plugins = in_enabled = False
+        if not in_plugins:
+            if re.match(r"^plugins:\s*(#.*)?$", raw):
+                in_plugins = True
+                plugins_indent = indent
+                in_enabled = False
+            continue
+        if in_enabled:
+            if stripped and not stripped.startswith("#") and indent <= enabled_indent:
+                in_enabled = False
+            elif item_re.match(raw):
+                return True
+        if not in_enabled and re.match(r"^[ 	]+enabled:\s*(#.*)?$", raw):
+            in_enabled = True
+            enabled_indent = indent
+    return False
+
+
 def _enable_hermes_plugin(home: Path, name: str = "bemtevi") -> str:
+    try:
+        cfg_text = (home / "config.yaml").read_text(encoding="utf-8")
+    except Exception:
+        cfg_text = ""
+    if (home / "plugins" / name).is_dir() and _hermes_plugin_enabled_in_config(cfg_text, name):
+        # Already installed by a previous save/setup: skip the slow `hermes plugins enable` CLI (~10 s).
+        return f"plugin {name} já instalado e habilitado no Hermes"
     exe = None if os.environ.get("BEMTEVI_NO_CLI_ENABLE") else shutil.which("hermes")
     if not exe:
         return f"plugin {name} instalado; rode `hermes plugins enable {name}` se ainda não aparecer"

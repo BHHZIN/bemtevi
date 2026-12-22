@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.20.1 — salvar Configurações não trava mais o app
+
+- **Causa do travamento**: `SetupApp._finish()` rodava `apply_onboarding()` na thread principal do Tk. Com as integrações marcadas por padrão, salvar chamava `setup_hermes()` → `hermes plugins enable bemtevi` via `subprocess.run(timeout=45)` **de forma síncrona** (medido ~10 s nesta máquina), congelando a janela inteira até terminar.
+- **Salvamento assíncrono (`onboard.py`)**: `_finish()` agora valida/coleta os campos na thread do Tk, mostra **“Salvando…”** no status/botão (desabilitado + cursor de espera) e roda `apply_onboarding()` numa thread `bemtevi-settings-save`; a thread **não toca no Tk** — deposita o resultado numa caixa e a UI faz polling via `root.after(40, poll)` (seguro no Tkinter), chamando `_finish_done(res, exc)` na thread principal para atualizar resumo/status, restaurar o botão e disparar `on_saved`. Salvar duas vezes é ignorado (`_saving`). Vale para o wizard standalone e para as Configurações embutidas (`embedded=True`), inclusive a troca de idioma com reload ao vivo.
+- **Hermes já habilitado não roda CLI de novo (`integrations.py`)**: `_hermes_plugin_enabled_in_config()` verifica `plugins.enabled` no `config.yaml` do perfil; se o diretório `plugins/<nome>` existe e o plugin já está listado, `_enable_hermes_plugin()` retorna “plugin … já instalado e habilitado” sem chamar o CLI lento (medido 0,018 s vs ~10 s). Primeira instalação em perfil novo continua chamando o CLI, agora em background.
+- **Testes/versão**: novo `tests/test_save_async.py` (short-circuit do Hermes habilitado e ausência de chamada ao CLI + caminho de orientação quando não listado); testes Tk de salvar/idioma agora confirmam que o botão vira “Salvando…”, `_saving=True`, `btn_next` desabilitado, a UI continua processando eventos (`root.update()`) e o resultado chega pela thread (`_saving=False`, botão normal, resumo salvo); **300 testes passando**, `ruff` limpo; versão 0.20.1 em pacote/plugins; wheel `bemtevi-0.20.1-py3-none-any.whl`.
+
 ## v0.20.0 — bemtevi em 3 idiomas (PT/EN/ES) com troca nas Configurações
 
 - **Novo helper `ui.tr3(pt, en, es)`** (além do catálogo `tr(key)`): strings inline nos três idiomas seguindo `ui.language` (`set_language`).
