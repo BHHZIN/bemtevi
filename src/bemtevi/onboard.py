@@ -131,6 +131,7 @@ def apply_onboarding(
     cfg: Config,
     *,
     planner_spec: str,
+    hermes_profile: str | None = None,
     safety_mode: str = "review",
     theme: str = "midnight",
     language: str = "pt",
@@ -157,6 +158,8 @@ def apply_onboarding(
     cfg.set("popup.compact_style", compact_style if compact_style in ("bar", "orb") else "bar")
     cfg.set("desktop.background", bool(background))
     cfg.set("voice.always_listen", bool(listen))
+    if hermes_profile is not None:
+        cfg.set("popup.hermes_profile", str(hermes_profile or "").strip())
     if realtime_spec:
         cfg.set("realtime.model", str(realtime_spec).strip())
     if env_key_name and env_key_value:
@@ -503,6 +506,65 @@ class SetupApp:
             state = "instalado" if ok_skill and ok_cfg else ("parcial" if ok_skill or ok_cfg else "não configurado")
             color = c("OK") if state == "instalado" else (c("WARN") if state == "parcial" else c("DIM"))
             tk.Label(row, text=state, bg=c("PANEL2"), fg=color, font=("Segoe UI", 9)).pack(side="right")
+        self._build_hermes_profile_picker(f)
+
+    def _build_hermes_profile_picker(self, f) -> None:
+        tk, c = self.tk, self._c
+        try:
+            from .core import hermes_profile
+
+            info = hermes_profile.profile_choices(self.cfg)
+        except Exception:
+            info = {"profiles": [], "active": "", "configured": ""}
+        profiles = list(info.get("profiles") or [])
+        active = str(info.get("active") or "")
+        configured = str(info.get("configured") or "")
+        active_txt = f"ativa agora: {active}" if active else "nenhum perfil ativo detectado"
+        auto_lbl = f"Automático — seguir o Hermes ({active_txt})"
+        self._hermes_profile_map: dict[str, str] = {auto_lbl: ""}
+        choices = [auto_lbl]
+        for name in profiles:
+            lbl = f"{name}" + ("  • ativo agora" if name == active else "")
+            if lbl in self._hermes_profile_map:
+                continue
+            self._hermes_profile_map[lbl] = name
+            choices.append(lbl)
+        default_lbl = auto_lbl
+        if configured:
+            for lbl, nm in self._hermes_profile_map.items():
+                if nm == configured:
+                    default_lbl = lbl
+                    break
+        self.hermes_profile_var = tk.StringVar(value=default_lbl)
+        box = tk.Frame(f, bg=c("PANEL2"), padx=12, pady=8)
+        box.pack(fill="x", pady=(10, 2))
+        top = tk.Frame(box, bg=c("PANEL2"))
+        top.pack(fill="x")
+        tk.Label(
+            top, text="Perfil do Hermes (motor Hermes):", bg=c("PANEL2"), fg=c("FG"), font=("Segoe UI", 10, "bold"),
+        ).pack(side="left")
+        om = tk.OptionMenu(top, self.hermes_profile_var, *choices)
+        try:
+            om.configure(
+                bg=c("PANEL"), fg=c("FG"), activebackground=c("ACCENT"), activeforeground=c("BG"),
+                highlightthickness=1, highlightbackground=c("BORDER"), bd=0, font=("Segoe UI", 9), padx=8, pady=3,
+                cursor="hand2",
+            )
+            om["menu"].configure(
+                bg=c("PANEL"), fg=c("FG"), activebackground=c("ACCENT"), activeforeground=c("BG"), font=("Segoe UI", 9),
+                tearoff=0,
+            )
+        except Exception:
+            pass
+        om.pack(side="left", padx=(10, 0))
+        tk.Label(
+            box,
+            text=(
+                "O bemtevi usa este perfil quando o motor escolhido é Hermes. Em Automático ele segue o perfil ativo "
+                "do Hermes Desktop; escolher um perfil aqui fixa a escolha e vale já no próximo turno do popup."
+            ),
+            bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 8), anchor="w", justify="left", wraplength=640,
+        ).pack(fill="x", pady=(6, 0))
 
     def _build_done(self, f) -> None:
         tk, c = self.tk, self._c
@@ -572,25 +634,38 @@ class SetupApp:
             f"Aparência: tema {self.theme_var.get()} · pílula {self.compact_var.get()} · idioma {self.lang_var.get()}",
             f"Background mode: {'ligado' if self.bg_var.get() else 'desligado'} · mãos livres: {'ligado' if self.listen_var.get() else 'desligado'}",
             f"Integrações a instalar: {', '.join(INTEGRATION_LABELS.get(t, t) for t in integs) if integs else 'nenhuma'}",
+            "Perfil Hermes: " + self._hermes_profile_label(),
         ])
         try:
             self.summary_lbl.configure(text=text)
         except Exception:
             pass
 
+    def _hermes_profile_label(self) -> str:
+        try:
+            lbl = self.hermes_profile_var.get() if hasattr(self, "hermes_profile_var") else ""
+        except Exception:
+            lbl = ""
+        val = getattr(self, "_hermes_profile_map", {}).get(lbl, "")
+        return f"{val} (fixo)" if val else "Automático (segue o perfil ativo do Hermes)"
+
     def _finish(self) -> None:
         self._refresh_summary()
         p = next((x for x in PRESETS if x["id"] == self._preset_id), PRESETS[0])
         env_name = str(p.get("env", ""))
         key_val = self.key_var.get().strip()
+        hp_lbl = self.hermes_profile_var.get() if hasattr(self, "hermes_profile_var") else ""
+        hp_name = getattr(self, "_hermes_profile_map", {}).get(hp_lbl, "")
         try:
             res = apply_onboarding(
                 self.cfg, planner_spec=self._chosen_planner(), safety_mode=self.mode_var.get(),
-                theme=self.theme_var.get(), language=self.lang_var.get(), compact_style=self.compact_var.get(),
+                theme=self.theme_var.get(), language=self.lang_var.get(),
+                compact_style=self.compact_var.get(),
                 background=bool(self.bg_var.get()), listen=bool(self.listen_var.get()),
                 consent=bool(self.consent_var.get()), realtime_spec=self.realtime_var.get().strip(),
                 env_key_name=env_name if (env_name and key_val) else "", env_key_value=key_val,
                 integrations=[t for t, v in self._integ_vars.items() if v.get()],
+                hermes_profile=hp_name,
             )
             self.result = res
             lines = [

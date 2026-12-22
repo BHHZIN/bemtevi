@@ -13,7 +13,17 @@ any OpenAI-compatible endpoint).
 
 > 🐣 **New here? Start with the tutorial explained like you are five:** [`docs/tutorial-eli5.en.md`](docs/tutorial-eli5.en.md) · [Português](docs/tutorial-eli5.md)
 >
-> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.16.0/bemtevi-0.16.0-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.17.0/bemtevi-0.17.0-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+
+## v0.17.0 — the agent ignores its own popup (fixes failed clicks) + Hermes profile choice in Settings
+
+- **Failed clicks when the chat covered the screen (`core/windows.py`, `core/desktop.py`, `popup.py`)**: the topmost popup was the culprit. With the chat open (half the screen), the “foreground window” for observation could be bemtevi’s own popup and the agent’s physical click was swallowed by it (`click #51 · FAILED (interrupted…)` / `DENIED (element #51 is not in the current observation)`). Now:
+  - `WindowsDesktop.observe()` uses `app_foreground_window()` — it skips bemtevi’s own windows (popup PID read from `popup.json` + current PID) and reports the real app in focus — and `list_windows()` excludes those PIDs.
+  - Every mouse/keyboard action (`click`, `move`, `drag`, `scroll`, `type_text`, `press`) runs with `set_popup_clickthrough(True)` (`WS_EX_TRANSPARENT` on the popup’s main HWND) and restores it in `finally`: the click passes through the chat and reaches the app behind it, and the popup never steals the event.
+  - After sending from the popup, `_yield_focus_to_app()` hands focus (`bring_to_front`) back to the app window underneath.
+- **`focus`/`open` inside a batch (`mcp_server.py`)**: if later lines use `#N`, the server refreshes the UIA observation once after `focus`/`open` so refs resolve against the new window; without `#N` it still skips the extra scan.
+- **Hermes profile choice in Settings (`onboard.py`, `core/hermes_profile.py`, `popup.py`, `config.py`)**: **Settings → Integrations** now has a **Hermes profile (Hermes engine)** selector with **Automatic** (follows Hermes Desktop’s active profile) or any user profile (e.g. `operator`, `entrack-coder`, …; the currently active one is marked). It saves `popup.hermes_profile` to `config.toml`; the popup syncs it from disk every turn and prioritises explicit `--hermes-home` → Settings choice `(escolhido)` → automatic detection `(auto)`. Switching profile resets the internal Hermes session and applies on the next turn.
+- **Tests/version**: new `tests/test_popup_guard.py` plus new cases in `tests/test_hermes_profile.py` and `tests/test_misc.py`; **284 tests passing**, ruff clean; wheel `bemtevi-0.17.0-py3-none-any.whl`.
 
 ## v0.16.0 — automatic Hermes profile detection + bemtevi’s own app icon shortcut (Desktop/Start Menu)
 

@@ -2022,10 +2022,7 @@ class PopupChat(BaseHUD):
         self._sync_mini_composer()
         self._send(text)
         self._paint_controls()
-        try:
-            self.mini_entry.focus_set()
-        except Exception:
-            pass
+        self._yield_focus_to_app()
 
     def _on_mini_return(self, _event=None):
         self._mini_send_from_entry()
@@ -2549,26 +2546,40 @@ class PopupChat(BaseHUD):
         self._sync_presence()
 
     def _refresh_hermes_profile(self) -> tuple[str, str]:
-        """Follow the active Hermes profile automatically unless a --hermes-home was explicitly bound.
+        """Pick the Hermes profile: explicit --hermes-home → Settings choice → auto-detected active profile.
 
-        Detection reads HERMES_HOME (concrete profile), Hermes Desktop's active-profile.json, the sticky
+        Auto detection reads HERMES_HOME (concrete profile), Hermes Desktop's active-profile.json, the sticky
         active_profile file and the profiles folder; switching profile starts a fresh internal Hermes session.
         """
         old = getattr(self, "hermes_home", "") or ""
         old_name = getattr(self, "hermes_profile", "") or ""
         explicit = bool(getattr(self, "_hermes_home_explicit", False))
+        source = "explicit" if explicit else "auto"
         try:
             if explicit and old:
                 hh = old
                 nm = hermes_profile_mod.profile_name_for_home(hh) or old_name
             else:
-                hh, nm = hermes_profile_mod.detect_hermes_home(None)
-                if hh:
-                    hh = os.path.normpath(hh)
-                else:
-                    hh, nm = old, old_name
+                pref = ""
+                try:
+                    if self.cfg is not None:
+                        pref = hermes_profile_mod.sync_preference_from_disk(self.cfg)
+                except Exception:
+                    pref = ""
+                if pref:
+                    hh, nm = hermes_profile_mod.home_for_profile(pref)
+                    if hh:
+                        hh = os.path.normpath(hh)
+                        source = "config"
+                if source != "config":
+                    hh, nm = hermes_profile_mod.detect_hermes_home(None)
+                    if hh:
+                        hh = os.path.normpath(hh)
+                    else:
+                        hh, nm = old, old_name
         except Exception:
             hh, nm = old, old_name
+        self._hermes_profile_source = source
         old_key = os.path.normcase(os.path.normpath(old)) if old else ""
         new_key = os.path.normcase(os.path.normpath(hh)) if hh else ""
         changed = old_key != new_key
@@ -2641,6 +2652,19 @@ class PopupChat(BaseHUD):
         )
         self._sync_presence()
 
+    def _yield_focus_to_app(self) -> None:
+        """After the user sends from the popup, hand keyboard/focus back to the app underneath it."""
+        if not IS_WINDOWS:
+            return
+        try:
+            from .core import windows as windows_mod
+
+            hwnd = windows_mod.app_window_below_popup()
+            if hwnd:
+                windows_mod.bring_to_front(int(hwnd), wait_s=0.10)
+        except Exception:
+            pass
+
     def _set_engine(self, eng: str) -> None:
         if eng == self.engine:
             return
@@ -2652,7 +2676,9 @@ class PopupChat(BaseHUD):
             try:
                 _hh, nm = self._refresh_hermes_profile()
                 if nm:
-                    profile_note = f" · perfil {nm}" + ("" if getattr(self, "_hermes_home_explicit", False) else " (auto)")
+                    src = getattr(self, "_hermes_profile_source", "auto")
+                    suffix = "" if src == "explicit" else (" (escolhido)" if src == "config" else " (auto)")
+                    profile_note = f" · perfil {nm}{suffix}"
             except Exception:
                 pass
         self.engine = eng
@@ -2721,6 +2747,7 @@ class PopupChat(BaseHUD):
             pass
         self._sync_composer()
         self._send(text)
+        self._yield_focus_to_app()
 
     def _send(self, text: str) -> None:
         text = (text or "").strip()

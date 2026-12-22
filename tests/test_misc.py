@@ -642,5 +642,20 @@ def test_mcp_act_uses_minimal_observations():
             {"include_image": False, "include_elements": True},
             {"include_image": False, "include_elements": True},
         ], desk.obs_calls
+        # focus/open changes the foreground window: only when a later line uses #N do we scan UIA again
+        desk.obs_calls.clear()
+        r = await srv.call_tool("bemtevi_act", {"commands": 'focus "Bloco de Notas"\nclick #2\nwait 5\nclick #3', "include_image": False})
+        assert "ok" in r.content[0].text
+        assert desk.obs_calls == [
+            {"include_image": False, "include_elements": True},
+            {"include_image": False, "include_elements": True},
+            {"include_image": False, "include_elements": True},
+        ], desk.obs_calls
+        desk.obs_calls.clear()
+        r = await srv.call_tool("bemtevi_act", {"commands": 'focus "Bloco de Notas"\nwait 5', "include_image": False})
+        assert desk.obs_calls == [
+            {"include_image": False, "include_elements": False},
+            {"include_image": False, "include_elements": True},
+        ], desk.obs_calls
 
     asyncio.run(flow())

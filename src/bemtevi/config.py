@@ -198,6 +198,7 @@ DEFAULTS: dict[str, Any] = {
         "opencode_pure": True,
         "opencode_continue_latest": False,
         "hermes_toolsets": "bemtevi",
+        "hermes_profile": "",
         "hermes_continue_latest": False,
         "harness_compact": True,
         "claude_model": "",

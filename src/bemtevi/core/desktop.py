@@ -114,7 +114,10 @@ class WindowsDesktop(BaseDesktop):
         enable_dpi_awareness()
         mw = int(max_width or self.max_width)
         me = int(max_elements or self.max_elements)
-        fg = windows.foreground_window()
+        try:
+            fg = windows.app_foreground_window()
+        except Exception:
+            fg = windows.foreground_window()
         monitors = list_monitors()
         mon = monitor_for_rect(fg.rect if fg and fg.rect[2] - fg.rect[0] >= 80 else None, monitors)
         notes: list[str] = []
@@ -160,9 +163,13 @@ class WindowsDesktop(BaseDesktop):
 
         wins: list[WindowInfo] = []
         try:
-            wins = windows.list_windows(limit=12)
+            own = windows.own_ui_pids()
+            wins = windows.list_windows(limit=12, exclude_pids=own)
         except Exception:
-            wins = []
+            try:
+                wins = windows.list_windows(limit=12)
+            except Exception:
+                wins = []
 
         if fg is not None and fg.process and fg.process != "?":
             elev = process_elevated(window_pid(fg.hwnd))
@@ -205,23 +212,42 @@ class WindowsDesktop(BaseDesktop):
         return validate_element(hwnd, el)
 
     # -- actions -------------------------------------------------------------
+    @staticmethod
+    def _with_passthrough(fn):
+        """Run a pointer/keyboard action with the floating popup click-through, then restore it."""
+        try:
+            windows.set_popup_clickthrough(True)
+        except Exception:
+            pass
+        try:
+            return fn()
+        finally:
+            try:
+                windows.set_popup_clickthrough(False)
+            except Exception:
+                pass
+
     def move(self, x: int, y: int, duration_ms: int = 140, abort_check=None) -> bool:
-        return act.smooth_move(int(x), int(y), int(duration_ms), abort_check)
+        return self._with_passthrough(lambda: act.smooth_move(int(x), int(y), int(duration_ms), abort_check))
 
     def click(self, x: int, y: int, button: str = "left", count: int = 1, duration_ms: int = 140, abort_check=None) -> bool:
-        return act.click_at(int(x), int(y), button, count, duration_ms=int(duration_ms), abort_check=abort_check)
+        return self._with_passthrough(
+            lambda: act.click_at(int(x), int(y), button, count, duration_ms=int(duration_ms), abort_check=abort_check)
+        )
 
     def drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 320, abort_check=None) -> bool:
-        return act.drag_at(int(x1), int(y1), int(x2), int(y2), duration_ms=int(duration_ms), abort_check=abort_check)
+        return self._with_passthrough(
+            lambda: act.drag_at(int(x1), int(y1), int(x2), int(y2), duration_ms=int(duration_ms), abort_check=abort_check)
+        )
 
-    def scroll(self, x: int, y: int, dx: int, dy: int) -> None:
-        act.scroll_at(int(x), int(y), int(dx), int(dy))
+    def scroll(self, x: int, y: int, dx: int = 0, dy: int = 0) -> None:
+        return self._with_passthrough(lambda: act.scroll_at(int(x), int(y), int(dx), int(dy)))
 
     def type_text(self, text: str, interval_s: float | None = None, abort_check=None) -> None:
-        act.type_text(text, interval_s=interval_s, abort_check=abort_check)
+        return self._with_passthrough(lambda: act.type_text(text, interval_s=interval_s, abort_check=abort_check))
 
     def press(self, keys: str) -> None:
-        act.press_combo(keys)
+        return self._with_passthrough(lambda: act.press_combo(keys))
 
     def focus_hwnd(self, hwnd: int) -> bool:
         return windows.bring_to_front(int(hwnd))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import time
@@ -72,14 +73,25 @@ def foreground_window() -> WindowInfo | None:
     )
 
 
-def list_windows(limit: int = 30) -> list[WindowInfo]:
+def list_windows(limit: int = 30, *, exclude_pids: set[int] | None = None) -> list[WindowInfo]:
     if not IS_WINDOWS:
         return []
     core = _native_core()
     if core is not None:
         try:
-            raw = core.windows(limit=int(limit))
-            out = [w for w in (_win_from_native(d) for d in raw) if w is not None]
+            raw = core.windows(limit=int(limit) + (len(exclude_pids) * 4 if exclude_pids else 0))
+            out = []
+            for d in raw:
+                w = _win_from_native(d)
+                if w is None:
+                    continue
+                if exclude_pids:
+                    try:
+                        if window_pid(w.hwnd) in exclude_pids:
+                            continue
+                    except Exception:
+                        pass
+                out.append(w)
             if out or not raw:
                 return out[:limit]
         except Exception:
@@ -104,6 +116,8 @@ def list_windows(limit: int = 30) -> list[WindowInfo]:
             cls = win32gui.GetClassName(hwnd) or ""
             if cls in ("Progman", "Shell_TrayWnd", "WorkerW"):
                 return True
+            if exclude_pids and window_pid(hwnd) in exclude_pids:
+                return True
             out.append(
                 WindowInfo(
                     hwnd=int(hwnd),
@@ -123,6 +137,244 @@ def list_windows(limit: int = 30) -> list[WindowInfo]:
     except Exception:
         pass
     return out[:limit]
+
+
+_OWN_UI_CACHE: dict[str, object] = {"state_key": None, "popup_pid": 0, "own_key": None, "own_pids": frozenset()}
+_POPUP_HWND_CACHE: dict[str, object] = {"pid": 0, "hwnd": 0}
+_SKIP_CLASSES = {"Progman", "Shell_TrayWnd", "WorkerW", "Windows.UI.Core.CoreWindow"}
+
+
+def _popup_state_file():
+    try:
+        from ..config import data_dir
+
+        return data_dir() / "popup.json"
+    except Exception:
+        return None
+
+
+def popup_process_id() -> int:
+    """PID of the running floating popup (from popup.json, cached by file mtime/size)."""
+    path = _popup_state_file()
+    if path is None:
+        return 0
+    try:
+        st = path.stat()
+        key = (int(st.st_mtime_ns), int(st.st_size), str(path))
+        if _OWN_UI_CACHE["state_key"] != key:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                pid = int(data.get("pid", 0) or 0)
+            except Exception:
+                pid = 0
+            _OWN_UI_CACHE["state_key"] = key
+            _OWN_UI_CACHE["popup_pid"] = pid
+        return int(_OWN_UI_CACHE["popup_pid"] or 0)
+    except Exception:
+        return 0
+
+
+def own_ui_pids() -> set[int]:
+    """PIDs whose top-level windows belong to bemtevi itself (popup process + this process)."""
+    pid = popup_process_id()
+    key = (os.getpid(), pid)
+    if _OWN_UI_CACHE["own_key"] != key:
+        _OWN_UI_CACHE["own_key"] = key
+        _OWN_UI_CACHE["own_pids"] = frozenset(p for p in (os.getpid(), pid) if p)
+    return set(_OWN_UI_CACHE["own_pids"] or ())
+
+
+def _is_cloaked(hwnd: int) -> bool:
+    try:
+        import ctypes
+
+        val = ctypes.c_int(0)
+        res = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            ctypes.c_void_p(int(hwnd)), ctypes.c_uint(14), ctypes.byref(val), ctypes.sizeof(val)
+        )
+        return res == 0 and bool(val.value)
+    except Exception:
+        return False
+
+
+def _app_candidate(hwnd: int, skip_pids: set[int]) -> bool:
+    if not IS_WINDOWS or not hwnd:
+        return False
+    try:
+        if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
+            return False
+        if window_pid(hwnd) in skip_pids:
+            return False
+        ex = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+        if ex & win32con.WS_EX_TOOLWINDOW:
+            return False
+        cls = win32gui.GetClassName(hwnd) or ""
+        if cls in _SKIP_CLASSES:
+            return False
+        title = win32gui.GetWindowText(hwnd) or ""
+        if not title.strip():
+            return False
+        l, t, r, b = win32gui.GetWindowRect(hwnd)
+        if r - l < 80 or b - t < 60:
+            return False
+        if _is_cloaked(hwnd):
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def _winfo(hwnd: int) -> WindowInfo:
+    try:
+        title = win32gui.GetWindowText(hwnd) or ""
+        cls = win32gui.GetClassName(hwnd) or ""
+    except Exception:
+        title, cls = "", ""
+    return WindowInfo(
+        hwnd=int(hwnd),
+        title=title,
+        process=process_name(window_pid(hwnd)),
+        class_name=cls,
+        rect=window_rect(hwnd),
+        foreground=True,
+    )
+
+
+def _next_app_hwnd(skip_pids: set[int]) -> int:
+    if not IS_WINDOWS:
+        return 0
+    found: list[int] = []
+
+    def _cb(hwnd, _extra):
+        if _app_candidate(int(hwnd), skip_pids):
+            found.append(int(hwnd))
+            return False  # first in Z-order (top-most) app window wins
+        return True
+
+    try:
+        win32gui.EnumWindows(_cb, None)
+    except Exception:
+        pass
+    return found[0] if found else 0
+
+
+def app_foreground_window() -> WindowInfo | None:
+    """Foreground window as the *user's app*, skipping bemtevi's own popup/overlays.
+
+    When the user just typed in the bemtevi chat, Windows reports the popup as foreground; for
+    observing/acting we want the app underneath it (the last app the user was using).
+    """
+    if not IS_WINDOWS:
+        return None
+    skip = own_ui_pids()
+    try:
+        fg = foreground_window()
+    except Exception:
+        fg = None
+    if fg is not None and fg.hwnd:
+        try:
+            if window_pid(fg.hwnd) not in skip and _app_candidate(fg.hwnd, skip):
+                return fg
+            if window_pid(fg.hwnd) not in skip:
+                return fg
+        except Exception:
+            return fg
+    hwnd = _next_app_hwnd(skip)
+    if hwnd:
+        return _winfo(hwnd)
+    return None
+
+
+def app_window_below_popup() -> int:
+    """HWND of the real app window to hand focus back to after the user sends from the popup."""
+    if not IS_WINDOWS:
+        return 0
+    skip = own_ui_pids()
+    try:
+        fg = foreground_window()
+        if fg is not None and fg.hwnd and window_pid(fg.hwnd) not in skip:
+            return int(fg.hwnd)
+    except Exception:
+        pass
+    return _next_app_hwnd(skip)
+
+
+def popup_main_hwnd() -> int:
+    """HWND of the main floating popup window (not captions/orb overlays)."""
+    pid = popup_process_id()
+    if not IS_WINDOWS or not pid:
+        return 0
+    if _POPUP_HWND_CACHE["pid"] == pid and _POPUP_HWND_CACHE["hwnd"]:
+        hwnd = int(_POPUP_HWND_CACHE["hwnd"])
+        try:
+            if win32gui.IsWindow(hwnd):
+                return hwnd
+        except Exception:
+            pass
+    found: list[int] = []
+
+    def _cb(hwnd, _extra):
+        try:
+            if window_pid(hwnd) != pid or not win32gui.IsWindowVisible(hwnd):
+                return True
+            if (win32gui.GetClassName(hwnd) or "") != "TkTopLevel":
+                return True
+            if (win32gui.GetWindowText(hwnd) or "") != "bemtevi":
+                return True
+            ex = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+            if ex & win32con.WS_EX_TOOLWINDOW:
+                return True  # caption/orb overlays
+            found.append(int(hwnd))
+        except Exception:
+            pass
+        return True
+
+    try:
+        win32gui.EnumWindows(_cb, None)
+    except Exception:
+        pass
+    # main window has WS_EX_APPWINDOW (taskbar button); fallback to last/no largest candidate
+    if len(found) > 1:
+        for h in found:
+            try:
+                if win32gui.GetWindowLong(h, win32con.GWL_EXSTYLE) & win32con.WS_EX_APPWINDOW:
+                    found = [h]
+                    break
+            except Exception:
+                pass
+    hwnd = found[0] if found else 0
+    _POPUP_HWND_CACHE.update(pid=pid, hwnd=hwnd)
+    return hwnd
+
+
+def set_popup_clickthrough(enabled: bool) -> bool:
+    """Let mouse clicks pass through the floating popup (used while the agent acts on the PC).
+
+    Returns True when the popup window exists and its style now matches the request.
+    """
+    if not IS_WINDOWS:
+        return False
+    hwnd = popup_main_hwnd()
+    if not hwnd:
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        GWL_EXSTYLE = -20
+        WS_EX_TRANSPARENT = 0x20
+        ex = int(user32.GetWindowLongW(hwnd, GWL_EXSTYLE))
+        if enabled:
+            new = ex | WS_EX_TRANSPARENT
+        else:
+            new = ex & ~WS_EX_TRANSPARENT
+        if new != ex:
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new)
+            # SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
+            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
+        return True
+    except Exception:
+        return False
 
 
 def bring_to_front(hwnd: int, wait_s: float = 0.6) -> bool:

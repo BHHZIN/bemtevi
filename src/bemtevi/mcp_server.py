@@ -240,7 +240,7 @@ def build_server(runtime: Runtime):
         obs = _observe(private=private, include_image=False, include_elements=needs_refs)
         report: list[str] = []
         failed = 0
-        for raw in lines:
+        for idx, raw in enumerate(lines):
             try:
                 cmd = parse_line(raw)
             except CommandParseError as exc:
@@ -276,9 +276,15 @@ def build_server(runtime: Runtime):
                     runtime.hud.log(f"› {raw[:90]} · {state[:70]}", log_kind)
                 except Exception:
                     pass
-            # No intermediate re-observation: commands in a batch resolve #N/coordinates against the
-            # observation the model just saw (the one from the previous tool result); the fresh
-            # observation attached to this response is the only extra scan we need.
+            # No blanket intermediate re-observation: commands in a batch resolve #N/coordinates
+            # against the observation the model just saw (the fresh one attached to the response).
+            # Exception: focus/open change the foreground window, so if a later line uses #N refs,
+            # refresh the observation+UIA tree once now so those refs resolve against the new window.
+            if cmd.kind in ("focus", "open") and any("#" in rest for rest in lines[idx + 1 :]):
+                try:
+                    obs = _observe(private=private, include_image=False, include_elements=True)
+                except Exception:
+                    pass
         try:
             runtime.hud.status(
                 f"bemtevi: {len(lines)} comando(s) — " + ("ok" if not failed else f"{failed} com falha/negada"),
