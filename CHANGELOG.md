@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.17.1 — atalho do app abre a Conversa expandida mesmo com o popup já aberto (e popup não fica preso no mini)
+
+- **`cli.py::cmd_popup`**: ao rodar `bemtevi popup --show --expanded` (alvo do atalho do Desktop/Menu Iniciar) com um popup já rodando no mini/orbe, antes o `ensure_popup("show")` só revelava o mini e ignorava `--expanded`. Agora, se `--show --expanded` e o popup responde ao controle, é enviado o novo verbo `expand` (abre a Conversa expandida no mesmo processo); se não há popup, continua subindo um novo com `--expanded` (e `--cwd`/`--engine` etc. seguem funcionando como antes).
+- **`popup.py`**: servidor de controle aceita `expand` e o handler chama `_show(expand=True, focus=True)` (expande o mesmo popup, foco na Conversa).
+- **Teste/versão**: novo `test_cmd_popup_show_expanded_reuses_running_popup` em `tests/test_popup_guard.py` (popup rodando → só `expand`; sem popup → spawn com `["--expanded"]`); **285 testes passando**, ruff limpo; versão 0.17.1 em pacote/plugins; wheel `bemtevi-0.17.1-py3-none-any.whl`. Verificado ao vivo pelo atalho do Desktop: sem popup → `expanded=1 mini=0`; popup em `mini=1` → clicar no atalho de novo → mesmo PID `expanded=1 mini=0`.
+
 ## v0.17.0 — o agente ignora o próprio popup (cliques que falhavam) + perfil Hermes escolhido nas Configurações
 
 - **Diagnóstico do bug dos cliques (`core/desktop.py`, `core/windows.py`)**: o popup flutuante fica sempre no topo; quando o usuário abria o chat (ocupando metade da tela) e o agente ia agir, a observação e o foco podiam cair no próprio bemtevi, e o clique físico era engolido pelo popup — daí `click #51 · FAILED (ação interrompida…)`, `click #51 · DENIED (elemento #51 não existe na observação atual)` e `click #44 · FAILED` em sequência. Correções:

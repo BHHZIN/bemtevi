@@ -75,6 +75,39 @@ def test_desktop_actions_run_with_popup_clickthrough(monkeypatch):
     ]
 
 
+def test_cmd_popup_show_expanded_reuses_running_popup(monkeypatch):
+    import argparse
+
+    from bemtevi import cli
+    from bemtevi import popup as popup_mod
+
+    calls: list[object] = []
+
+    def ctl(cmd, timeout=2.0):
+        calls.append(("ctl", cmd))
+        return (cmd == "expand", "ok")
+
+    def spawn(show=True, quiet=False, extra_args=None):
+        calls.append(("spawn", show, list(extra_args or [])))
+        return True, "bemtevi: popup aberto"
+
+    monkeypatch.setattr(popup_mod, "popup_control", ctl)
+    monkeypatch.setattr(popup_mod, "ensure_popup", spawn)
+    ns = argparse.Namespace(
+        quit=False, hide=False, transcript=False, ask="", ask_here=None, show=True, toggle=False,
+        engine="", cwd="", hermes_home=None, model="", decider="", mode="", quiet=True, expanded=True,
+        fake=False, no_hooks=False, no_listen=False, mute=False, orb=False, background=None, yes=False,
+    )
+    # A mini/orb popup is already running: the app shortcut must expand its Conversation, not just show the orb.
+    assert cli.cmd_popup(ns) == 0
+    assert calls == [("ctl", "expand")], calls
+    # No popup running: spawn a new one asking for the expanded Conversation.
+    calls.clear()
+    monkeypatch.setattr(popup_mod, "popup_control", lambda cmd, timeout=2.0: (calls.append(("ctl", cmd)) or (False, "")))
+    assert cli.cmd_popup(ns) == 0
+    assert calls == [("ctl", "expand"), ("spawn", True, ["--expanded"])], calls
+
+
 def test_desktop_action_restores_clickthrough_on_error(monkeypatch):
     from bemtevi.core import desktop as desktop_mod
 

@@ -3779,7 +3779,7 @@ class PopupChat(BaseHUD):
                 if tok != self._token:
                     conn.sendall(b"err token\n")
                     return
-                if verb in ("show", "reveal", "toggle", "hide", "quit"):
+                if verb in ("show", "reveal", "toggle", "hide", "quit", "expand"):
                     self.q.put(("ctl", verb))
                     conn.sendall(b"ok\n")
                 elif verb in ("mini", "bar"):
@@ -4077,6 +4077,8 @@ class PopupChat(BaseHUD):
         elif kind == "ctl":
             if payload == "show":
                 self._show(expand=False, focus=True)
+            elif payload == "expand":
+                self._show(expand=True, focus=True)
             elif payload == "reveal":
                 self._show(expand=False, focus=False, activate=False)
             elif payload == "hide":

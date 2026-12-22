@@ -637,6 +637,13 @@ def cmd_popup(args: argparse.Namespace) -> int:
                 _out("bemtevi: aberto neste contexto")
             return 0
     if args.show or args.toggle:
+        if args.show and getattr(args, "expanded", False):
+            # App icon / shortcut: if a mini/orb popup is already running, open the expanded Conversation in it.
+            ok_exp, _reply_exp = popup_control("expand", timeout=2.0)
+            if ok_exp:
+                if not args.quiet:
+                    _out("bemtevi: popup aberto")
+                return 0
         extra: list[str] = []
         if args.engine:
             extra += ["--engine", args.engine]

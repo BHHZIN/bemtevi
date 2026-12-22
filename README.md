@@ -13,7 +13,12 @@ qualquer endpoint OpenAI-compatível).
 
 > 🐣 **Novo por aqui? Comece pelo tutorial explicado como se você tivesse 5 anos:** [`docs/tutorial-eli5.md`](docs/tutorial-eli5.md) · [English](docs/tutorial-eli5.en.md)
 >
-> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.17.0/bemtevi-0.17.0-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.17.1/bemtevi-0.17.1-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+
+## Novidades da v0.17.1 — atalho do app abre a Conversa expandida mesmo com o popup já aberto
+
+- **Atalho/ícone do bemtevi sempre abre a Conversa (`cli.py`, `popup.py`)**: `bemtevi popup --show --expanded` com um popup já rodando no mini/orbe agora envia o verbo de controle `expand` e expande a Conversa no mesmo processo (antes só revelava o mini e ignorava `--expanded`). Sem popup rodando, sobe normalmente com `--expanded`. Verificado ao vivo pelo atalho do Desktop (`mini=1` → clique no ícone → mesmo PID `expanded=1 mini=0`).
+- **Testes/versão**: novo `test_cmd_popup_show_expanded_reuses_running_popup`; **285 testes passando**, wheel `bemtevi-0.17.1-py3-none-any.whl`.
 
 ## Novidades da v0.17.0 — o agente ignora o próprio popup (cliques que falhavam) + escolha do perfil Hermes nas Configurações
 

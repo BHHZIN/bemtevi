@@ -1,8 +1,8 @@
-# Rascunho de post no X — lançamento v0.17.0 do bemtevi
+# Rascunho de post no X — lançamento v0.17.1 do bemtevi
 
 > **Status: RASCUNHO — não publicado.** Nada aqui foi enviado ao X. Revise, grave o vídeo/GIF e publique quando quiser.
 > Repositório: https://github.com/BHHZIN/bemtevi
-> Release: https://github.com/BHHZIN/bemtevi/releases/tag/v0.17.0
+> Release: https://github.com/BHHZIN/bemtevi/releases/tag/v0.17.1
 > Tutorial (5 anos): https://github.com/BHHZIN/bemtevi/blob/main/docs/tutorial-eli5.md
 
 ## 1) Fio principal (PT-BR) — 6 posts
@@ -72,7 +72,7 @@ Dica: anexe o vídeo direto no X (não só link do YouTube). Coloque o link do G
 ## 6) Checklist antes de publicar
 
 - [ ] Gravar o vídeo de 30–45 s e o GIF de capa (usar a própria máquina, sem expor abas pessoais/senhas/notificações).
-- [ ] Revisar os números: 284 testes (`pytest`), v0.17.0, wheel `bemtevi-0.17.0-py3-none-any.whl`.
+- [ ] Revisar os números: 284 testes (`pytest`), v0.17.1, wheel `bemtevi-0.17.1-py3-none-any.whl`.
 - [ ] Conferir link do GitHub/release e a página do tutorial em `docs/tutorial-eli5.md` (e a versão EN).
 - [ ] Opcional: publicar no PyPI antes do lançamento para trocar o comando de instalação por `uv tool install bemtevi` (hoje é wheel URL/git).
 - [ ] Publicar o fio, fixar no perfil e responder os comentários nas primeiras horas.
