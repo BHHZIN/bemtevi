@@ -13,7 +13,14 @@ any OpenAI-compatible endpoint).
 
 > 🐣 **New here? Start with the tutorial explained like you are five:** [`docs/tutorial-eli5.en.md`](docs/tutorial-eli5.en.md) · [Português](docs/tutorial-eli5.md)
 >
-> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.17.1/bemtevi-0.17.1-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.0/bemtevi-0.18.0-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+
+## v0.18.0 — Settings inside the app: a gear ⚙ in the chat bar
+
+- **Gear ⚙ in the chat bar**: new button next to `⋯` (after speed, engine and Chat/Collapse). One click opens **Settings inside bemtevi itself** — same window, no separate window.
+- **Embedded Settings screen (`onboard.py::SetupApp` with `embedded=True` + `popup.py`)**: the window grows to up to 960×660 and shows **Model**, **Safety & look**, **Integrations** (with the Hermes profile chooser) and **Done**; **Save** applies on the next turn (model, safety mode, Hermes profile, integrations, speed), **Close**/`Esc` returns to the chat. Theme and language apply after reopening the app (the screen says so).
+- **Everywhere**: the `⋯ → Settings…` menu, orb right-click, tray and `bemtevi settings` open the same in-app screen while the popup is running (the CLI only falls back to the standalone window when the popup is not running).
+- **Tests/version**: real gear glyph (Segoe UI Symbol), `bemtevi settings` routing and the full gear → save → close flow (Tk); **288 tests passing**, wheel `bemtevi-0.18.0-py3-none-any.whl`.
 
 ## v0.17.1 — the app shortcut opens the expanded Conversation even when the popup is already running
 

@@ -209,7 +209,10 @@ def apply_onboarding(
 class SetupApp:
     """Tk wizard for first-run onboarding (`mode='onboard'`) and settings (`mode='settings'`)."""
 
-    def __init__(self, *, mode: str = "onboard", config: Config | None = None, initial_step: int = 0):
+    def __init__(
+        self, *, mode: str = "onboard", config: Config | None = None, initial_step: int = 0,
+        parent: Any | None = None, embedded: bool = False, on_close: Any | None = None, on_saved: Any | None = None,
+    ):
         import tkinter as tk
 
         self.tk = tk
@@ -218,6 +221,12 @@ class SetupApp:
         set_language(str(self.cfg.get("ui.language", "pt")))
         self.theme_name = str(self.cfg.get("ui.theme", "midnight") or "midnight")
         self.pal = palette(self.theme_name)
+        # Embedded mode: build inside a host Frame (the bemtevi popup) instead of opening a separate window.
+        self._parent = parent
+        self._embedded = bool(embedded and parent is not None)
+        self._on_close_cb = on_close
+        self._on_saved_cb = on_saved
+        self._closed = False
         self.steps = ["welcome", "model", "safety", "integrations", "done"] if self.mode == "onboard" else ["model", "safety", "integrations", "done"]
         self.step_idx = max(0, min(len(self.steps) - 1, int(initial_step)))
         self.result: dict[str, Any] | None = None
@@ -235,55 +244,73 @@ class SetupApp:
     def _build(self) -> None:
         tk = self.tk
         c = self._c
-        self.root = tk.Tk()
-        self.root.title("🐦 bemtevi — " + tr("onboard.title" if self.mode == "onboard" else "settings.title"))
-        self.root.geometry("1000x700")
-        self.root.minsize(900, 620)
-        self.root.configure(bg=c("BG"))
-        rounded_window(self.root)
-        try:
-            self.root.attributes("-topmost", True)
-            self.root.after(500, lambda: self.root.attributes("-topmost", False))
-        except Exception:
-            pass
+        emb = self._embedded
+        if emb:
+            self.root = tk.Frame(self._parent, bg=c("BG"))
+            self.root.pack(fill="both", expand=True)
+        else:
+            self.root = tk.Tk()
+            self.root.title("🐦 bemtevi — " + tr("onboard.title" if self.mode == "onboard" else "settings.title"))
+            self.root.geometry("1000x700")
+            self.root.minsize(900, 620)
+            self.root.configure(bg=c("BG"))
+            rounded_window(self.root)
+            try:
+                self.root.attributes("-topmost", True)
+                self.root.after(500, lambda: self.root.attributes("-topmost", False))
+            except Exception:
+                pass
 
-        header = tk.Frame(self.root, bg=c("BG"), padx=22, pady=16)
+        header = tk.Frame(self.root, bg=c("BG"), padx=16 if emb else 22, pady=10 if emb else 16)
         header.pack(fill="x")
-        tk.Label(header, text="🐦 bemtevi", bg=c("BG"), fg=c("ACCENT"), font=("Segoe UI", 17, "bold")).pack(side="left")
+        tk.Label(
+            header, text="🐦 bemtevi", bg=c("BG"), fg=c("ACCENT"), font=("Segoe UI", 14 if emb else 17, "bold"),
+        ).pack(side="left")
         titles = tk.Frame(header, bg=c("BG"))
-        titles.pack(side="left", padx=(14, 0))
+        titles.pack(side="left", padx=(12 if emb else 14, 0))
         tk.Label(
             titles, text=tr("onboard.title" if self.mode == "onboard" else "settings.title"), bg=c("BG"), fg=c("FG"),
-            font=("Segoe UI", 12, "bold"), anchor="w",
+            font=("Segoe UI", 11 if emb else 12, "bold"), anchor="w",
         ).pack(anchor="w")
-        tk.Label(titles, text=tr("app.subtitle"), bg=c("BG"), fg=c("DIM"), font=("Segoe UI", 9), anchor="w").pack(anchor="w")
+        tk.Label(
+            titles, text=tr("app.subtitle"), bg=c("BG"), fg=c("DIM"), font=("Segoe UI", 8 if emb else 9), anchor="w",
+        ).pack(anchor="w")
+        if emb:
+            tk.Label(
+                header, text=tr("settings.in_app_hint"), bg=c("BG"), fg=c("DIM"), font=("Segoe UI", 8), anchor="e",
+            ).pack(side="right")
 
-        body = tk.Frame(self.root, bg=c("BG"), padx=22)
+        body = tk.Frame(self.root, bg=c("BG"), padx=16 if emb else 22)
         body.pack(fill="both", expand=True)
-        sidebar = tk.Frame(body, bg=c("PANEL"), highlightthickness=1, highlightbackground=c("BORDER"), padx=10, pady=12)
-        sidebar.pack(side="left", fill="y", padx=(0, 14))
+        sidebar = tk.Frame(
+            body, bg=c("PANEL"), highlightthickness=1, highlightbackground=c("BORDER"),
+            padx=8 if emb else 10, pady=8 if emb else 12,
+        )
+        sidebar.pack(side="left", fill="y", padx=(0, 10 if emb else 14))
         self.content = tk.Frame(body, bg=c("PANEL"), highlightthickness=1, highlightbackground=c("BORDER"))
         self.content.pack(side="left", fill="both", expand=True)
         for i, key in enumerate(self.steps):
             b = tk.Label(
-                sidebar, text=f"{i + 1}. {tr('step.' + key)}", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 10),
-                anchor="w", padx=10, pady=8, cursor="hand2",
+                sidebar, text=f"{i + 1}. {tr('step.' + key)}", bg=c("PANEL"), fg=c("DIM"),
+                font=("Segoe UI", 9 if emb else 10), anchor="w", padx=8 if emb else 10, pady=6 if emb else 8,
+                cursor="hand2",
             )
             b.pack(fill="x", pady=2)
             b.bind("<Button-1>", lambda _e, idx=i: self._show_step(idx))
             self._step_buttons[key] = b
 
-        footer = tk.Frame(self.root, bg=c("BG"), padx=22, pady=14)
+        footer = tk.Frame(self.root, bg=c("BG"), padx=16 if emb else 22, pady=9 if emb else 14)
         footer.pack(fill="x")
         self.status_lbl = tk.Label(
-            footer, text="", bg=c("BG"), fg=c("DIM"), font=("Segoe UI", 9), anchor="w", justify="left", wraplength=520,
+            footer, text="", bg=c("BG"), fg=c("DIM"), font=("Segoe UI", 8 if emb else 9), anchor="w", justify="left",
+            wraplength=460 if emb else 520,
         )
         self.status_lbl.pack(side="left", fill="x", expand=True)
-        self.btn_close = self._button(footer, tr("btn.cancel"), self._close, primary=False)
+        self.btn_close = self._button(footer, tr("btn.cancel"), self._close, primary=False, small=emb)
         self.btn_close.pack(side="right", padx=(8, 0))
-        self.btn_next = self._button(footer, tr("btn.next"), self._next, primary=True)
+        self.btn_next = self._button(footer, tr("btn.next"), self._next, primary=True, small=emb)
         self.btn_next.pack(side="right", padx=(8, 0))
-        self.btn_back = self._button(footer, tr("btn.back"), self._back, primary=False)
+        self.btn_back = self._button(footer, tr("btn.back"), self._back, primary=False, small=emb)
         self.btn_back.pack(side="right")
 
     def _button(self, parent, text: str, command, *, primary: bool = False, small: bool = False):
@@ -303,7 +330,8 @@ class SetupApp:
             return self._step_frames[key]
         tk = self.tk
         c = self._c
-        f = tk.Frame(self.content, bg=c("PANEL"), padx=22, pady=18)
+        emb = self._embedded
+        f = tk.Frame(self.content, bg=c("PANEL"), padx=16 if emb else 22, pady=10 if emb else 18)
         builder = {
             "welcome": self._build_welcome, "model": self._build_model, "safety": self._build_safety,
             "integrations": self._build_integrations, "done": self._build_done,
@@ -578,8 +606,11 @@ class SetupApp:
         btns = tk.Frame(f, bg=c("PANEL"))
         btns.pack(fill="x", pady=(14, 0))
         self._button(btns, tr("btn.test"), self._test_demo, primary=False).pack(side="left")
-        self._button(btns, "Abrir app flutuante (bemtevi popup)", self._open_popup, primary=False).pack(side="left", padx=(8, 0))
-        self._button(btns, "Abrir Console", self._open_console, primary=False).pack(side="left", padx=(8, 0))
+        if not self._embedded:
+            self._button(btns, "Abrir app flutuante (bemtevi popup)", self._open_popup, primary=False).pack(side="left", padx=(8, 0))
+            self._button(btns, "Abrir Console", self._open_console, primary=False).pack(side="left", padx=(8, 0))
+        else:
+            self._button(btns, tr("btn.back_chat"), self._close, primary=False).pack(side="left", padx=(8, 0))
 
     # ------------------------------------------------------------------ navigation / actions
     def _show_step(self, idx: int) -> None:
@@ -682,6 +713,8 @@ class SetupApp:
             for n in res.get("notes", []):
                 lines.append("• " + n)
             lines.append("Dica: feche e reabra o agente (OpenCode/Hermes/Claude Code) para ele recarregar o MCP/skill.")
+            if self._embedded:
+                lines.append("• Tema e idioma valem ao reabrir o bemtevi; o resto já vale no próximo turno.")
             state = "ok"
             text = "\n".join(lines)
         except Exception as exc:
@@ -694,6 +727,11 @@ class SetupApp:
         except Exception:
             pass
         self.pal = palette(self.theme_var.get() if hasattr(self, "theme_var") else self.theme_name)
+        if state == "ok" and self._embedded and self._on_saved_cb is not None:
+            try:
+                self._on_saved_cb(self.result)
+            except Exception:
+                pass
 
     def _test_demo(self) -> None:
         if hasattr(self, "summary_lbl"):
@@ -737,12 +775,25 @@ class SetupApp:
             pass
 
     def _close(self) -> None:
+        if self._embedded:
+            if self._closed:
+                return
+            self._closed = True
+            cb = self._on_close_cb
+            if cb is not None:
+                try:
+                    cb()
+                except Exception:
+                    pass
+            return
         try:
             self.root.destroy()
         except Exception:
             pass
 
     def run(self) -> int:
+        if self._embedded:
+            return 0
         self.root.mainloop()
         return 0
 

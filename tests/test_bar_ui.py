@@ -235,3 +235,16 @@ def test_cli_shortcut_and_app_command():
     assert p.parse_args(["shortcut"]).desktop is False
     cmd = opencode_app_command_text()
     assert "bemtevi_app" in cmd and "MCP App" in cmd and "$ARGUMENTS" in cmd
+
+
+def test_gear_pill_renders_real_glyph():
+    from bemtevi import bar_ui
+    from bemtevi.ui import palette
+
+    pal = palette("midnight")
+    gear = bar_ui.pill_surface("⚙", pal, height=28, font_size=10, pad_x=8)
+    assert gear.size == (28, 28)
+    # Segoe UI lacks U+2699; pill_surface falls back to Segoe UI Symbol so the gear is drawn, not a tofu box.
+    row = [gear.getpixel((x, 14)) for x in range(8, 20)]
+    assert any(r > 150 and g > 150 and b > 150 for r, g, b in row)
+    assert gear.tobytes() != bar_ui.pill_surface("⋯", pal, height=28, font_size=10, pad_x=8).tobytes()

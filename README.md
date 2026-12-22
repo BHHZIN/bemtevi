@@ -13,7 +13,14 @@ qualquer endpoint OpenAI-compatível).
 
 > 🐣 **Novo por aqui? Comece pelo tutorial explicado como se você tivesse 5 anos:** [`docs/tutorial-eli5.md`](docs/tutorial-eli5.md) · [English](docs/tutorial-eli5.en.md)
 >
-> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.17.1/bemtevi-0.17.1-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.0/bemtevi-0.18.0-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+
+## Novidades da v0.18.0 — Configurações dentro do app: engrenagem ⚙ na barra do chat
+
+- **Engrenagem ⚙ na barra do chat**: botão novo ao lado do `⋯` (depois de velocidade, motor e Conversa/Recolher). Um clique abre as **Configurações dentro do próprio bemtevi** — mesma janela, sem janela separada.
+- **Tela de Configurações embutida (`onboard.py::SetupApp` com `embedded=True` + `popup.py`)**: a janela cresce para até 960×660 e mostra **Modelo**, **Segurança & visual**, **Integrações** (com o seletor de perfil Hermes) e **Pronto**; **Salvar** aplica já no próximo turno (modelo, modo de segurança, perfil Hermes, integrações, velocidade), **Fechar**/`Esc` volta para a conversa. Tema e idioma valem ao reabrir o app (a própria tela avisa).
+- **Em todo lugar**: menu `⋯ → Configurações…`, botão direito do orbe, bandeja e `bemtevi settings` abrem a mesma tela dentro do app quando ele está rodando (o CLI só abre a janela própria se o popup não estiver aberto).
+- **Testes/versão**: glifo real da engrenagem (Segoe UI Symbol), rota do `bemtevi settings` e fluxo completo da engrenagem até salvar/fechar (Tk); **288 testes passando**, wheel `bemtevi-0.18.0-py3-none-any.whl`.
 
 ## Novidades da v0.17.1 — atalho do app abre a Conversa expandida mesmo com o popup já aberto
 

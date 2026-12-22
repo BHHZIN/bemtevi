@@ -62,10 +62,10 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 **Feche a janela do terminal e abra de novo** (para ele aprender o caminho novo). Se depois disser que `uv` não é reconhecido, rode `uv tool update-shell` e abra o terminal de novo.
 
 ### Passo 2 — Instalar o bemtevi
-Cole uma das linhas. A primeira baixa direto a versão pronta (v0.17.1) e funciona em qualquer Windows com internet:
+Cole uma das linhas. A primeira baixa direto a versão pronta (v0.18.0) e funciona em qualquer Windows com internet:
 
 ```powershell
-uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.17.1/bemtevi-0.17.1-py3-none-any.whl"
+uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.0/bemtevi-0.18.0-py3-none-any.whl"
 ```
 
 Se quiser a versão mais nova direto do código:
@@ -202,6 +202,13 @@ No cabeçalho da Conversa tem uma pílula com o nome do motor (ex.: `OpenCode`).
 
 Se escolher **Hermes**, o bemtevi **descobre sozinho** qual perfil do Hermes está ativo (ex.: `operator`) e usa ele. O perfil aparece no cantinho de status: `Hermes · pasta · operator`.
 
+### Configurações dentro do app (engrenagem ⚙)
+Na barra do chat, do lado do `⋯`, tem uma engrenagem **⚙**. Clique nela e as **Configurações** abrem **dentro do próprio bemtevi** (sem janela separada): **Modelo**, **Segurança & visual**, **Integrações** (incluindo o perfil do Hermes) e **Pronto**. Use **Avançar →** / **← Voltar** / **Salvar**; **Fechar** (ou `Esc`) volta para a conversa.
+
+O que você salvar já vale no próximo turno (modelo, modo de segurança, perfil Hermes, integrações). **Tema e idioma** valem quando você fechar e abrir o bemtevi de novo.
+
+O mesmo caminho vale pelo menu **⋯ → Configurações…**, botão direito no orbe, bandeja ou `bemtevi settings` — com o bemtevi aberto, tudo abre dentro do app.
+
 ### Tamanho da resposta
 A bolha da resposta tem uma **alcinha** no canto de baixo à direita (uns pontinhos). **Arraste** para aumentar/diminuir a largura e a altura da letra. A **roda do mouse** em cima da bolha também muda o tamanho da letra. Ele guarda o tamanho que você escolheu.
 
@@ -242,7 +249,7 @@ Ele **nunca** deve tentar adivinhar sua senha. Se pedirem senha, digite você me
 - **“não encontrei o comando opencode/hermes/claude”**: o motor escolhido não está instalado. Instale ele, ou troque o motor na pílula do cabeçalho, ou rode `bemtevi onboard` de novo.
 - **O botão do bemtevi não aparece no OpenCode Desktop**: clique **Enable** no aviso do plugin; se não aparecer, feche e abra o OpenCode.
 - **O botão não aparece no Hermes Desktop**: feche e abra o Hermes Desktop depois do `bemtevi setup hermes --write`.
-- **Erro de chave, modelo ou “sem resposta”**: rode `bemtevi settings` (ou `bemtevi onboard`) e confira o modelo/chave; depois `bemtevi doctor --ping` para testar.
+- **Erro de chave, modelo ou “sem resposta”**: clique na engrenagem **⚙** da barra do chat (ou rode `bemtevi settings`, que abre dentro do app) e confira o modelo/chave; depois `bemtevi doctor --ping` para testar.
 - **Clique falhou com “ação interrompida”**: você mexeu o mouse/teclado de verdade enquanto ele agia. Tire a mão do mouse um instante e peça de novo.
 - **Está lento ou rápido demais**: troque `Fast` / `Normal` / `Slow` na pílula do cabeçalho.
 - **Quero ver tudo que ele fez**: rode `bemtevi console`.

@@ -124,3 +124,106 @@ def test_desktop_action_restores_clickthrough_on_error(monkeypatch):
     except RuntimeError:
         pass
     assert calls == [True, False]
+
+
+def test_cmd_settings_opens_in_running_app(monkeypatch, capsys):
+    import argparse
+
+    from bemtevi import cli
+    from bemtevi import onboard as onboard_mod
+    from bemtevi import popup as popup_mod
+
+    calls: list[str] = []
+
+    def ctl(cmd, timeout=1.5):
+        calls.append(cmd)
+        return True, "ok"
+
+    def no_standalone(**_kw):
+        raise AssertionError("não deveria abrir janela separada com o app rodando")
+
+    monkeypatch.setattr(popup_mod, "popup_control", ctl)
+    monkeypatch.setattr(onboard_mod, "run_setup_app", no_standalone)
+    assert cli.cmd_settings(argparse.Namespace()) == 0
+    assert calls == ["settings"]
+    assert "configurações abertas no app" in capsys.readouterr().out
+
+    # No popup running: falls back to the standalone wizard window.
+    seen: dict = {}
+    monkeypatch.setattr(popup_mod, "popup_control", lambda cmd, timeout=1.5: (False, "não está rodando"))
+    monkeypatch.setattr(onboard_mod, "run_setup_app", lambda **kw: seen.update(kw) or 0)
+    assert cli.cmd_settings(argparse.Namespace()) == 0
+    assert seen == {"mode": "settings"}
+
+
+def test_in_app_settings_from_gear_button_and_save(tmp_path, monkeypatch):
+    import tkinter as tk
+
+    import pytest
+
+    try:
+        probe = tk.Tk()
+        probe.withdraw()
+        probe.destroy()
+    except Exception:
+        pytest.skip("Tk sem display")
+    from bemtevi import integrations as integ_mod
+    from bemtevi.config import Config
+    from bemtevi.popup import PopupChat
+
+    # Never touch the real agent installs when saving inside the embedded Settings screen.
+    monkeypatch.setattr(integ_mod, "setup_hermes", lambda **_k: (_ for _ in ()).throw(AssertionError("setup hermes")))
+    monkeypatch.setattr(integ_mod, "setup_opencode", lambda **_k: (_ for _ in ()).throw(AssertionError("setup opencode")))
+    monkeypatch.setattr(integ_mod, "setup_claude_code", lambda **_k: (_ for _ in ()).throw(AssertionError("setup claude")))
+
+    p = PopupChat(Config(), engine="opencode", no_hooks=True, no_listen=True, expanded=True)
+    try:
+        p._setup_tk()
+        p.root.update()
+        assert p.btn_settings is not None and p.btn_settings.winfo_manager() == "pack"
+        assert p.btn_settings._pill_text == "⚙"
+        # The gear in the chat bar opens Settings inside the app (no separate window).
+        p.btn_settings.event_generate("<Button-1>")
+        p.root.update()
+        assert p._settings_open and p._settings_app is not None
+        app = p._settings_app
+        assert app._embedded and app.root.master is p._settings_host
+        assert p._composer.winfo_manager() == "" and p._drawer.winfo_manager() == ""
+        # Walk the wizard with its own buttons (Modelo -> Segurança -> Integrações -> Pronto -> Salvar).
+        for _ in range(2):
+            app.btn_next.invoke()
+            p.root.update()
+        assert app.steps[app.step_idx] == "integrations"
+        assert app._hermes_profile_map  # Hermes profile chooser exists in Integrations
+        for var in app._integ_vars.values():
+            var.set(False)  # avoid installing anything during tests
+        app.btn_next.invoke()
+        p.root.update()
+        assert app.steps[app.step_idx] == "done"
+        assert set(app._step_frames) == set(app.steps)
+        app.btn_next.invoke()  # Salvar inside the app
+        p.root.update()
+        assert app.result is not None and "config_path" in app.result
+        assert "Configuração salva" in app.status_lbl.cget("text")
+        assert p.planner == app._chosen_planner()
+        assert "Tema e idioma valem ao reabrir" in app.summary_lbl.cget("text")
+        # Fechar returns to the chat in the same window.
+        app.btn_close.invoke()
+        p.root.update()
+        assert not p._settings_open and p._settings_app is None
+        assert p._composer.winfo_manager() == "pack" and p._drawer.winfo_manager() == "pack"
+        # Reopening from mini/collapsed switches to expanded and shows Settings; expand returns to chat.
+        p._enter_mini(first=True)
+        p.root.update()
+        p._open_settings()
+        p.root.update()
+        assert p.expanded and not p.mini and p._settings_open
+        p._show(expand=True)
+        p.root.update()
+        assert not p._settings_open
+        assert p._composer.winfo_manager() == "pack" and p._drawer.winfo_manager() == "pack"
+    finally:
+        try:
+            p._quit()
+        except Exception:
+            pass

@@ -60,10 +60,10 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 **Close the terminal window and open it again** (so it learns the new path). If it still says `uv` is not recognized, run `uv tool update-shell` and reopen the terminal.
 
 ### Step 2 — Install bemtevi
-Paste this line. It downloads the ready-made release (v0.17.1):
+Paste this line. It downloads the ready-made release (v0.18.0):
 
 ```powershell
-uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.17.1/bemtevi-0.17.1-py3-none-any.whl"
+uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.0/bemtevi-0.18.0-py3-none-any.whl"
 ```
 
 Want the newest code from main instead?
@@ -197,6 +197,13 @@ The header also shows an engine pill (e.g. `OpenCode`). Click it and pick **Open
 
 If you pick **Hermes**, bemtevi **automatically finds** which Hermes profile is active (e.g. `operator`) and uses it. The profile appears in the status: `Hermes · folder · operator`.
 
+### Settings inside the app (gear ⚙)
+In the chat bar, next to `⋯`, there is a gear **⚙**. Click it and **Settings** open **inside bemtevi itself** (no separate window): **Model**, **Safety & look**, **Integrations** (including the Hermes profile) and **Done**. Use **Next →** / **← Back** / **Save**; **Close** (or `Esc`) returns to the chat.
+
+What you save applies on the next turn (model, safety mode, Hermes profile, integrations). **Theme and language** apply when you close and reopen bemtevi.
+
+The same path works via the **⋯ → Settings…** menu, right-click on the orb, the tray, or `bemtevi settings` — with the app running, all of them open inside it.
+
 ### Caption size
 The answer bubble has a little **grip** in the bottom-right corner (tiny dots). **Drag** it to change width and text size. The **mouse wheel** over the bubble also changes the font size. It remembers your choice.
 
@@ -237,7 +244,7 @@ It should **never** try to guess your password. If a password is needed, type it
 - **“opencode/hermes/claude not found”**: the chosen engine isn’t installed. Install it, pick another engine in the header pill, or run `bemtevi onboard` again.
 - **No bemtevi button in OpenCode Desktop**: click **Enable** on the plugin prompt; if it still doesn’t show, close and reopen OpenCode.
 - **No button in Hermes Desktop**: close and reopen Hermes Desktop after `bemtevi setup hermes --write`.
-- **Key/model error or “no answer”**: run `bemtevi settings` (or `bemtevi onboard`) and check model/key; then `bemtevi doctor --ping` to test.
+- **Key/model error or “no answer”**: click the gear **⚙** in the chat bar (or run `bemtevi settings`, which opens inside the app) and check model/key; then `bemtevi doctor --ping` to test.
 - **Click failed with “interrupted action” (ação interrompida)**: you moved the real mouse/keyboard while it was acting. Take your hand off the mouse for a moment and ask again.
 - **Too slow or too fast**: switch `Fast` / `Normal` / `Slow` in the header pill.
 - **See everything it did**: run `bemtevi console`.

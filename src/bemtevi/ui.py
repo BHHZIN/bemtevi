@@ -40,6 +40,11 @@ _STRINGS: dict[str, dict[str, str]] = {
     },
     "onboard.title": {"pt": "Primeiro uso", "en": "First run", "es": "Primer uso"},
     "settings.title": {"pt": "Configurações", "en": "Settings", "es": "Configuración"},
+    "settings.in_app_hint": {
+        "pt": "tema e idioma valem ao reabrir o app",
+        "en": "theme and language apply after reopening the app",
+        "es": "tema e idioma se aplican al reabrir la app",
+    },
     "step.welcome": {"pt": "Boas-vindas", "en": "Welcome", "es": "Bienvenida"},
     "step.model": {"pt": "Modelo", "en": "Model", "es": "Modelo"},
     "step.safety": {"pt": "Segurança & visual", "en": "Safety & look", "es": "Seguridad & visual"},
@@ -50,6 +55,7 @@ _STRINGS: dict[str, dict[str, str]] = {
     "btn.finish": {"pt": "Concluir", "en": "Finish", "es": "Finalizar"},
     "btn.save": {"pt": "Salvar", "en": "Save", "es": "Guardar"},
     "btn.cancel": {"pt": "Fechar", "en": "Close", "es": "Cerrar"},
+    "btn.back_chat": {"pt": "← Voltar para a conversa", "en": "← Back to chat", "es": "← Volver al chat"},
     "btn.test": {"pt": "Testar demo offline", "en": "Test offline demo", "es": "Probar demo offline"},
     "welcome.head": {
         "pt": "O bemtevi dá olhos, mãos e voz ao seu agente.",

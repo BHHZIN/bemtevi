@@ -844,6 +844,16 @@ def cmd_onboard(args: argparse.Namespace) -> int:
 
 
 def cmd_settings(args: argparse.Namespace) -> int:
+    # Settings are part of the bemtevi app: if the popup is running, open the in-app screen (gear button).
+    try:
+        from .popup import popup_control
+
+        ok, _reply = popup_control("settings", timeout=1.5)
+        if ok:
+            _out("bemtevi: configurações abertas no app")
+            return 0
+    except Exception:
+        pass
     try:
         from .onboard import run_setup_app
 
@@ -1240,7 +1250,7 @@ def build_parser() -> argparse.ArgumentParser:
     ob.add_argument("--step", type=int, default=0, help="passo inicial (0=boas-vindas)")
     ob.set_defaults(func=cmd_onboard)
 
-    stg = sub.add_parser("settings", help="janela de configurações (modelo, tema, idioma, segurança, integrações)")
+    stg = sub.add_parser("settings", help="abre as configurações no app flutuante (ou janela própria se o app não estiver rodando)")
     stg.set_defaults(func=cmd_settings)
 
     co = sub.add_parser("console", help="Console visual: histórico pesquisável + replay com prévia dos passos (somente leitura)")

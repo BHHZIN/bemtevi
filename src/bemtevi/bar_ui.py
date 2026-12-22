@@ -116,10 +116,15 @@ def pill_surface(
     txt = str(text or "")
     h = max(18, int(height))
     ss = 4
+    gear = txt.strip() in ("⚙", "⚙︎")
     try:
-        font = ImageFont.truetype(
-            "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf", int(font_size) * ss,
-        )
+        if gear:
+            # Segoe UI/Segoe UI Bold lack U+2699; Segoe UI Symbol has a real gear glyph.
+            font = ImageFont.truetype("C:/Windows/Fonts/seguisym.ttf", max(12, int(round(int(font_size) * ss * 1.22))))
+        else:
+            font = ImageFont.truetype(
+                "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf", int(font_size) * ss,
+            )
     except Exception:
         try:
             font = ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf", int(font_size) * ss)

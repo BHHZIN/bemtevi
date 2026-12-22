@@ -116,7 +116,11 @@ def _ui_file() -> Path:
 
 
 def popup_control(command: str, timeout: float = 2.0) -> tuple[bool, str]:
-    """Send a control command ('show', 'hide', 'toggle', 'quit', 'status') to a running popup."""
+    """Send a control command to a running popup.
+
+    Verbs: 'show', 'reveal', 'hide', 'toggle', 'quit', 'expand', 'mini', 'speed [fast|normal|slow]',
+    'settings', 'open <payload>', 'ask <text>', 'transcript', 'status'.
+    """
     p = _state_file()
     if not p.exists():
         return False, "não está rodando"
@@ -402,6 +406,10 @@ class PopupChat(BaseHUD):
         self.btn_stop = None
         self.btn_mic = None
         self.btn_expand = None
+        self.btn_settings = None
+        self._settings_open = False
+        self._settings_host = None
+        self._settings_app = None
         self._dot = None
 
         self.rt: Runtime | None = None
@@ -522,6 +530,12 @@ class PopupChat(BaseHUD):
         self._menu_btn.bind("<Enter>", lambda _e: self._hover_label(self._menu_btn, True))
         self._menu_btn.bind("<Leave>", lambda _e: self._hover_label(self._menu_btn, False))
         self._set_pill(self._menu_btn, "⋯", kind="normal", height=26, font_size=10, pad_x=8)
+        self.btn_settings = tk.Label(top, bg=BAR, fg=FG, bd=0, cursor="hand2")
+        self.btn_settings.pack(side="right", padx=(6, 0))
+        self.btn_settings.bind("<Button-1>", lambda _e: self._open_settings())
+        self.btn_settings.bind("<Enter>", lambda _e: self._hover_label(self.btn_settings, True))
+        self.btn_settings.bind("<Leave>", lambda _e: self._hover_label(self.btn_settings, False))
+        self._set_pill(self.btn_settings, "⚙", kind="normal", height=28, font_size=10, pad_x=8)
         self.btn_expand = tk.Label(
             top, bg=BAR, fg=FG, bd=0, cursor="hand2",
         )
@@ -672,7 +686,7 @@ class PopupChat(BaseHUD):
         self._orb_menu_obj.add_cascade(label=tr("speed.menu"), menu=self._make_speed_menu(self._orb_menu_obj))
         self._orb_menu_obj.add_separator()
         self._orb_menu_obj.add_command(label=tr("tray.console"), command=lambda: self._spawn_cli("console"))
-        self._orb_menu_obj.add_command(label=tr("tray.settings"), command=lambda: self._spawn_cli("settings"))
+        self._orb_menu_obj.add_command(label=tr("tray.settings"), command=lambda: self._open_settings())
         self._orb_menu_obj.add_command(label=tr("tray.onboard"), command=lambda: self._spawn_cli("onboard"))
         self._orb_menu_obj.add_separator()
         self._orb_menu_obj.add_command(label=tr("tray.listen"), command=self._on_listen_hotkey)
@@ -698,7 +712,7 @@ class PopupChat(BaseHUD):
         self._main_menu_obj.add_cascade(label=tr("speed.menu"), menu=self._make_speed_menu(self._main_menu_obj))
         self._main_menu_obj.add_separator()
         self._main_menu_obj.add_command(label=tr("tray.console"), command=lambda: self._spawn_cli("console"))
-        self._main_menu_obj.add_command(label=tr("tray.settings"), command=lambda: self._spawn_cli("settings"))
+        self._main_menu_obj.add_command(label=tr("tray.settings"), command=lambda: self._open_settings())
         self._main_menu_obj.add_command(label=tr("tray.onboard"), command=lambda: self._spawn_cli("onboard"))
         self._main_menu_obj.add_separator()
         self._main_menu_obj.add_command(label=tr("bar.hide"), command=self._hide)
@@ -1556,6 +1570,10 @@ class PopupChat(BaseHUD):
         except Exception:
             h = int(getattr(self, "_h", 640) if self.expanded else 116)
         h = max(100, min(h, max(160, sh - 70)))
+        if getattr(self, "_settings_open", False):
+            # Settings look like a real app screen inside the floating bemtevi window.
+            w = min(max(w, 960), max(640, sw - 24))
+            h = min(max(h, 660), max(460, sh - 96))
         x, y = getattr(self, "_pos", (max(6, (sw - w) // 2), max(6, sh - h - 54)))
         prev = getattr(self, "_last_size", None)
         prev_mode = getattr(self, "_last_mode", None)
@@ -2046,6 +2064,8 @@ class PopupChat(BaseHUD):
         """Collapse to the mini unit (orb only; hover/click reveals the tiny chat pill). There is no compact bar."""
         if self.compact_style != "bar":
             return
+        if getattr(self, "_settings_open", False):
+            self._close_settings(restore=False)
         was_expanded = bool(getattr(self, "expanded", False))
         self.expanded = False
         self.mini = True
@@ -2078,6 +2098,8 @@ class PopupChat(BaseHUD):
 
     def _set_expanded(self, flag: bool, first: bool = False) -> None:
         flag = bool(flag)
+        if getattr(self, "_settings_open", False):
+            self._close_settings(restore=False)
         if not flag:
             if self.compact_style == "bar":
                 # No intermediate compact bar: collapsing the conversation returns to the mini unit.
@@ -2149,6 +2171,158 @@ class PopupChat(BaseHUD):
                 return
             self._set_expanded(True)
         _ = save  # popup.mini only selects the startup mode; switching mini <-> expanded is transient
+
+    # ------------------------------------------------------------------ in-app Settings screen
+    def _open_settings(self) -> None:
+        """Show Settings inside the bemtevi app itself (gear in the chat bar, menus, tray, `bemtevi settings`)."""
+        if getattr(self, "_closed", False):
+            return
+        if getattr(self, "_settings_open", False):
+            try:
+                self.root.deiconify()
+                self.root.lift()
+            except Exception:
+                pass
+            return
+        try:
+            if not getattr(self, "expanded", False) or getattr(self, "mini", False):
+                self._show(expand=True, focus=False)
+            elif self.root is not None and not self.root.winfo_viewable():
+                self._show(expand=False, focus=False)
+        except Exception:
+            pass
+        try:
+            cap = getattr(self, "_caption", None)
+            if cap is not None:
+                cap.hide_now()
+        except Exception:
+            pass
+        try:
+            self._hide_subtitle()
+        except Exception:
+            pass
+        try:
+            host = self._tk.Frame(self._main, bg=BAR)
+        except Exception:
+            return
+        for wdg in (
+            getattr(self, "_drawer", None), getattr(self, "_composer", None), getattr(self, "_mini_frame", None),
+        ):
+            try:
+                if wdg is not None and wdg.winfo_manager() == "pack":
+                    wdg.pack_forget()
+            except Exception:
+                pass
+        self._settings_host = host
+        self._settings_open = True
+        host.pack(fill="both", expand=True)
+        from .onboard import SetupApp
+
+        try:
+            self._settings_app = SetupApp(
+                mode="settings", config=self.cfg, parent=host, embedded=True,
+                on_close=self._close_settings, on_saved=self._on_settings_saved,
+            )
+        except Exception as exc:
+            self._settings_open = False
+            self._settings_app = None
+            self._settings_host = None
+            try:
+                host.destroy()
+            except Exception:
+                pass
+            try:
+                self._apply_mini_layout()
+                self._place()
+            except Exception:
+                pass
+            try:
+                self._add_chip(f"não consegui abrir as configurações: {exc}", "chip_err")
+            except Exception:
+                pass
+            return
+        self._place()
+        try:
+            self.root.deiconify()
+            self.root.lift()
+        except Exception:
+            pass
+
+    def _close_settings(self, restore: bool = True) -> None:
+        if not getattr(self, "_settings_open", False):
+            return
+        self._settings_open = False
+        app = getattr(self, "_settings_app", None)
+        host = getattr(self, "_settings_host", None)
+        self._settings_app = None
+        self._settings_host = None
+        if app is not None:
+            try:
+                app._closed = True
+            except Exception:
+                pass
+        if host is not None:
+            try:
+                host.destroy()
+            except Exception:
+                pass
+        if restore:
+            try:
+                self._apply_mini_layout()
+            except Exception:
+                pass
+            try:
+                self._place()
+            except Exception:
+                pass
+            try:
+                if getattr(self, "expanded", False) and not getattr(self, "mini", False):
+                    self.entry.focus_set()
+                elif getattr(self, "mini", False):
+                    self.mini_entry.focus_set()
+            except Exception:
+                pass
+
+    def _on_settings_saved(self, result: Any) -> None:
+        """Apply what the popup can use right away after saving inside the in-app Settings screen."""
+        _ = result
+        try:
+            self.mode = mode_from_str(self.cfg.get("safety.mode"), self.mode)
+        except Exception:
+            pass
+        try:
+            self.planner = self.cfg.role("planner")
+            self.decider = self.cfg.role("decider")
+        except Exception:
+            pass
+        try:
+            new_speed = speed_mod.normalize(self.cfg.get("speed.profile", "fast"))
+            self.speed_profile = new_speed
+            speed_mod.set_active(speed_mod.get(new_speed))
+            self._refresh_speed_ui()
+        except Exception:
+            pass
+        try:
+            self._refresh_hermes_profile()
+        except Exception:
+            pass
+        try:
+            self._refresh_engine_ui()
+        except Exception:
+            pass
+        try:
+            self._update_drawer_header()
+        except Exception:
+            pass
+        try:
+            self._set_status("Configuração salva · vale já no próximo turno", "ok")
+            self._schedule_idle_status(6000)
+        except Exception:
+            pass
+        try:
+            self._sync_presence()
+        except Exception:
+            pass
 
     def _mini_open_bar(self) -> None:
         self._set_expanded(True)
@@ -2339,6 +2513,9 @@ class PopupChat(BaseHUD):
             pass
 
     def _show(self, expand: bool = True, focus: bool = True, activate: bool = True) -> None:
+        if expand and getattr(self, "_settings_open", False):
+            # `expand` (app shortcut / show --expanded) leaves the Settings screen and returns to the chat.
+            self._close_settings(restore=True)
         if expand and not self.expanded:
             self._set_expanded(True)
         self.root.deiconify()
@@ -2592,6 +2769,8 @@ class PopupChat(BaseHUD):
 
     def _apply_open_context(self, payload: dict[str, Any]) -> None:
         """Button handoff (OpenCode project / Hermes profile): bind engine+context and open the bar."""
+        if getattr(self, "_settings_open", False):
+            self._close_settings(restore=False)
         eng = str(payload.get("engine") or "").strip().lower()
         cwd_in = str(payload.get("cwd") or "").strip()
         hh_in = str(payload.get("hermes_home") or "").strip()
@@ -2711,6 +2890,12 @@ class PopupChat(BaseHUD):
         return "break"
 
     def _on_escape(self, _event=None):
+        if getattr(self, "_settings_open", False):
+            try:
+                self._close_settings(restore=True)
+            except Exception:
+                pass
+            return "break"
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._resolve_confirm(False)
         elif self._listening:
@@ -3465,6 +3650,8 @@ class PopupChat(BaseHUD):
         if self.busy:
             self._add_chip("pare a tarefa atual antes de iniciar uma nova conversa", "chip_warn")
             return
+        if getattr(self, "_settings_open", False):
+            self._close_settings(restore=True)
         self.hermes_session = None
         self.oc_session = None
         self.claude_started = False
@@ -3779,7 +3966,7 @@ class PopupChat(BaseHUD):
                 if tok != self._token:
                     conn.sendall(b"err token\n")
                     return
-                if verb in ("show", "reveal", "toggle", "hide", "quit", "expand"):
+                if verb in ("show", "reveal", "toggle", "hide", "quit", "expand", "settings"):
                     self.q.put(("ctl", verb))
                     conn.sendall(b"ok\n")
                 elif verb in ("mini", "bar"):
@@ -3983,7 +4170,7 @@ class PopupChat(BaseHUD):
         elif kind == "tray_console":
             self._spawn_cli('console')
         elif kind == "tray_settings":
-            self._spawn_cli('settings')
+            self._open_settings()
         elif kind == "tray_onboard":
             self._spawn_cli('onboard')
         elif kind == "tray_stop":
@@ -4079,6 +4266,8 @@ class PopupChat(BaseHUD):
                 self._show(expand=False, focus=True)
             elif payload == "expand":
                 self._show(expand=True, focus=True)
+            elif payload == "settings":
+                self._open_settings()
             elif payload == "reveal":
                 self._show(expand=False, focus=False, activate=False)
             elif payload == "hide":
