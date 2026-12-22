@@ -7,7 +7,7 @@
 Imagine a **magic little bird** living inside your computer. Its name is **bem-te-vi** (a Brazilian bird whose name means “I saw you well”). It has:
 
 - 👀 **Eyes** — takes a photo of your screen when it needs one.
-- ✋ **Hands** — really moves the mouse, clicks, types, scrolls and presses shortcuts.
+- ✋ **Hands** — clicks, types, scrolls and presses shortcuts with its **own cursor**, without hijacking your mouse.
 - 👂 **Ears** (optional) — hold a key and talk; it understands you.
 - 🛡️ **A seat belt** — before doing something risky (paying, deleting, sending a message), a pill appears and asks for your permission.
 
@@ -60,10 +60,10 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 **Close the terminal window and open it again** (so it learns the new path). If it still says `uv` is not recognized, run `uv tool update-shell` and reopen the terminal.
 
 ### Step 2 — Install bemtevi
-Paste this line. It downloads the ready-made release (v0.18.1):
+Paste this line. It downloads the ready-made release (v0.19.0):
 
 ```powershell
-uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.1/bemtevi-0.18.1-py3-none-any.whl"
+uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.19.0/bemtevi-0.19.0-py3-none-any.whl"
 ```
 
 Want the newest code from main instead?
@@ -154,9 +154,9 @@ What happens:
 2. It **acts**: the little yellow cursor moves, clicks, types, scrolls.
 3. It **looks again** to check, and keeps going until it is done.
 4. It **answers on screen**: text appears in the **caption** below the orb/pill, typed letter by letter, and **dark numbered bubbles** point at what matters.
-5. The **yellow cursor with a label** shows what it is doing (“click Save”, “typing”, “key ctrl+s”). It is just for you to watch — it really is using the mouse.
+5. The **yellow cursor with a label** is **bemtevi’s own cursor**: it glides and clicks on screen (“click Save”, “typing”…). Your mouse stays free — the real pointer is only **borrowed** for an instant (and put back where it was) when an app refuses background clicks.
 
-**Important:** keep your hands off the mouse and keyboard while it is acting. If you really move the mouse (over 6 px), it **stops immediately and hands control back to you** — that’s the “takeover” safety. If it says “interrupted action”, you touched the mouse; wait and ask again.
+**Important:** you can keep using your mouse while it acts — its cursor is separate. The **keyboard** is what pauses it now: if you type while it works, it pauses and hands control back to you. To go back to the old mode (always using the real pointer), run `bemtevi config set desktop.own_cursor false`.
 
 ---
 
@@ -191,6 +191,9 @@ In the big **Chat** window header there is a pill that says **`Fast`** (or `Norm
 - **Slow**: nice and slow, great for watching and learning.
 
 Speed changes how the mouse glides, clicks, typing, scrolling and even the caption.
+
+### Own cursor (the yellow arrow)
+bemtevi has its **own cursor** (a yellow arrow tagged “bemtevi”): clicks, drags, scrolling and focusing fields use that cursor and **never move your mouse**. If an app refuses background clicks, it **borrows** the real pointer just for that click and puts it back where it was. Your keyboard stays yours: typing while it acts pauses the task and hands control back. To return to the classic mode, run `bemtevi config set desktop.own_cursor false`.
 
 ### Engine (the brain)
 The header also shows an engine pill (e.g. `OpenCode`). Click it and pick **OpenCode**, **Hermes**, **Claude Code** or **Dive**. Switch while bemtevi is idle.
@@ -245,7 +248,7 @@ It should **never** try to guess your password. If a password is needed, type it
 - **No bemtevi button in OpenCode Desktop**: click **Enable** on the plugin prompt; if it still doesn’t show, close and reopen OpenCode.
 - **No button in Hermes Desktop**: close and reopen Hermes Desktop after `bemtevi setup hermes --write`.
 - **Key/model error or “no answer”**: click the gear **⚙** in the chat bar (or run `bemtevi settings`, which opens inside the app) and check model/key; then `bemtevi doctor --ping` to test.
-- **Click failed with “interrupted action” (ação interrompida)**: you moved the real mouse/keyboard while it was acting. Take your hand off the mouse for a moment and ask again.
+- **Click failed with “interrupted action”, “background interrompido” or “cursor emprestado”**: the app did not accept the own-cursor click and bemtevi retried by borrowing the real pointer (returning it right after); if you typed in the middle, wait and ask again.
 - **Too slow or too fast**: switch `Fast` / `Normal` / `Slow` in the header pill.
 - **See everything it did**: run `bemtevi console`.
 - **General health check**: run `bemtevi doctor`.

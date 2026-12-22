@@ -3270,6 +3270,9 @@ class PopupChat(BaseHUD):
                     "chip_warn",
                 )
         elif t == "exit":
+            cancelled = bool(ev.get("cancelled"))
+            if cancelled and not self.busy and getattr(self, "_engine_run", None) is None:
+                return  # already finalized by the stop watchdog
             self._end_stream()
             sid = ev.get("session_id")
             new_sid = False
@@ -3284,7 +3287,6 @@ class PopupChat(BaseHUD):
                     self._update_drawer_header()
                     self._add_chip(f"sessão {sid} · {self.cwd}", "chip")
             code = int(ev.get("code", 0))
-            cancelled = bool(ev.get("cancelled"))
             if (
                 kind == "claude-code" and code != 0 and self._claude_used_continue and not cancelled
                 and not self._turn_error and not getattr(self, "_engine_retried", False) and self._engine_input_text
@@ -3659,12 +3661,51 @@ class PopupChat(BaseHUD):
                 self._active_runner.stop()
             except Exception:
                 pass
-        if self._engine_run is not None:
-            self._engine_run.stop()
-        if self.busy:
+        run = self._engine_run
+        if run is not None:
+            try:
+                run.stop()
+            except Exception:
+                pass
+            if self.busy:
+                self._set_status("parando…", "info")
+                try:
+                    # Safety net: the tree kill should close stdout and emit the cancelled exit event in
+                    # milliseconds; if a pipe stays open, never leave the UI stuck in "busy" after Parar.
+                    self.root.after(1500, lambda r=run: self._force_stop_engine(r))
+                except Exception:
+                    pass
+                self._sync_buttons()
+        elif self.busy:
             self._set_status(reason, "info")
-            if self.engine != "dive" and self._engine_run is None:
+            if self.engine != "dive":
                 self._finish_busy()
+
+    def _force_stop_engine(self, run) -> None:
+        """Watchdog after Parar: finalize the run if its exit event never arrived."""
+        if self._closed or getattr(self, "_engine_run", None) is not run:
+            return
+        try:
+            run.stop()
+        except Exception:
+            pass
+        if not self.busy:
+            return
+        self._end_stream()
+        self._add_chip("parado", "chip_warn")
+        self._set_status("parado", "info")
+        self._engine_run = None
+        self._engine_retried = False
+        self._last_engine_text = ""
+        try:
+            self._arm_followup()
+        except Exception:
+            pass
+        self._finish_busy()
+        try:
+            self._schedule_idle_status(7000)
+        except Exception:
+            pass
 
     def _new_chat(self) -> None:
         if self.busy:

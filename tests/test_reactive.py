@@ -89,6 +89,7 @@ def _runner(cfg, desk, scripts, *, reactive=True, context=None, hud=None, on_eve
     from bemtevi.config import runs_dir
     from bemtevi.core.journal import new_run
 
+    cfg.set("desktop.own_cursor", False)  # reactivity tests assert classic click calls
     rt = Runtime(cfg, desktop=desk, hud=hud or NullHUD(), headless=True, no_hooks=True, fake=True)
     prov = ScriptProvider(scripts)
     journal = new_run(runs_dir(), "test-reactive", {"goal": "faça a tarefa", "mode": mode.value, "planner": "test:script"})

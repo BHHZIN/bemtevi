@@ -47,6 +47,7 @@ class ScriptProvider:
 
 
 def _runner(cfg, desk, scripts):
+    cfg.set("desktop.own_cursor", False)  # screenshot-change tests use the classic click path
     rt = Runtime(cfg, desktop=desk, hud=NullHUD(), headless=True, no_hooks=True, fake=True)
     prov = ScriptProvider(scripts)
     journal = new_run(runs_dir(), "motion-strip", {"goal": "salvar", "mode": "review", "planner": "test:script"})

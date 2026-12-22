@@ -13,7 +13,14 @@ any OpenAI-compatible endpoint).
 
 > 🐣 **New here? Start with the tutorial explained like you are five:** [`docs/tutorial-eli5.en.md`](docs/tutorial-eli5.en.md) · [Português](docs/tutorial-eli5.md)
 >
-> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.1/bemtevi-0.18.1-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.19.0/bemtevi-0.19.0-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+
+## v0.19.0 — the agent gets its own cursor (your mouse stays free) + Parar really stops it
+
+- **Own cursor (`desktop.own_cursor`, on by default)**: the agent no longer moves your mouse to click. It shows its **yellow “bemtevi” cursor** on screen and performs click/double/right, drag, scroll and field focus through **UIA + window messages** — in Chrome/Electron/Brave via `SendMessageTimeout` on the top-level window. If an app refuses background clicks, it **borrows** the real pointer for that instant only and **puts it back in the same place**. `desktop.own_cursor=false` restores the classic mode.
+- **Your mouse stays yours**: with the own cursor, moving the mouse **no longer pauses** the agent (mouse takeover is off by default; override with `safety.takeover_on_mouse`). Physical **keyboard** input still pauses it.
+- **Parar really works**: the **Parar** button (and `Esc`, tray, quit) now kills the engine’s **whole process tree** (`.CMD` shim → `opencode.exe` → MCP bridge), not just the wrapper; the popup shows “parando…”, has a 1.5 s watchdog and never gets stuck “busy”. The popup PID is protected even when it was spawned as a child of the MCP bridge.
+- **Tests/version**: **297 tests passing**, `ruff` clean (new `tests/test_stop_tree.py` and own-cursor/fallback/takeover cases in `tests/test_agent_cursor.py`); wheel `bemtevi-0.19.0-py3-none-any.whl`.
 
 ## v0.18.1 — gear ⚙ in the mini pill too
 

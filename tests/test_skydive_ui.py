@@ -169,6 +169,7 @@ class _OrderDesk(FakeDesktop):
 def test_pre_action_huds_are_emitted_before_actions_and_cursor_has_verb_label():
     log: list = []
     cfg = Config()
+    cfg.set("desktop.own_cursor", False)  # HUD precedes the classic foreground calls
     desk = _OrderDesk(log)
     hud = _OrderHUD(log)
     ex = Executor(desk, PolicyEngine(cfg), cfg, hud, NullMonitor())

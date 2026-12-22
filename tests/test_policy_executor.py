@@ -12,6 +12,7 @@ from bemtevi.core.types import Mode, Verdict
 
 def _env(mode=Mode.REVIEW, answers=None, desktop=None, monitor=None):
     cfg = Config()
+    cfg.set("desktop.own_cursor", False)  # policy tests assert the classic foreground calls
     desk = desktop or FakeDesktop()
     hud = NullHUD(answers=answers)
     pol = PolicyEngine(cfg)

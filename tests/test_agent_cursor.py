@@ -70,12 +70,14 @@ def test_background_click_emits_cursor_before_action_and_always_mode_in_foregrou
     assert hud.kinds().index("cursor") == 0  # emitted before the halo/ring feedback
     assert any(c[0] == "bg_click" and c[2:4] == (1040, 637) for c in desk.calls)
 
-    # default "auto" in foreground does not draw the overlay sprite (the real pointer travels)
-    _cfg, _desk, hud2, ex2, obs2 = _env(**{"desktop.background": False})
+    # classic foreground (own_cursor off, auto) does not draw the overlay sprite (the real pointer travels)
+    _cfg, _desk, hud2, ex2, obs2 = _env(**{"desktop.background": False, "desktop.own_cursor": False})
     ex2.execute(parse_line("click #3"), obs2, Mode.AUTO)
     assert hud2.items("cursor") == []
     # "always" draws it even in foreground
-    _cfg, _desk, hud3, ex3, obs3 = _env(**{"desktop.background": False, "overlay.cursor": "always"})
+    _cfg, _desk, hud3, ex3, obs3 = _env(
+        **{"desktop.background": False, "desktop.own_cursor": False, "overlay.cursor": "always"}
+    )
     ex3.execute(parse_line("click #3"), obs3, Mode.AUTO)
     assert len(hud3.items("cursor")) == 1
     # typing into an element in background mode also glides the cursor there
@@ -131,3 +133,106 @@ def test_harness_context_summary_and_compact_mode():
     p.engine = "opencode"
     p.cfg.set("popup.harness_compact", False)
     assert p._should_expand_on_send() is True
+
+
+def test_own_cursor_lane_handles_clicks_moves_and_typing_without_physical_pointer():
+    cfg, desk, hud, ex, obs = _env()  # desktop.own_cursor defaults to true
+    assert cfg.get("desktop.own_cursor") is True
+    assert ex._lane() == "own"
+
+    # Click: goes through the own-cursor (background) lane, glides the yellow sprite, never calls click.
+    _d, res = ex.execute(parse_line("click #3"), obs, Mode.AUTO)
+    assert res.ok and ("bg_click", 101, 1040, 637, "left", 1) in desk.calls
+    assert not any(c[0] == "click" for c in desk.calls)
+    cur = hud.items("cursor")
+    assert cur and (cur[-1]["x"], cur[-1]["y"]) == (1040, 637) and cur[-1]["label"] == "clique em Salvar"
+
+    # Move: only the agent cursor moves; the human pointer is untouched.
+    desk.calls.clear()
+    hud.calls.clear()
+    _d, res = ex.execute(parse_line("move 300 200"), obs, Mode.AUTO)
+    assert res.ok and res.detail == "cursor próprio movido"
+    assert not any(c[0] == "move" for c in desk.calls)
+    cur = hud.items("cursor")
+    assert cur and (cur[-1]["x"], cur[-1]["y"]) == (300, 200) and cur[-1]["label"] == "movendo"
+
+    # Type #N: field gets focused through the own lane, then physical keyboard types (no pointer travel).
+    desk.calls.clear()
+    _d, res = ex.execute(parse_line('type #2 "oi"'), obs, Mode.AUTO)
+    assert res.ok and "2 caracteres" in res.detail and "foco:" in res.detail
+    assert any(c[0] == "bg_click" and c[2:4] == (640, 355) for c in desk.calls)
+    assert ("type", "oi") in desk.calls and desk.text == "oi"
+    assert not any(c[0] == "click" for c in desk.calls)
+
+    # Press without ref: keyboard stays physical (it does not move the pointer), never background keys in own lane.
+    desk.calls.clear()
+    _d, res = ex.execute(parse_line("press ctrl+s"), obs, Mode.AUTO)
+    assert res.ok and ("press", "ctrl+s") in desk.calls and not any(c[0] == "bg_press" for c in desk.calls)
+    # Plain type without ref stays physical too.
+    desk.calls.clear()
+    _d, res = ex.execute(parse_line('type "ok"'), obs, Mode.AUTO)
+    assert res.ok and ("type", "ok") in desk.calls and not any(c[0] == "bg_type" for c in desk.calls)
+
+
+def test_own_cursor_fallback_borrows_and_restores_the_human_pointer():
+    class NoBgDesktop(FakeDesktop):
+        def click_background(self, hwnd, x, y, button="left", count=1, element=None, abort_check=None):
+            self.calls.append(("bg_attempt", int(x), int(y)))
+            return False, "sem suporte a background neste app"
+
+        def drag_background(self, hwnd, x1, y1, x2, y2, abort_check=None):
+            self.calls.append(("bg_drag_attempt", int(x1), int(y1)))
+            return False, "sem suporte a background neste app"
+
+        def scroll_background(self, hwnd, x, y, dx, dy):
+            self.calls.append(("bg_scroll_attempt", int(x), int(y)))
+            return False, "sem suporte a background neste app"
+
+    cfg = Config()
+    desk = NoBgDesktop()
+    desk.cursor = (111, 222)
+    hud = RecHUD(answers=[True, True])
+    ex = Executor(desk, PolicyEngine(cfg), cfg, hud, NullMonitor())
+    obs = desk.observe(include_image=False)
+
+    # Click fallback: background fails → snap/click/restore; the human's cursor position is put back.
+    _d, res = ex.execute(parse_line("click #3"), obs, Mode.AUTO)
+    assert res.ok and "cursor emprestado" in res.detail and "sem suporte" in res.detail
+    assert ("bg_attempt", 1040, 637) in desk.calls and ("click", 1040, 637, "left", 1) in desk.calls
+    assert ("set_cursor", 111, 222) in desk.calls and desk.cursor == (111, 222)
+
+    # Drag fallback also restores the pointer after the drag.
+    desk.calls.clear()
+    _d, res = ex.execute(parse_line("drag 10 20 300 400"), obs, Mode.AUTO)
+    assert res.ok and "cursor emprestado" in res.detail and ("drag", 10, 20, 300, 400) in desk.calls
+    assert ("set_cursor", 111, 222) in desk.calls and desk.cursor == (111, 222)
+
+    # Scroll fallback restores the pointer too.
+    desk.calls.clear()
+    _d, res = ex.execute(parse_line("scroll 640 360 0 3"), obs, Mode.AUTO)
+    assert res.ok and "cursor emprestado" in res.detail and ("scroll", 640, 360, 0, 3) in desk.calls
+    assert ("set_cursor", 111, 222) in desk.calls and desk.cursor == (111, 222)
+
+
+def test_own_cursor_off_keeps_the_classic_foreground_lane():
+    cfg, desk, hud, ex, obs = _env(**{"desktop.own_cursor": False})
+    assert ex._lane() == "foreground"
+    _d, res = ex.execute(parse_line("click #3"), obs, Mode.AUTO)
+    assert res.ok and ("click", 1040, 637, "left", 1) in desk.calls and not any(c[0].startswith("bg_") for c in desk.calls)
+    assert hud.items("cursor") == []
+
+
+def test_mouse_takeover_follows_own_cursor_mode():
+    from bemtevi.core.hooks import mouse_takeover_for_config
+
+    assert mouse_takeover_for_config(Config()) is False  # own cursor: human mouse movement does not pause the agent
+    cfg = Config()
+    cfg.set("desktop.own_cursor", False)
+    assert mouse_takeover_for_config(cfg) is True
+    cfg3 = Config()
+    cfg3.set("safety.takeover_on_mouse", True)
+    assert mouse_takeover_for_config(cfg3) is True  # explicit override still pauses on mouse
+    cfg4 = Config()
+    cfg4.set("desktop.own_cursor", False)
+    cfg4.set("safety.takeover_on_mouse", False)
+    assert mouse_takeover_for_config(cfg4) is False

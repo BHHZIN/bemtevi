@@ -157,6 +157,7 @@ DEFAULTS: dict[str, Any] = {
         "repeat_click_limit": 3,
         "takeover_pause": True,
         "takeover_move_px": 6,
+        "takeover_on_mouse": None,
     },
     "capture": {"max_width": 1280, "quality": 72, "cursor": True, "max_elements": 120},
     "voice": {
@@ -178,7 +179,7 @@ DEFAULTS: dict[str, Any] = {
         "early_start": True,
     },
     "hud": {"enabled": True, "remote_popup": True},
-    "desktop": {"background": False, "background_fallback": False},
+    "desktop": {"own_cursor": True, "background": False, "background_fallback": False},
     "ui": {"theme": "midnight", "language": "pt"},
     "console": {"store_frames": False, "max_frames": 120, "frame_width": 640},
     "popup": {

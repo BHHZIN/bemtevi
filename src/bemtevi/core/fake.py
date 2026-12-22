@@ -37,6 +37,7 @@ class FakeDesktop(BaseDesktop):
         self.opened: list[str] = []
         self.focused_id = 2
         self.foreground_hwnd = 101
+        self.cursor = (640, 360)
         self.private_observations = 0
         self._img: bytes | None = None
         self._elements = [
@@ -107,7 +108,12 @@ class FakeDesktop(BaseDesktop):
         )
 
     def cursor_pos(self) -> tuple[int, int]:
-        return (640, 360)
+        return self.cursor
+
+    def set_cursor_pos(self, x: int, y: int) -> bool:
+        self.cursor = (int(x), int(y))
+        self.calls.append(("set_cursor", int(x), int(y)))
+        return True
 
     def mon_rect(self) -> tuple[int, int, int, int]:
         return (0, 0, self.width, self.height)

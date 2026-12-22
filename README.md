@@ -13,7 +13,14 @@ qualquer endpoint OpenAI-compatível).
 
 > 🐣 **Novo por aqui? Comece pelo tutorial explicado como se você tivesse 5 anos:** [`docs/tutorial-eli5.md`](docs/tutorial-eli5.md) · [English](docs/tutorial-eli5.en.md)
 >
-> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.1/bemtevi-0.18.1-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.19.0/bemtevi-0.19.0-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+
+## Novidades da v0.19.0 — cursor próprio do agente (seu mouse fica livre) + Parar de verdade
+
+- **Cursor próprio (`desktop.own_cursor`, padrão ligado)**: o agente não move mais o seu mouse para clicar. Ele usa o **cursor amarelo “bemtevi”** (sprite na tela) e executa clique/duplo/direito, arrasto, rolagem e foco de campo por **UIA + mensagens de janela** — em Chrome/Electron/Brave com `SendMessageTimeout` no topo da janela. Se o app não aceitar o clique em segundo plano, ele **empresta** o ponteiro só naquele instante e **devolve na mesma posição**. `desktop.own_cursor=false` volta ao modo clássico.
+- **Seu mouse continua seu**: com o cursor próprio, mexer o mouse **não pausa** mais o agente (o takeover por mouse fica desligado por padrão; controle em `safety.takeover_on_mouse`). Quem pausa é o **teclado** físico, como antes.
+- **Parar funciona de verdade**: o botão **Parar** (e `Esc`, bandeja, fechar) agora mata a **árvore inteira** do motor (shim `.CMD` → `opencode.exe` → bridge MCP), não só o wrapper; o popup mostra “parando…”, tem watchdog de 1,5 s e nunca fica preso em “ocupado”. O PID do popup é protegido mesmo quando ele nasceu como filho do bridge MCP.
+- **Testes/versão**: **297 testes passando**, `ruff` limpo (novos `tests/test_stop_tree.py` e casos de cursor próprio/fallback/hover/takeover em `tests/test_agent_cursor.py`); wheel `bemtevi-0.19.0-py3-none-any.whl`.
 
 ## Novidades da v0.18.1 — engrenagem ⚙ também na pílula mini
 

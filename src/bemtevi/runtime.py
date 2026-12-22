@@ -109,11 +109,14 @@ class Runtime:
             if headless or fake or no_hooks:
                 monitor = NullMonitor()
             else:
+                from .core.hooks import mouse_takeover_for_config
+
                 monitor = InputMonitor(
                     combo=str(self.config.get("voice.hotkey", "ctrl+alt+space")),
                     toggle_combo=str(self.config.get("popup.hotkey", "ctrl+alt+b") or "") or None,
                     listen_combo=str(self.config.get("voice.listen_hotkey", "ctrl+shift+space") or "") or None,
                     move_threshold_px=float(self.config.get("safety.takeover_move_px", 6) or 6),
+                    mouse_takeover=mouse_takeover_for_config(self.config),
                 )
         self.monitor = monitor
 

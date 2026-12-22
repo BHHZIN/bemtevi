@@ -43,6 +43,7 @@ class RecHUD(NullHUD):
 
 def _setup(confirm: bool = False, cfg: Config | None = None):
     cfg = cfg or Config()
+    cfg.set("desktop.own_cursor", False)  # these tests exercise the classic foreground lane
     desk = FakeDesktop()
     hud = RecHUD(confirm=confirm)
     ex = Executor(desk, PolicyEngine(cfg), cfg, hud, NullMonitor())

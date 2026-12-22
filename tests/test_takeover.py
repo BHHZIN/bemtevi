@@ -57,6 +57,7 @@ class PausingProvider:
 
 def test_dive_runner_pauses_cancels_plan_and_resumes_with_update(tmp_path):
     cfg = Config()
+    cfg.set("desktop.own_cursor", False)  # takeover is about the classic foreground pointer
     desk = FakeDesktop()
     rt = Runtime(cfg, desktop=desk, hud=NullHUD(), headless=True, no_hooks=True, fake=True)
     ref: list[DiveRunner] = []
@@ -145,6 +146,7 @@ def test_runtime_takeover_controller_pauses_tasks_and_notifies_listeners():
 
 def test_executor_pause_check_aborts_inflight_click():
     cfg = Config()
+    cfg.set("desktop.own_cursor", False)
     desk = FakeDesktop()
     ex = Executor(desk, PolicyEngine(cfg), cfg, NullHUD(), NullMonitor())
     obs = desk.observe(include_image=False)

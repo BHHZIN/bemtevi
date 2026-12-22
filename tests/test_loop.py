@@ -18,6 +18,7 @@ from bemtevi.runtime import Runtime
 
 def _runtime(tmp_path, answers=None):
     cfg = Config.load()
+    cfg.set("desktop.own_cursor", False)  # instant-command tests assert classic desktop calls
     desk = FakeDesktop()
     hud = NullHUD(answers=answers)
     rt = Runtime(cfg, desktop=desk, hud=hud, headless=True, no_hooks=True, fake=True)

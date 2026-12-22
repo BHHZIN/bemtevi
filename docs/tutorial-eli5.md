@@ -7,7 +7,7 @@
 Imagine um **passarinho mágico** que mora dentro do seu computador. O nome dele é **bem-te-vi** (um pássaro brasileiro que “vê bem”). Ele tem:
 
 - 👀 **Olhos** — tira uma foto da sua tela quando precisa.
-- ✋ **Mãos** — mexe o mouse de verdade, clica, digita, rola a página e aperta atalhos.
+- ✋ **Mãos** — clica, digita, rola a página e aperta atalhos usando o **cursor próprio dele**, sem sequestrar o seu mouse.
 - 👂 **Ouvidos** (opcional) — você segura uma tecla e fala; ele entende.
 - 🛡️ **Cinto de segurança** — antes de fazer algo perigoso (pagar, apagar, enviar mensagem), aparece uma pílula pedindo sua permissão.
 
@@ -62,10 +62,10 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 **Feche a janela do terminal e abra de novo** (para ele aprender o caminho novo). Se depois disser que `uv` não é reconhecido, rode `uv tool update-shell` e abra o terminal de novo.
 
 ### Passo 2 — Instalar o bemtevi
-Cole uma das linhas. A primeira baixa direto a versão pronta (v0.18.1) e funciona em qualquer Windows com internet:
+Cole uma das linhas. A primeira baixa direto a versão pronta (v0.19.0) e funciona em qualquer Windows com internet:
 
 ```powershell
-uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.1/bemtevi-0.18.1-py3-none-any.whl"
+uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.19.0/bemtevi-0.19.0-py3-none-any.whl"
 ```
 
 Se quiser a versão mais nova direto do código:
@@ -159,9 +159,9 @@ O que acontece:
 2. Ele **age**: move a setinha amarela, clica, digita, rola.
 3. Ele **olha de novo** para ver se deu certo e continua até acabar.
 4. Ele **responde na tela**: o texto aparece na **legenda** embaixo do orbe/pílula, letrinha por letrinha, e uns **balões escuros numerados** apontam para o que importa.
-5. A **setinha amarela com um rótulo** mostra o que ele está fazendo (“clique em Salvar”, “digitando”, “tecla ctrl+s”). É só para você ver — o mouse de verdade está sendo usado por ele.
+5. A **setinha amarela com um rótulo** é o **cursor próprio do bemtevi**: é ela que desliza e clica na tela (“clique em Salvar”, “digitando”…). O seu mouse fica livre — o ponteiro de verdade só é **emprestado** por um instante (e devolvido na mesma posição) quando algum app não aceita clique em segundo plano.
 
-**Importante:** enquanto ele está agindo, tire a mão do mouse e do teclado. Se você mexer de verdade (mais de 6 px), ele **para na hora e devolve o controle para você** — é a segurança de “takeover”. Se ele disser “ação interrompida”, foi porque você mexeu o mouse; espere ele terminar e peça de novo.
+**Importante:** você pode continuar usando o mouse enquanto ele age — o cursor dele é separado. Quem conta como “takeover” agora é o **teclado**: se você digitar enquanto ele trabalha, ele pausa e devolve o controle para você. Se quiser o modo antigo (usar sempre o cursor de verdade), rode `bemtevi config set desktop.own_cursor false`.
 
 ---
 
@@ -196,6 +196,9 @@ No cabeçalho da janela **Conversa** tem uma pílula escrita **`Fast`** (ou `Nor
 - **Slow**: devagarzinho, ótimo para assistir e entender cada passo.
 
 A velocidade muda o jeito que o mouse desliza, os cliques, a digitação, a rolagem e até a legenda.
+
+### Cursor próprio (a setinha amarela)
+O bemtevi tem o **cursor dele** (seta amarela com a etiqueta “bemtevi”): cliques, arrastos, rolagem e foco em campos usam esse cursor e **não movem o seu mouse**. Se o app não aceitar o clique em segundo plano, ele **empresta** o ponteiro só para aquele clique e devolve na mesma posição. O seu teclado continua sendo seu: se você digitar enquanto ele age, ele pausa e devolve o controle. Para voltar ao modo clássico, use `bemtevi config set desktop.own_cursor false`.
 
 ### Motor (o cérebro)
 No cabeçalho da Conversa tem uma pílula com o nome do motor (ex.: `OpenCode`). Clique nela e escolha **OpenCode**, **Hermes**, **Claude Code** ou **Dive**. Troque com o bemtevi parado (sem tarefa rodando).
@@ -250,7 +253,7 @@ Ele **nunca** deve tentar adivinhar sua senha. Se pedirem senha, digite você me
 - **O botão do bemtevi não aparece no OpenCode Desktop**: clique **Enable** no aviso do plugin; se não aparecer, feche e abra o OpenCode.
 - **O botão não aparece no Hermes Desktop**: feche e abra o Hermes Desktop depois do `bemtevi setup hermes --write`.
 - **Erro de chave, modelo ou “sem resposta”**: clique na engrenagem **⚙** da barra do chat (ou rode `bemtevi settings`, que abre dentro do app) e confira o modelo/chave; depois `bemtevi doctor --ping` para testar.
-- **Clique falhou com “ação interrompida”**: você mexeu o mouse/teclado de verdade enquanto ele agia. Tire a mão do mouse um instante e peça de novo.
+- **Clique falhou com “ação interrompida”, “background interrompido” ou “cursor emprestado”**: o app não aceitou o clique pelo cursor próprio e o bemtevi tentou de novo emprestando o ponteiro (devolvendo-o logo em seguida); se você digitou no meio, espere e peça de novo.
 - **Está lento ou rápido demais**: troque `Fast` / `Normal` / `Slow` na pílula do cabeçalho.
 - **Quero ver tudo que ele fez**: rode `bemtevi console`.
 - **Quero conferir a saúde geral**: rode `bemtevi doctor`.

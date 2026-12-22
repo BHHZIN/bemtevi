@@ -115,6 +115,21 @@ if IS_WINDOWS:
 _COMBO_KEY_NAMES = {"esc": "esc", "escape": "esc", "enter": "enter", "return": "enter", "tab": "tab", "space": "space"}
 
 
+def mouse_takeover_for_config(config) -> bool:
+    """Whether physical mouse activity pauses the agent (off by default while it uses its own cursor)."""
+    own = True
+    try:
+        own = bool(config.get("desktop.own_cursor", True))
+    except Exception:
+        pass
+    tm = None
+    try:
+        tm = config.get("safety.takeover_on_mouse", None)
+    except Exception:
+        pass
+    return (not own) if tm is None else bool(tm)
+
+
 def _parse_combo(combo: str) -> tuple[frozenset[str], str]:
     toks = [t.strip().lower() for t in str(combo or "").replace(" ", "+").split("+") if t.strip()]
     mods = frozenset(t for t in toks[:-1] if t in ("ctrl", "alt", "shift", "win"))
@@ -131,8 +146,11 @@ class InputMonitor:
         toggle_combo: str | None = None,
         listen_combo: str | None = None,
         move_threshold_px: float = 6.0,
+        mouse_takeover: bool = True,
     ):
         self.move_threshold_px = max(0.0, float(move_threshold_px or 0.0))
+        # With the agent's own cursor the human can keep moving/clicking their mouse without pausing it.
+        self.mouse_takeover = bool(mouse_takeover)
         self._last_mouse_xy: tuple[int, int] | None = None
         self._move_accum = 0.0
         self._combo_mods, self._combo_main = _parse_combo(combo)
@@ -342,7 +360,7 @@ class InputMonitor:
             if n_code >= 0:
                 info = ctypes.cast(l_param, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
                 injected = bool(info.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED))
-                if not injected and w_param in (
+                if self.mouse_takeover and not injected and w_param in (
                     WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
                     WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_XBUTTONDOWN, WM_XBUTTONUP,
                 ):

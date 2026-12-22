@@ -449,14 +449,27 @@ class EngineRun:
         self._thread = threading.Thread(target=self._run, name="bemtevi-engine", daemon=True)
         self._thread.start()
 
+    @staticmethod
+    def _kill_proc(p: subprocess.Popen) -> None:
+        """Kill the engine process AND its children (npm .CMD shim, opencode.exe, MCP bridge)."""
+        try:
+            from .core.proctree import kill_tree, own_popup_pid
+
+            # Keep the popup alive even when its MCP bridge spawned it as a child of the engine tree.
+            kill_tree(int(p.pid), protect={own_popup_pid()})
+        except Exception:
+            pass
+        try:
+            if p.poll() is None:
+                p.kill()
+        except Exception:
+            pass
+
     def stop(self) -> None:
         self._cancelled.set()
         p = self.proc
-        if p is not None and p.poll() is None:
-            try:
-                p.terminate()
-            except Exception:
-                pass
+        if p is not None:
+            self._kill_proc(p)
 
     def _emit(self, ev: dict[str, Any]) -> None:
         try:
@@ -472,6 +485,11 @@ class EngineRun:
             env.setdefault("NO_COLOR", "1")
             if self.env_extra:
                 env.update({str(k): str(v) for k, v in self.env_extra.items()})
+            popen_kw: dict[str, Any] = {}
+            if sys.platform == "win32":
+                popen_kw["creationflags"] = _CREATE_NO_WINDOW
+            else:
+                popen_kw["start_new_session"] = True
             self.proc = subprocess.Popen(
                 self.cmd,
                 cwd=self.cwd if self.cwd and os.path.isdir(self.cwd) else None,
@@ -482,9 +500,12 @@ class EngineRun:
                 encoding="utf-8",
                 errors="replace",
                 bufsize=1,
-                creationflags=_CREATE_NO_WINDOW,
                 env=env,
+                **popen_kw,
             )
+            if self._cancelled.is_set():
+                # stop() ran between spawn and proc publication: kill right away.
+                self._kill_proc(self.proc)
             assert self.proc.stdout is not None
             for line in self.proc.stdout:
                 if self._cancelled.is_set():

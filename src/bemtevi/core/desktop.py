@@ -33,6 +33,10 @@ class BaseDesktop:
     def cursor_pos(self) -> tuple[int, int]:  # pragma: no cover
         return (0, 0)
 
+    def set_cursor_pos(self, x: int, y: int) -> bool:  # pragma: no cover
+        """Restore the physical pointer after an own-cursor fallback."""
+        return False
+
     def mon_rect(self) -> tuple[int, int, int, int]:  # pragma: no cover
         return (0, 0, 1920, 1080)
 
@@ -193,6 +197,16 @@ class WindowsDesktop(BaseDesktop):
 
     def cursor_pos(self) -> tuple[int, int]:
         return get_cursor_pos()
+
+    def set_cursor_pos(self, x: int, y: int) -> bool:
+        if not IS_WINDOWS:
+            return False
+        try:
+            import ctypes
+
+            return bool(ctypes.windll.user32.SetCursorPos(int(x), int(y)))
+        except Exception:
+            return False
 
     def mon_rect(self) -> tuple[int, int, int, int]:
         mons = list_monitors()

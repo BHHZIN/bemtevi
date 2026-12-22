@@ -25,19 +25,32 @@ else:  # pragma: no cover
     user32 = None
 
 WM_MOUSEMOVE = 0x0200
-WM_LBUTTONDOWN, WM_LBUTTONUP = 0x0201, 0x0202
-WM_RBUTTONDOWN, WM_RBUTTONUP = 0x0204, 0x0205
-WM_MBUTTONDOWN, WM_MBUTTONUP = 0x0207, 0x0208
+WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK = 0x0201, 0x0202, 0x0203
+WM_RBUTTONDOWN, WM_RBUTTONUP, WM_RBUTTONDBLCLK = 0x0204, 0x0205, 0x0206
+WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MBUTTONDBLCLK = 0x0207, 0x0208, 0x0209
 WM_MOUSEWHEEL, WM_MOUSEHWHEEL = 0x020A, 0x020E
 WM_KEYDOWN, WM_KEYUP, WM_CHAR = 0x0100, 0x0101, 0x0102
 MK_LBUTTON, MK_RBUTTON, MK_MBUTTON = 0x0001, 0x0002, 0x0010
 WHEEL_DELTA = 120
 
 _BUTTONS = {
-    "left": (WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON),
-    "right": (WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON),
-    "middle": (WM_MBUTTONDOWN, WM_MBUTTONUP, MK_MBUTTON),
+    "left": (WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON, WM_LBUTTONDBLCLK),
+    "right": (WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON, WM_RBUTTONDBLCLK),
+    "middle": (WM_MBUTTONDOWN, WM_MBUTTONUP, MK_MBUTTON, WM_MBUTTONDBLCLK),
 }
+
+if IS_WINDOWS:
+    try:
+        user32.SendMessageTimeoutW.argtypes = [
+            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+            wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t),
+        ]
+        user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+    except Exception:
+        pass
+
+SMTO_ABORTIFHUNG = 0x0002
+SMTO_BLOCK = 0x0001
 
 
 def _post(hwnd: int, msg: int, wparam: int = 0, lparam: int = 0) -> bool:
@@ -51,6 +64,61 @@ def _post(hwnd: int, msg: int, wparam: int = 0, lparam: int = 0) -> bool:
 
 def _lparam_xy(x: int, y: int) -> int:
     return ((int(y) & 0xFFFF) << 16) | (int(x) & 0xFFFF)
+
+
+def _sendmsg(hwnd: int, msg: int, wparam: int = 0, lparam: int = 0, timeout_ms: int = 260) -> bool:
+    """Synchronous window message with a timeout (Chrome/Electron process WM_LBUTTON* without moving the cursor).
+
+    PostMessage is ignored by Chromium content; SendMessageTimeoutW is handled and returns. Abort on hang.
+    """
+    if not IS_WINDOWS or not hwnd:
+        return False
+    try:
+        out = ctypes.c_size_t(0)
+        res = user32.SendMessageTimeoutW(
+            wintypes.HWND(int(hwnd)), int(msg), int(wparam) & 0xFFFFFFFF, int(lparam),
+            SMTO_ABORTIFHUNG | SMTO_BLOCK, int(timeout_ms), ctypes.byref(out),
+        )
+        return bool(res)
+    except Exception:
+        return False
+
+
+def _is_chromium_window(hwnd: int) -> bool:
+    try:
+        import win32gui
+
+        cls = str(win32gui.GetClassName(int(hwnd)) or "")
+        return cls.startswith("Chrome_WidgetWin") or cls.startswith("Chrome_RenderWidgetHost")
+    except Exception:
+        return False
+
+
+def _point_on_window(hwnd: int, x: int, y: int) -> bool:
+    """True when the top-most window at (x, y) belongs to hwnd's root window."""
+    try:
+        import win32con
+        import win32gui
+
+        h = int(win32gui.WindowFromPoint((int(x), int(y))) or 0)
+        return bool(h) and int(win32gui.GetAncestor(h, win32con.GA_ROOT)) == int(hwnd)
+    except Exception:
+        return False
+
+
+def _mouse_target(hwnd: int, x: int, y: int) -> tuple[int, int | None]:
+    """(target hwnd, client lparam) for a background pointer message.
+
+    Chromium/Electron top-level windows (Chrome_WidgetWin_1) route synthetic mouse messages to web content
+    themselves, so the top-level HWND is the right target; classic Win32 controls need the deepest child.
+    """
+    hwnd = int(hwnd or 0)
+    if not hwnd:
+        return 0, None
+    if _is_chromium_window(hwnd):
+        return hwnd, _client_lparam(hwnd, x, y)
+    target = _deepest_child_at(hwnd, x, y)
+    return target, _client_lparam(target, x, y)
 
 
 def _client_lparam(hwnd: int, sx: int, sy: int) -> int | None:
@@ -209,7 +277,9 @@ def click_background(
     ctrl = None
     if element is not None and getattr(element, "runtime_id", ""):
         ctrl = _uia_find(hwnd, element.runtime_id)
-    if ctrl is None:
+    if ctrl is None and _point_on_window(hwnd, x, y):
+        # Only use the global point lookup when the target window is really on top at (x, y); otherwise it
+        # could resolve a control of a covering window and report a fake success.
         try:
             import uiautomation as auto
 
@@ -217,6 +287,15 @@ def click_background(
             ctrl = auto.ControlFromPoint(x, y)
         except Exception:
             ctrl = None
+    if ctrl is not None and element is not None:
+        # A runtime-id lookup that lands on a control whose real rect does not contain the target point is
+        # stale/wrong (e.g. toolbar chrome): prefer the point lookup / synthetic messages.
+        try:
+            r = ctrl.BoundingRectangle
+            if not (r.left <= x <= r.right and r.top <= y <= r.bottom):
+                ctrl = None
+        except Exception:
+            pass
     if ctrl is not None:
         used = _uia_click_or_ancestor(ctrl)
         if used:
@@ -226,12 +305,34 @@ def click_background(
                 if used2:
                     used += " x2"
             return True, f"UIA {used}"
-    # Fallback: post mouse messages to the deepest child window at the point (does not move the cursor).
+    down, up, mk, dbl = _BUTTONS.get(button, _BUTTONS["left"])
+    # 1) Synchronous messages (works for Chromium/Electron web content, never moves the real cursor).
+    target, lp = _mouse_target(hwnd, x, y)
+    if lp is not None and target:
+        timeout = 260 if _is_chromium_window(hwnd) else 160
+        ok = True
+        clicks = max(1, int(count))
+        for i in range(clicks):
+            if abort_check is not None and abort_check():
+                return False, "background interrompido"
+            if i == 1:
+                # second press of a double click
+                ok = _sendmsg(target, WM_MOUSEMOVE, 0, lp, timeout) and ok
+                ok = _sendmsg(target, dbl, mk, lp, timeout) and ok
+            else:
+                ok = _sendmsg(target, WM_MOUSEMOVE, 0, lp, timeout) and ok
+                ok = _sendmsg(target, down, mk, lp, timeout) and ok
+            time.sleep(0.02)
+            ok = _sendmsg(target, up, 0, lp, timeout) and ok
+            if i + 1 < clicks:
+                time.sleep(0.045)
+        if ok:
+            return True, "SendMessage mouse"
+    # 2) Fallback: post mouse messages to the deepest child window at the point (does not move the cursor).
     target = _deepest_child_at(hwnd, x, y)
     lp = _client_lparam(target, x, y)
     if lp is None:
         return False, "background: ponto fora da janela alvo"
-    down, up, mk = _BUTTONS.get(button, _BUTTONS["left"])
     ok = True
     for i in range(max(1, int(count))):
         if abort_check is not None and abort_check():
@@ -360,14 +461,18 @@ def scroll_background(hwnd: int, x: int, y: int, dx: int, dy: int) -> tuple[bool
     x, y, dx, dy = int(x), int(y), int(dx), int(dy)
     if not dx and not dy:
         return True, "nada a rolar"
-    target = _deepest_child_at(hwnd, x, y)
+    target, _lp = _mouse_target(hwnd, x, y)
     lp = _lparam_xy(x, y)  # wheel messages take screen coordinates
     ok = True
+    sent = 0
     if dy:
         delta = -WHEEL_DELTA if dy > 0 else WHEEL_DELTA  # dy>0 = scroll down (negative wheel delta)
         wp = (delta & 0xFFFF) << 16
         for _ in range(abs(dy)):
-            ok = _post(target, WM_MOUSEWHEEL, wp, lp) and ok
+            if _sendmsg(target, WM_MOUSEWHEEL, wp, lp):
+                sent += 1
+            else:
+                ok = _post(target, WM_MOUSEWHEEL, wp, lp) and ok
             if not ok:
                 break
             time.sleep(0.025)
@@ -375,11 +480,16 @@ def scroll_background(hwnd: int, x: int, y: int, dx: int, dy: int) -> tuple[bool
         delta = WHEEL_DELTA if dx > 0 else -WHEEL_DELTA  # positive horizontal wheel = scroll right
         wp = (delta & 0xFFFF) << 16
         for _ in range(abs(dx)):
-            ok = _post(target, WM_MOUSEHWHEEL, wp, lp) and ok
+            if _sendmsg(target, WM_MOUSEHWHEEL, wp, lp):
+                sent += 1
+            else:
+                ok = _post(target, WM_MOUSEHWHEEL, wp, lp) and ok
             if not ok:
                 break
             time.sleep(0.025)
-    return (True, "PostMessage wheel") if ok else (False, "background: PostMessage de scroll falhou")
+    if not ok:
+        return False, "background: PostMessage de scroll falhou"
+    return True, ("SendMessage wheel" if sent else "PostMessage wheel")
 
 
 def drag_background(
@@ -390,27 +500,31 @@ def drag_background(
     x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
     if abort_check is not None and abort_check():
         return False, "background interrompido"
-    target = _deepest_child_at(hwnd, x1, y1)
-    lp1 = _client_lparam(target, x1, y1)
-    lp2 = _client_lparam(target, x2, y2)
+    target, lp1 = _mouse_target(hwnd, x1, y1)
+    _, lp2 = _mouse_target(hwnd, x2, y2)
     if lp1 is None or lp2 is None:
         return False, "background: pontos do arrasto fora da janela alvo"
-    _post(target, WM_MOUSEMOVE, 0, lp1)
-    _post(target, WM_LBUTTONDOWN, MK_LBUTTON, lp1)
+    timeout = 200 if _is_chromium_window(hwnd) else 120
+    use_send = _sendmsg(target, WM_MOUSEMOVE, 0, lp1, timeout) and _sendmsg(target, WM_LBUTTONDOWN, MK_LBUTTON, lp1, timeout)
+    dispatch = _sendmsg if use_send else _post
+    if not use_send:
+        _post(target, WM_MOUSEMOVE, 0, lp1)
+        _post(target, WM_LBUTTONDOWN, MK_LBUTTON, lp1)
     time.sleep(0.03)
     steps = 14
     for i in range(1, steps + 1):
         if abort_check is not None and abort_check():
-            _post(target, WM_LBUTTONUP, 0, lp2)
+            dispatch(target, WM_LBUTTONUP, 0, lp2)
             return False, "background interrompido"
         ix = int(round(x1 + (x2 - x1) * i / steps))
         iy = int(round(y1 + (y2 - y1) * i / steps))
         lp = _client_lparam(target, ix, iy)
         if lp is not None:
-            _post(target, WM_MOUSEMOVE, MK_LBUTTON, lp)
+            dispatch(target, WM_MOUSEMOVE, MK_LBUTTON, lp)
         time.sleep(0.012)
-    ok = _post(target, WM_LBUTTONUP, 0, lp2)
-    return (True, "PostMessage drag") if ok else (False, "background: PostMessage de drag falhou")
+    ok = dispatch(target, WM_LBUTTONUP, 0, lp2)
+    label = "SendMessage drag" if use_send else "PostMessage drag"
+    return (True, label) if ok else (False, "background: PostMessage de drag falhou")
 
 
 __all__ = [

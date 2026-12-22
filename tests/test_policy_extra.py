@@ -175,6 +175,7 @@ class ManyProvider:
 
 
 def _run_with(cfg: Config, provider, *, max_turns: int = 3):
+    cfg.set("desktop.own_cursor", False)  # budget tests count classic foreground actions
     desk = FakeDesktop()
     rt = Runtime(cfg, desktop=desk, hud=NullHUD(), headless=True, no_hooks=True, fake=True)
     journal = new_run(runs_dir(), "limits", {"goal": "muitas ações", "mode": "review", "planner": "test:many"})

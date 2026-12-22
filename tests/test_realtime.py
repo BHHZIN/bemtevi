@@ -48,6 +48,7 @@ class RecHUD(NullHUD):
 
 def _rt(confirm_answer: bool = False):
     cfg = Config()
+    cfg.set("desktop.own_cursor", False)  # keep classic foreground assertions; bg has its own test
     desk = FakeDesktop()
     hud = RecHUD(confirm_answer=confirm_answer)
     rt = Runtime(cfg, desktop=desk, hud=hud, headless=True, no_hooks=True, fake=True)

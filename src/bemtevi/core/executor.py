@@ -228,16 +228,58 @@ class Executor:
 
         return _abort
 
-    def use_background(self, background: bool | None = None) -> bool:
-        """Resolve the input lane for this action: explicit arg → executor override → config desktop.background."""
-        if background is not None:
-            return bool(background)
-        if self.background_override is not None:
-            return bool(self.background_override)
+    def _own_cursor(self) -> bool:
         try:
-            return bool(self.config.get("desktop.background", False))
+            return bool(self.config.get("desktop.own_cursor", True))
         except Exception:
-            return False
+            return True
+
+    def _lane(self, background: bool | None = None) -> str:
+        """Input lane: explicit 'background'/'foreground' or 'own' (default: the agent's own cursor)."""
+        if background is not None:
+            return "background" if background else "foreground"
+        if self.background_override is not None:
+            return "background" if self.background_override else "foreground"
+        try:
+            if bool(self.config.get("desktop.background", False)):
+                return "background"
+        except Exception:
+            pass
+        return "own" if self._own_cursor() else "foreground"
+
+    def use_background(self, background: bool | None = None) -> bool:
+        """Resolve the input lane for this action: explicit arg → executor override → config."""
+        return self._lane(background) != "foreground"
+
+    def _borrow(self, fn):
+        """Own-cursor fallback: run a foreground action, then put the human's cursor back where it was."""
+        try:
+            before = self.desktop.cursor_pos()
+        except Exception:
+            before = None
+        try:
+            return fn()
+        finally:
+            if before is not None:
+                try:
+                    self.desktop.set_cursor_pos(int(before[0]), int(before[1]))
+                except Exception:
+                    pass
+
+    def _ensure_foreground(self, hwnd: int) -> None:
+        """Own-cursor keyboard fallback: physical typing/keys need the target window focused."""
+        if not hwnd:
+            return
+        try:
+            fg = self.desktop.foreground()
+            if fg is not None and int(fg.hwnd) == int(hwnd):
+                return
+        except Exception:
+            pass
+        try:
+            self.desktop.focus_hwnd(int(hwnd))
+        except Exception:
+            pass
 
     def _bg_fallback(self) -> bool:
         try:
@@ -431,7 +473,10 @@ class Executor:
         abort = self._abort_check(started)
         ring_at: tuple[int, int] | None = None
         target: dict[str, Any] | None = None
-        bg = self.use_background(background)
+        lane = self._lane(background)
+        bg = lane != "foreground"
+        own = lane == "own"
+        bg_keys = lane == "background"
         fg_hwnd = int(obs.foreground.hwnd) if obs.foreground else 0
         try:
             ok, detail = True, ""
@@ -440,7 +485,11 @@ class Executor:
                 target = self._point_target(sx, sy)
                 self._feedback([{"kind": "halo", "x": sx, "y": sy}], 1.0)
                 if bg:
-                    detail = "background: cursor não movido"
+                    if own:
+                        self._emit_cursor(sx, sy, ms=self._cursor_move_ms(sx, sy), label="movendo")
+                        detail = "cursor próprio movido"
+                    else:
+                        detail = "background: cursor não movido"
                 else:
                     ok = self.desktop.move(sx, sy, self._move_ms_for(sx, sy), abort)
             elif kind in ("click", "double", "right"):
@@ -464,14 +513,19 @@ class Executor:
                     )
                     if ok:
                         detail = bdetail
-                    elif self._bg_fallback():
-                        ok = self.desktop.click(sx, sy, button, count, dur, abort)
-                        detail = ("foreground (fallback): " + bdetail) if ok else bdetail
+                    elif self._bg_fallback() or own:
+                        if own:
+                            ok = self._borrow(lambda: self.desktop.click(sx, sy, button, count, 1, abort))
+                            detail = ("cursor emprestado (fallback): " + bdetail) if ok else bdetail
+                        else:
+                            ok = self.desktop.click(sx, sy, button, count, dur, abort)
+                            detail = ("foreground (fallback): " + bdetail) if ok else bdetail
                     else:
                         detail = bdetail
                 else:
                     ok = self.desktop.click(sx, sy, button, count, dur, abort)
-                ring_at = (sx, sy)
+                if ok:
+                    ring_at = (sx, sy)
             elif kind == "drag":
                 x1, y1 = self._resolve(obs, a, "x1", "y1")
                 x2, y2 = self._resolve(obs, a, "x2", "y2")
@@ -491,9 +545,13 @@ class Executor:
                     ok, bdetail = self.desktop.drag_background(fg_hwnd, x1, y1, x2, y2, abort_check=abort)
                     if ok:
                         detail = bdetail
-                    elif self._bg_fallback():
-                        ok = self.desktop.drag(x1, y1, x2, y2, drag_ms, abort)
-                        detail = ("foreground (fallback): " + bdetail) if ok else bdetail
+                    elif self._bg_fallback() or own:
+                        if own:
+                            ok = self._borrow(lambda: self.desktop.drag(x1, y1, x2, y2, drag_ms, abort))
+                            detail = ("cursor emprestado (fallback): " + bdetail) if ok else bdetail
+                        else:
+                            ok = self.desktop.drag(x1, y1, x2, y2, drag_ms, abort)
+                            detail = ("foreground (fallback): " + bdetail) if ok else bdetail
                     else:
                         detail = bdetail
                 else:
@@ -504,11 +562,17 @@ class Executor:
                 target = {"kind": "point", "x": sx, "y": sy, "dx": dx, "dy": dy}
                 self._feedback([{"kind": "scroll", "x": sx, "y": sy, "dx": dx, "dy": dy}], 1.8)
                 if bg:
+                    if own:
+                        self._emit_cursor(sx, sy, ms=self._cursor_move_ms(sx, sy), label="rolando")
                     ok, bdetail = self.desktop.scroll_background(fg_hwnd, sx, sy, dx, dy)
-                    if not ok and self._bg_fallback():
-                        self.desktop.scroll(sx, sy, dx, dy)
+                    if not ok and (self._bg_fallback() or own):
+                        if own:
+                            self._borrow(lambda: self.desktop.scroll(sx, sy, dx, dy))
+                            bdetail = "cursor emprestado (fallback): " + bdetail
+                        else:
+                            self.desktop.scroll(sx, sy, dx, dy)
+                            bdetail = "foreground (fallback): " + bdetail
                         ok = True
-                        bdetail = "foreground (fallback): " + bdetail
                     detail = f"scroll dx={dx} dy={dy}" + (f" — {bdetail}" if bdetail else "")
                 else:
                     self.desktop.scroll(sx, sy, dx, dy)
@@ -533,7 +597,7 @@ class Executor:
                     # live typing HUD appears as typing starts (grows with the text)
                     self._feedback([{"kind": "type", "x": el.center[0], "y": el.center[1], "text": text[:60]}], 2.2)
                     dur = self._move_ms_for(el.center[0], el.center[1])
-                    if bg:
+                    if bg_keys:
                         ok, bdetail = self.desktop.type_background(fg_hwnd, text, element=el, abort_check=abort)
                         if ok:
                             detail = f"{len(text)} caracteres — {bdetail}" if bdetail else f"{len(text)} caracteres"
@@ -545,6 +609,24 @@ class Executor:
                             detail = f"{len(text)} caracteres — foreground (fallback)"
                         else:
                             detail = bdetail
+                    elif own:
+                        # Own cursor: focus the field without stealing the pointer, then type for real.
+                        ok_focus, fdetail = self.desktop.click_background(
+                            fg_hwnd, el.center[0], el.center[1], "left", 1, element=el, abort_check=abort
+                        )
+                        if not ok_focus:
+                            ok_focus = self._borrow(
+                                lambda: self.desktop.click(el.center[0], el.center[1], "left", 1, 1, abort)
+                            )
+                            fdetail = "cursor emprestado" if ok_focus else fdetail
+                        if ok_focus:
+                            self._ensure_foreground(fg_hwnd)
+                            self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
+                            ring_at = el.center
+                            detail = f"{len(text)} caracteres · foco: {fdetail}"
+                        else:
+                            ok = False
+                            detail = fdetail or "não consegui focar o campo"
                     else:
                         self.desktop.click(el.center[0], el.center[1], "left", 1, dur, abort)
                         ring_at = el.center
@@ -554,7 +636,7 @@ class Executor:
                     anchor_xy = self.desktop.cursor_pos()
                     target = self._point_target(anchor_xy[0], anchor_xy[1], text=text)
                     self._feedback([{"kind": "type", "x": anchor_xy[0], "y": anchor_xy[1], "text": text[:60]}], 2.2)
-                    if bg:
+                    if bg_keys:
                         ok, bdetail = self.desktop.type_background(fg_hwnd, text, element=None, abort_check=abort)
                         if ok:
                             detail = f"{len(text)} caracteres — {bdetail}" if bdetail else f"{len(text)} caracteres"
@@ -565,6 +647,8 @@ class Executor:
                         else:
                             detail = bdetail
                     else:
+                        if own:
+                            self._ensure_foreground(fg_hwnd)
                         self.desktop.type_text(text, interval_s=interval_s, abort_check=abort)
                         detail = f"{len(text)} caracteres"
             elif kind == "press":
@@ -572,17 +656,21 @@ class Executor:
                 cx, cy = self.desktop.cursor_pos()
                 target = self._point_target(cx, cy, text=keys)
                 self._feedback([{"kind": "key", "x": cx, "y": cy, "text": keys}], 1.8)
-                if bg:
+                if bg_keys:
                     ok, bdetail = self.desktop.press_background(fg_hwnd, keys, abort_check=abort)
                     if ok:
                         detail = bdetail or keys
                     elif self._bg_fallback():
+                        if own:
+                            self._ensure_foreground(fg_hwnd)
                         self.desktop.press(keys)
                         ok = True
                         detail = "foreground (fallback): " + (bdetail or keys)
                     else:
                         detail = bdetail
                 else:
+                    if own:
+                        self._ensure_foreground(fg_hwnd)
                     self.desktop.press(keys)
                     detail = keys
             elif kind == "focus":
