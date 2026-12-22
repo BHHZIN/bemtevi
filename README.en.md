@@ -11,6 +11,12 @@ any OpenAI-compatible endpoint).
 
 > Independent MIT project. **Not affiliated** with OpenAI, OpenCode, Nous Research or Freefall.
 
+## v0.13.2 — slimmer, slightly longer mini pill with breathing room under the orb
+
+- **Slimmer and a bit longer pill**: height 46 → **40 px** (radius 20), circular buttons 28 → 26 px, 28 px text field; base width ~184 → **~200 px** (`MINI_MIN_INPUT_PX = 80`) and it still grows with your typing in 4 px steps up to `popup.mini_width = 420`.
+- **Air between the orb and the pill**: the gap went from 4 to **8 px** (`MINI_ORB_GAP = 8`) so they no longer look like two stacked/overlapping PNGs; total unit height 88 px (orb 40 + gap 8 + pill 40; `popup.mini_height` default 88, schema 15 migration turns 90 → 88 while keeping explicit choices). The orb still matches the taskbar icon.
+- **264 tests passing**; wheel `bemtevi-0.13.2-py3-none-any.whl`.
+
 ## v0.13.1 — floating orb now identical to the taskbar icon
 
 - **No more dark rings on the mini orb**: the floating badge now reuses the exact taskbar icon design (`bar_ui.app_icon`): dark disc + **amber rim ring** + glossy bright amber orb with highlight (the old gray/extra badge rings are gone). The outer silhouette is binary on the transparent color (no fringe), with a subtle ±2.5% breathing and state colors (amber idle/working, orange listening, white confirming, green ok, red error, grey paused). **264 tests passing**; wheel `bemtevi-0.13.1-py3-none-any.whl`.

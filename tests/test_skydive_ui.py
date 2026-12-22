@@ -227,7 +227,7 @@ def test_add_stream_keeps_turn_text_across_tool_chips():
 def test_mini_mode_defaults_and_no_auto_expand():
     cfg = Config()
     assert cfg.get("popup.mini") is True
-    assert cfg.get("popup.mini_width") == 420 and cfg.get("popup.mini_height") == 90
+    assert cfg.get("popup.mini_width") == 420 and cfg.get("popup.mini_height") == 88
     assert cfg.get("overlay.presence") == "off" and cfg.get("overlay.annotations") == "off"
     assert cfg.get("overlay.cursor_ttl_s") == 1.2
     assert cfg.get("popup.caption_font_px") == 15
@@ -268,8 +268,8 @@ def test_legacy_config_migration_preserves_custom_values(tmp_path, monkeypatch):
     assert cfg.get("overlay.annotations") == "off"
     assert cfg.get("popup.mini") is True
     assert cfg.get("popup.bar_width") == 900
-    assert cfg.get("popup.mini_height") == 90
-    assert cfg.get("meta.schema") == 14
+    assert cfg.get("popup.mini_height") == 88
+    assert cfg.get("meta.schema") == 15
     # once saved with the new schema, an explicit "bar" choice stays put after reload
     cfg.set("popup.mini", False)
     cfg.save()
@@ -289,8 +289,15 @@ def test_legacy_config_migration_preserves_custom_values(tmp_path, monkeypatch):
     cfg4 = Config.load()
     assert cfg4.get("popup.mini") is False
     assert cfg4.get("overlay.presence") == "auto"
-    assert cfg4.get("popup.mini_height") == 90
-    assert cfg4.get("meta.schema") == 14
+    assert cfg4.get("popup.mini_height") == 88
+    assert cfg4.get("meta.schema") == 15
+    # schema-14 file (v0.13.1): only the slimmer mini_height migration runs
+    (tmp_path / "config.toml").write_text(
+        '[meta]\nschema = 14\n[overlay]\npresence = "off"\n[popup]\nmini = true\nmini_height = 90\n',
+        encoding="utf-8",
+    )
+    cfg5 = Config.load()
+    assert cfg5.get("popup.mini_height") == 88 and cfg5.get("meta.schema") == 15
 
 
 def test_pinned_annotations_off_routes_callout_to_caption_and_drops_markers():
@@ -386,16 +393,26 @@ def test_caption_stream_skips_when_expanded_drawer_visible():
 
 
 def test_mini_pill_width_hugs_the_input():
-    from bemtevi.popup import MINI_CHROME_W, mini_width_for_px
+    from bemtevi.popup import (
+        MINI_CHROME_W,
+        MINI_MIN_HEIGHT,
+        MINI_ORB_GAP,
+        MINI_ORB_SIZE,
+        MINI_PILL_H,
+        mini_width_for_px,
+    )
 
+    # slimmer pill, a little longer, with a small air gap under the orb badge
+    assert (MINI_ORB_SIZE, MINI_ORB_GAP, MINI_PILL_H, MINI_MIN_HEIGHT) == (40, 8, 40, 88)
     empty = mini_width_for_px(46)            # placeholder "Digite…"
     short = mini_width_for_px(18)            # "oi"
     medium = mini_width_for_px(120)          # a short sentence
     long = mini_width_for_px(2000)           # capped at popup.mini_width
     voice = mini_width_for_px(0, voice=True)
-    assert empty == 184 and short == 180     # base tiny pill (about 43% of the old 420 bar)
+    assert MINI_CHROME_W == 120
+    assert empty == 200 and short == 200     # base pill: 16 px longer than the old 184, 6 px slimmer
     assert medium == MINI_CHROME_W + 136 and medium > empty
-    assert long == 420 and voice == 180
+    assert long == 420 and voice == 176
     assert mini_width_for_px(400, 520) > mini_width_for_px(400)  # max width is configurable
 
 

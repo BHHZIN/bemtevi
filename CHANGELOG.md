@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.13.2 — pílula do mini mais enxuta, um pouco mais comprida e mais afastada do orbe
+
+- **Geometria do mini (`popup.py`)**: novas constantes `MINI_ORB_SIZE=40`, `MINI_ORB_GAP=8` (era 4), `MINI_PILL_H=40` (era 46), `MINI_MIN_HEIGHT=88`, `MINI_CHROME_W=120`, `MINI_MIN_INPUT_PX=80`; `_mini_pill_h = max(40, _mini_h - 48)`. `_layout_card` desenha a pílula com 40 px (raio 20) em `pill_y = h - pill_h` e o orbe em `y=0`, deixando 8 px de vão (nada de PNG sobre PNG); `_main` em `y = pill_y + 6` com 28 px de altura.
+- **Pílula mais magra e comprida**: `mini_input_canvas` 34 → 28 px (pack `padx=(12,2)`), janela do `mini_entry` em (2,4) 20 px, placeholder em (3,5), ícones de microfone/enviar/conversa 28 → 26 px; `_layout_mini_input` centraliza entrada/placeholder no campo de 28 px e a linha de foco âmbar fica em `h-2`. `mini_width_for_px`: base ~200 px (era 184) e crescimento em passos de 4 px até `popup.mini_width=420`; modo voz ~176 px.
+- **Config/migração**: `popup.mini_height` padrão 88; `meta.schema=15`; `_migrate_legacy_config` converte `mini_height <= 90` → 88 (schema < 15) preservando valores maiores; `Config.load` roda a migração para schema < 15. `_mini_w` inicial já sai de `mini_width_for_px`.
+- **Testes/versão**: `test_mini_pill_width_hugs_the_input` cobre as constantes (40/8/40/88), base 200 px, meio 256, máximo 420, voz 176 e largura máxima configurável; `test_mini_mode_defaults_and_no_auto_expand` e `test_legacy_config_migration_preserves_custom_values` atualizados (88 px, schema 15, caso schema 14→15); 264 testes passando; versão 0.13.2 em pacote/plugins; wheel `bemtevi-0.13.2-py3-none-any.whl`.
+
 ## v0.13.1 — orbe flutuante idêntico ao ícone da barra de tarefas (sem anéis/barras pretas extras)
 
 - **`core/skydive_ui.py::orb_badge_frame`**: reescrito para usar a mesma geometria/cores de `bar_ui.app_icon` (ícone da barra de tarefas): disco `pal["BAR"]` com anel âmbar `width=max(ss, 0.045*S)`, orbe radial de 14 camadas (raio 0.31·S, deslocado para baixo-direita no sombreado), highlight especular e rim no accent do estado (âmbar ocioso/trabalhando, `#ff7a45` ouvindo, branco confirmando, verde ok, vermelho erro, cinza pausado). Respiração sutil (`phase`: escala do orbe ±2,5% e accent +4% claro no pico). Máscara circular binária no final (pixels fora do disco = chave `BAR_SHADOW`) para manter borda limpa em qualquer fundo; removidos o anel cinza e o brilho escuro extras que pareciam barras pretas ao redor da bola. `mini_orb_canvas` continua 40×40 com `orb_badge_frame(40, ...)`.

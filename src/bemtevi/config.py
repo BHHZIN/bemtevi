@@ -105,7 +105,7 @@ DEFAULTS: dict[str, Any] = {
         "presence": "off",
         "annotations": "off",
     },
-    "meta": {"schema": 14},
+    "meta": {"schema": 15},
     "history": {"retention_days": 30, "flagged_retention_days": 90},
     "providers": {
         "opencode_go": {
@@ -209,7 +209,7 @@ DEFAULTS: dict[str, Any] = {
         "compact_style": "bar",
         "mini": True,
         "mini_width": 420,
-        "mini_height": 90,
+        "mini_height": 88,
         "tray": True,
         "orb_anchor": "bottom-right",
         "autostart": True,
@@ -337,6 +337,8 @@ def _migrate_legacy_config(data: dict[str, Any]) -> None:
     v0.13 -> v0.14 (schema 14):
     - popup.mini_height <= 100 -> 90 (orb badge 40 + tiny chat pill 46; caption hangs below the window)
       popup.mini_width is now the maximum width the tiny pill grows to while typing.
+    v0.13.1 -> v0.13.2 (schema 15):
+    - popup.mini_height 90 -> 88 (slimmer chat pill 40 px + 8 px gap under the orb badge: 40 + 8 + 40).
     """
     meta = data.get("meta")
     try:
@@ -364,11 +366,19 @@ def _migrate_legacy_config(data: dict[str, Any]) -> None:
                     pp["mini_height"] = 90
             except Exception:
                 pass
+    if schema < 15:
+        pp = data.get("popup")
+        if isinstance(pp, dict):
+            try:
+                if int(pp.get("mini_height", 0) or 0) <= 90:
+                    pp["mini_height"] = 88
+            except Exception:
+                pass
     meta_out = data.get("meta")
     if isinstance(meta_out, dict):
-        meta_out["schema"] = 14
+        meta_out["schema"] = 15
     else:
-        data["meta"] = {"schema": 14}
+        data["meta"] = {"schema": 15}
 
 
 class Config:
@@ -394,7 +404,7 @@ class Config:
             schema = int(meta.get("schema", 0) or 0) if isinstance(meta, dict) else 0
         except Exception:
             schema = 0
-        if isinstance(data, dict) and data and schema < 14:
+        if isinstance(data, dict) and data and schema < 15:
             _migrate_legacy_config(data)
         return cls(data, p)
 

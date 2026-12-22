@@ -11,6 +11,12 @@ qualquer endpoint OpenAI-compatível).
 
 > Projeto independente, licença MIT. **Não afiliado** à OpenAI, ao OpenCode, ao Nous Research ou ao Freefall.
 
+## Novidades da v0.13.2 — pílula do mini mais enxuta, um pouco mais comprida e com ar entre ela e o orbe
+
+- **Pílula mais magra e comprida**: altura 46 → **40 px** (raio 20), botões circulares 28 → 26 px e campo de texto com 28 px de altura; largura inicial ~184 → **~200 px** (`MINI_MIN_INPUT_PX = 80`) e o crescimento acompanha o texto em passos de 4 px até `popup.mini_width = 420`, como antes.
+- **Respiro entre o orbe e a pílula**: o vão subiu de 4 para **8 px** (`MINI_ORB_GAP = 8`) para os dois não parecerem PNGs colados/sobrepostos; altura total do conjunto 88 px (orbe 40 + vão 8 + pílula 40; `popup.mini_height` padrão 88, migração schema 15 converte 90 → 88 mantendo escolhas explícitas). O orbe continua idêntico ao ícone da barra de tarefas.
+- **264 testes passando**; wheel `bemtevi-0.13.2-py3-none-any.whl`.
+
 ## Novidades da v0.13.1 — orbe flutuante idêntico ao ícone da barra de tarefas
 
 - **Orbe do mini sem “barras pretas”**: o badge flutuante agora usa exatamente o mesmo desenho do ícone da barra de tarefas (`bar_ui.app_icon`): disco escuro + **anel âmbar** na borda + orbe amarelo brilhante com highlight (sem os anéis cinzas/extras do badge antigo). O contorno externo é binário no transparentcolor (sem franja), com respiração bem sutil de ±2,5% e cores por estado (âmbar ocioso/trabalhando, laranja ouvindo, branco confirmando, verde ok, vermelho erro, cinza pausado). **264 testes passando**; wheel `bemtevi-0.13.1-py3-none-any.whl`.

@@ -209,8 +209,12 @@ def _add_taskbar_tab(hwnd: int) -> bool:
 # PopupChat
 # ---------------------------------------------------------------------------
 
-MINI_CHROME_W = 124  # pill padding + mic + send + conversation icon buttons
-MINI_MIN_INPUT_PX = 56.0
+MINI_ORB_SIZE = 40
+MINI_ORB_GAP = 8          # air between the orb badge and the chat pill (no "stacked PNG" look)
+MINI_PILL_H = 40          # slim chat pill (was 46)
+MINI_MIN_HEIGHT = MINI_ORB_SIZE + MINI_ORB_GAP + MINI_PILL_H  # 88
+MINI_CHROME_W = 120       # pill padding + mic(26) + send(26) + conversation(26) icon buttons
+MINI_MIN_INPUT_PX = 80.0  # the empty pill starts ~200 px wide (a bit longer than the old 184)
 
 
 def mini_width_for_px(text_px: float, max_w: int = 420, *, voice: bool = False) -> int:
@@ -259,10 +263,10 @@ class PopupChat(BaseHUD):
         self.mini = bool(self.cfg.get('popup.mini', True)) and self.compact_style == 'bar' and not expanded
         # mini unit: tiny capsule that hugs the input text, orb badge on top, caption below
         self._mini_max_w = max(320, int(self.cfg.get('popup.mini_width', 420) or 420))
-        self._mini_w = 180
-        self._mini_h = max(90, int(self.cfg.get('popup.mini_height', 90) or 90))
-        self._mini_orb_size = 40
-        self._mini_pill_h = max(46, self._mini_h - 44)
+        self._mini_w = mini_width_for_px(MINI_MIN_INPUT_PX - 14.0, self._mini_max_w)
+        self._mini_h = max(MINI_MIN_HEIGHT, int(self.cfg.get('popup.mini_height', MINI_MIN_HEIGHT) or MINI_MIN_HEIGHT))
+        self._mini_orb_size = MINI_ORB_SIZE
+        self._mini_pill_h = max(MINI_PILL_H, self._mini_h - MINI_ORB_SIZE - MINI_ORB_GAP)
         self._mini_measure_font = None
         self._mini_widgets_ready = False
         # hover-to-reveal chat: collapsed to just the orb unless hovered/clicked (or typing/voice)
@@ -708,9 +712,9 @@ class PopupChat(BaseHUD):
         self._mini_send_hover = False
         self._mini_chat_hover = False
         self.mini_input_canvas = tk.Canvas(
-            self._mini_frame, bg=BAR, highlightthickness=0, bd=0, height=34, cursor="xterm",
+            self._mini_frame, bg=BAR, highlightthickness=0, bd=0, height=28, cursor="xterm",
         )
-        self.mini_input_canvas.pack(side="left", fill="x", expand=True, padx=(10, 2), pady=0)
+        self.mini_input_canvas.pack(side="left", fill="x", expand=True, padx=(12, 2), pady=0)
         self._mini_focus_line = self.mini_input_canvas.create_line(
             0, 0, 0, 0, fill=ACCENT, width=2, state="hidden",
         )
@@ -730,7 +734,7 @@ class PopupChat(BaseHUD):
         self.mini_entry.bind("<FocusIn>", lambda _e: self._layout_mini_input())
         self.mini_entry.bind("<FocusOut>", self._on_mini_focus_out)
         self._mini_entry_win = self.mini_input_canvas.create_window(
-            3, 7, anchor="nw", window=self.mini_entry, width=180, height=20,
+            2, 4, anchor="nw", window=self.mini_entry, width=180, height=20,
         )
         self.mini_placeholder = tk.Label(
             self.mini_input_canvas, text="Digite…", bg=BAR, fg=MUTED,
@@ -738,7 +742,7 @@ class PopupChat(BaseHUD):
         )
         self.mini_placeholder.bind("<Button-1>", lambda _e: self._focus_mini_entry())
         self._mini_placeholder_win = self.mini_input_canvas.create_window(
-            4, 8, anchor="nw", window=self.mini_placeholder,
+            3, 5, anchor="nw", window=self.mini_placeholder,
         )
         self.mini_input_canvas.bind("<Configure>", lambda _e: self._layout_mini_input())
         self.mini_input_canvas.bind("<Button-1>", lambda _e: self._focus_mini_entry())
@@ -907,7 +911,7 @@ class PopupChat(BaseHUD):
                 mrecording = bool(self._listening)
                 mmkey = f"minimic:{int(mlistening)}:{int(mrecording)}:{int(self._mini_mic_hover)}"
                 mmimg = self._photo(
-                    mmkey, lambda: bar_ui.mic_icon(28, pal, listening=mlistening, recording=mrecording, hover=self._mini_mic_hover),
+                    mmkey, lambda: bar_ui.mic_icon(26, pal, listening=mlistening, recording=mrecording, hover=self._mini_mic_hover),
                 )
                 self.mini_mic_btn.configure(image=mmimg)
                 self.mini_mic_btn.image = mmimg
@@ -916,13 +920,13 @@ class PopupChat(BaseHUD):
                 mmode = "stop" if mstop else "send"
                 msimg = self._photo(
                     f"minisend:{mmode}:{int(menabled)}:{int(self._mini_send_hover)}",
-                    lambda: bar_ui.send_icon(28, pal, mode=mmode, enabled=menabled, hover=self._mini_send_hover),
+                    lambda: bar_ui.send_icon(26, pal, mode=mmode, enabled=menabled, hover=self._mini_send_hover),
                 )
                 self.mini_send_btn.configure(image=msimg)
                 self.mini_send_btn.image = msimg
                 mcimg = self._photo(
                     f"minichat:{int(self._mini_chat_hover)}",
-                    lambda: bar_ui.chat_icon(28, pal, hover=self._mini_chat_hover),
+                    lambda: bar_ui.chat_icon(26, pal, hover=self._mini_chat_hover),
                 )
                 self._mini_chat_btn.configure(image=mcimg)
                 self._mini_chat_btn.image = mcimg
@@ -1360,7 +1364,7 @@ class PopupChat(BaseHUD):
                 from PIL import ImageTk
 
                 w, h = int(w), int(h)
-                pill_h = max(56, int(getattr(self, "_mini_pill_h", 56)))
+                pill_h = max(MINI_PILL_H, int(getattr(self, "_mini_pill_h", MINI_PILL_H)))
                 pill_y = max(0, h - pill_h)
                 key = ("mini", w, pill_h, str(self.theme_name))
                 if getattr(self, "_bg_key", None) != key:
@@ -1371,7 +1375,7 @@ class PopupChat(BaseHUD):
                     self._bg_key = key
                 self._canvas.itemconfigure(self._bg_item, state="normal")
                 self._canvas.coords(self._bg_item, 0, pill_y)
-                self._main.place(x=8, y=pill_y + 6, width=max(80, w - 16), height=max(30, pill_h - 12))
+                self._main.place(x=8, y=pill_y + 6, width=max(80, w - 16), height=max(28, pill_h - 12))
                 self._main.lift()
                 sz = int(getattr(self, "_mini_orb_size", 40))
                 self.mini_orb_canvas.place(x=max(0, (w - sz) // 2), y=0, width=sz, height=sz)
@@ -1848,7 +1852,7 @@ class PopupChat(BaseHUD):
                 cv.coords(self._mini_entry_win, 2, max(2, (h - 20) // 2))
                 cv.itemconfigure(self._mini_entry_win, width=max(30, w - 4))
                 self.mini_placeholder.configure(text=self._mini_placeholder_text(), fg=MUTED)
-                cv.coords(self._mini_placeholder_win, 3, max(3, (h - 18) // 2))
+                cv.coords(self._mini_placeholder_win, 3, max(2, (h - 17) // 2))
                 for it in self._mini_wave_items:
                     cv.itemconfigure(it, state="hidden")
                 try:
