@@ -11,6 +11,12 @@ qualquer endpoint OpenAI-compatível).
 
 > Projeto independente, licença MIT. **Não afiliado** à OpenAI, ao OpenCode, ao Nous Research ou ao Freefall.
 
+## Novidades da v0.16.0 — perfil Hermes identificado automaticamente + ícone próprio do bemtevi (app no Desktop/Menu Iniciar)
+
+- **Hermes: perfil ativo detectado sozinho (`core/hermes_profile.py`)**: ao usar o motor Hermes no popup (ou `--engine hermes` sem `--hermes-home`), o bemtevi identifica o perfil automaticamente nesta ordem: `--hermes-home` explícito (botão do Hermes Desktop) → `HERMES_HOME` quando aponta para um perfil concreto → `%APPDATA%\Hermes\active-profile.json` (perfil ativo do Hermes Desktop, ex.: `operator`) → arquivo fixo `active_profile` → perfil padrão → perfil modificado mais recentemente. O perfil aparece no status (`hermes_profile=operator`), no contexto (`Hermes · <projeto> · operator`) e na nota ao trocar de motor (`— motor: Hermes · perfil operator (auto) —`); se o perfil ativo mudar entre turnos, a sessão interna do Hermes é reiniciada e passa a usar o novo `HERMES_HOME`. O botão do Hermes Desktop continua mandando o perfil explícito e vence a detecção. Confirmado ao vivo: com `HERMES_HOME` apontando para a raiz e `active-profile.json` = `operator`, o popup subiu com `hermes_home=...\profiles\operator` e `hermes_profile=operator`.
+- **Ícone próprio como app (`bemtevi shortcut --desktop`)**: o atalho agora abre o bemtevi como aplicativo de verdade — `bemteviw popup --show --expanded` (abre a **Conversa expandida**, e `Recolher` volta ao orbe), com ícone `bemtevi.ico` gerado do orbe/ícone do app, descrição e janela normal. Já criei os dois atalhos nesta máquina: **Área de Trabalho** (`bemtevi.lnk`) e **Menu Iniciar → Programas**; dá para fixar na barra de tarefas. Não depende de abrir pelo OpenCode ou Hermes Desktop.
+- **Testes/versão**: novo `tests/test_hermes_profile.py` (prioridade da detecção com Desktop ativo, `HERMES_HOME` concreto vs raiz, arquivo fixo, perfil padrão, mais recente; auto-detecção no popup + reset de sessão ao trocar de perfil + respeito ao `--hermes-home` explícito); **275 testes passando**; wheel `bemtevi-0.16.0-py3-none-any.whl`.
+
 ## Novidades da v0.15.0 — controle de velocidade: Fast / Normal / Slow (ritmo de mouse, teclado, scroll e legenda)
 
 - **Três perfis de velocidade (`speed.profile = fast | normal | slow`)** em `core/speed.py`, aplicados ao vivo em todas as ações de desktop e na legenda:

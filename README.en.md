@@ -11,6 +11,12 @@ any OpenAI-compatible endpoint).
 
 > Independent MIT project. **Not affiliated** with OpenAI, OpenCode, Nous Research or Freefall.
 
+## v0.16.0 — automatic Hermes profile detection + bemtevi’s own app icon shortcut (Desktop/Start Menu)
+
+- **Hermes active profile detected automatically (`core/hermes_profile.py`)**: when using the Hermes engine in the popup (or `--engine hermes` without `--hermes-home`), bemtevi resolves the profile in order: explicit `--hermes-home` (Hermes Desktop button) → `HERMES_HOME` when it names a concrete profile → `%APPDATA%\Hermes\active-profile.json` (the Desktop app’s active profile, e.g. `operator`) → sticky `active_profile` file → default profile → most recently modified profile. The profile shows in the status (`hermes_profile=operator`), context (`Hermes · <project> · operator`) and engine-switch note (`— motor: Hermes · perfil operator (auto) —`); if the active profile changes between turns, the internal Hermes session is reset and uses the new `HERMES_HOME`. The Hermes Desktop button handoff keeps its explicit profile and wins over detection. Verified live: `HERMES_HOME` at the root + `active-profile.json` = `operator` started the popup with `hermes_home=...\profiles\operator` and `hermes_profile=operator`.
+- **Its own app-style icon (`bemtevi shortcut --desktop`)**: the shortcut now launches `bemteviw popup --show --expanded` (opens the expanded Conversation panel, `Recolher` returns to the orb), with a `bemtevi.ico` generated from the app orb icon and a normal window style. Both shortcuts are already installed on this machine: **Desktop** (`bemtevi.lnk`) and **Start Menu → Programs**; it can also be pinned to the taskbar. No need to open it from OpenCode or Hermes Desktop.
+- **Tests/version**: new `tests/test_hermes_profile.py` (detection priority with Desktop active, concrete vs root `HERMES_HOME`, sticky file, default, newest; popup auto-detection + session reset on profile switch + explicit `--hermes-home` respected); **275 tests passing**; wheel `bemtevi-0.16.0-py3-none-any.whl`.
+
 ## v0.15.0 — speed control: Fast / Normal / Slow (mouse, keyboard, scroll and caption pacing)
 
 - **Three speed profiles (`speed.profile = fast | normal | slow`)** in `core/speed.py`, applied live to every desktop action and to the caption:

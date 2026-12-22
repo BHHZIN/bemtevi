@@ -1,6 +1,6 @@
 id = "bemtevi"
 name = "bemtevi"
-version = "0.15.0"
+version = "0.16.0"
 contract = "1.22"
 entry = "gui/init.js"
 description = "Botão bemtevi no OpenCode Desktop: abre o agente flutuante conectado ao projeto atual"

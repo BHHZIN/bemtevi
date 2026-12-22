@@ -28,6 +28,7 @@ from typing import Any
 from . import bar_ui
 from .bar_ui import mix
 from .config import Config, data_dir
+from .core import hermes_profile as hermes_profile_mod
 from .core import speed as speed_mod
 from .core.overlay import BaseHUD
 from .core.policy import mode_from_str
@@ -286,6 +287,8 @@ class PopupChat(BaseHUD):
         self.mode: Mode = mode_from_str(mode or self.cfg.get("safety.mode"), Mode.REVIEW)
         self.cwd = cwd or str(self.cfg.get("popup.cwd", "") or "") or os.getcwd()
         self.hermes_home = (hermes_home or "").strip()
+        self._hermes_home_explicit = bool(self.hermes_home)
+        self.hermes_profile = ""
         self.fake = fake
         self.no_hooks = no_hooks
         self.assume_yes = assume_yes
@@ -328,6 +331,10 @@ class PopupChat(BaseHUD):
         self._claude_used_continue = False
         self._engine_retried = False
         self._engine_input_text = ""
+        try:
+            self._refresh_hermes_profile()
+        except Exception:
+            pass
 
         # Runtime state
         self.busy = False
@@ -1165,7 +1172,7 @@ class PopupChat(BaseHUD):
         if self.engine == "opencode":
             return f"{label} · {self._short_session(self.oc_session)}"
         if self.engine == "hermes":
-            prof = os.path.basename((self.hermes_home or "").rstrip("/\\")) or "perfil padrão"
+            prof = getattr(self, "hermes_profile", "") or os.path.basename((self.hermes_home or "").rstrip("/\\")) or "perfil padrão"
             return f"{label} · {prof} · {self._short_session(self.hermes_session)}"
         if self.engine == "claude-code":
             return label
@@ -2541,6 +2548,37 @@ class PopupChat(BaseHUD):
         self._set_status(self._idle_hint(), "info")
         self._sync_presence()
 
+    def _refresh_hermes_profile(self) -> tuple[str, str]:
+        """Follow the active Hermes profile automatically unless a --hermes-home was explicitly bound.
+
+        Detection reads HERMES_HOME (concrete profile), Hermes Desktop's active-profile.json, the sticky
+        active_profile file and the profiles folder; switching profile starts a fresh internal Hermes session.
+        """
+        old = getattr(self, "hermes_home", "") or ""
+        old_name = getattr(self, "hermes_profile", "") or ""
+        explicit = bool(getattr(self, "_hermes_home_explicit", False))
+        try:
+            if explicit and old:
+                hh = old
+                nm = hermes_profile_mod.profile_name_for_home(hh) or old_name
+            else:
+                hh, nm = hermes_profile_mod.detect_hermes_home(None)
+                if hh:
+                    hh = os.path.normpath(hh)
+                else:
+                    hh, nm = old, old_name
+        except Exception:
+            hh, nm = old, old_name
+        old_key = os.path.normcase(os.path.normpath(old)) if old else ""
+        new_key = os.path.normcase(os.path.normpath(hh)) if hh else ""
+        changed = old_key != new_key
+        self.hermes_home = hh
+        self.hermes_profile = nm
+        if changed and hasattr(self, "hermes_session"):
+            self.hermes_session = None
+            self.hermes_continue = False
+        return hh, nm
+
     def _apply_open_context(self, payload: dict[str, Any]) -> None:
         """Button handoff (OpenCode project / Hermes profile): bind engine+context and open the bar."""
         eng = str(payload.get("engine") or "").strip().lower()
@@ -2556,6 +2594,8 @@ class PopupChat(BaseHUD):
                 self.cwd = cwd_in
                 changed = True
         if hh_in:
+            self._hermes_home_explicit = True
+            self.hermes_profile = hermes_profile_mod.profile_name_for_home(hh_in) or self.hermes_profile
             try:
                 same_h = os.path.normcase(os.path.abspath(hh_in)) == os.path.normcase(
                     os.path.abspath(self.hermes_home or "")
@@ -2565,6 +2605,8 @@ class PopupChat(BaseHUD):
             if not same_h:
                 self.hermes_home = hh_in
                 changed = True
+        elif not getattr(self, "_hermes_home_explicit", False):
+            self._refresh_hermes_profile()
         if changed:
             # Fresh internal harness session in the newly bound project/profile.
             self.oc_session = None
@@ -2590,8 +2632,9 @@ class PopupChat(BaseHUD):
             self._show_subtitle(f"bemtevi · {ctx}", ttl_s=5.0)
         self._schedule_idle_status(6000)
         extra = ""
-        if self.engine == "hermes" and self.hermes_home:
-            extra = f" · perfil {self.hermes_home}"
+        if self.engine == "hermes" and (self.hermes_home or self.hermes_profile):
+            prof = self.hermes_profile or os.path.basename(self.hermes_home.rstrip("/\\"))
+            extra = f" · perfil {prof}"
         self._add_assistant(
             f"— bemtevi aberto neste contexto: {ENGINE_LABEL.get(self.engine, self.engine)} · {self.cwd}{extra} —",
             tag="note",
@@ -2604,6 +2647,14 @@ class PopupChat(BaseHUD):
         if self.busy:
             self._add_chip("pare a tarefa atual antes de trocar de motor (■ parar ou Esc×2)", "chip_warn")
             return
+        profile_note = ""
+        if eng == "hermes":
+            try:
+                _hh, nm = self._refresh_hermes_profile()
+                if nm:
+                    profile_note = f" · perfil {nm}" + ("" if getattr(self, "_hermes_home_explicit", False) else " (auto)")
+            except Exception:
+                pass
         self.engine = eng
         try:
             self.cfg.set("popup.engine", eng)
@@ -2611,7 +2662,7 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         self._refresh_engine_ui()
-        self._add_assistant(f"— motor: {ENGINE_LABEL.get(eng, eng)} —", tag="note")
+        self._add_assistant(f"— motor: {ENGINE_LABEL.get(eng, eng)}{profile_note} —", tag="note")
         if eng == "live":
             self._start_live()
         try:
@@ -2851,6 +2902,10 @@ class PopupChat(BaseHUD):
                 self._finish_busy()
                 self._add_assistant("não encontrei o comando `hermes` no PATH. Instale/abra o Hermes ou use o motor Dive.", "error")
                 return
+            try:
+                self._refresh_hermes_profile()
+            except Exception:
+                pass
             sid = self.hermes_session
             prompt = bemtevi_mode_prompt(text)
             toolsets = str(self.cfg.get("popup.hermes_toolsets", "bemtevi") or "").strip() or None
@@ -2921,8 +2976,9 @@ class PopupChat(BaseHUD):
             sid_txt = "sessão " + self.oc_session
         mode_txt = sid_txt or ("continuação" if kind == "claude-code" and self._claude_used_continue else "nova sessão")
         ctx_note = f"{label} · {mode_txt} · projeto {self.cwd}"
-        if kind == "hermes" and self.hermes_home:
-            ctx_note += f" · perfil {os.path.basename(self.hermes_home.rstrip('/\\'))}"
+        if kind == "hermes" and (self.hermes_profile or self.hermes_home):
+            prof = self.hermes_profile or os.path.basename(self.hermes_home.rstrip("/\\"))
+            ctx_note += f" · perfil {prof}"
         self._add_chip(ctx_note, "chip")
         run.start()
         self._sync_buttons()
@@ -3732,7 +3788,8 @@ class PopupChat(BaseHUD):
                     conn.sendall(
                         f"ok pid={os.getpid()} engine={self.engine} busy={self.busy} "
                         f"expanded={int(bool(self.expanded))} mini={int(bool(self.mini))} speed={self.speed_profile} "
-                        f"mode={self.mode.value} cwd={self.cwd} hermes_home={self.hermes_home}\n".encode()
+                        f"mode={self.mode.value} cwd={self.cwd} hermes_home={self.hermes_home} "
+                        f"hermes_profile={self.hermes_profile}\n".encode()
                     )
                 elif verb == "new":
                     self.q.put(("new_chat", None))

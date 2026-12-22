@@ -722,12 +722,12 @@ def cmd_shortcut(args: argparse.Namespace) -> int:
         return 1
     target = shutil.which("bemteviw") or shutil.which("bemteviw.exe")
     if target:
-        arguments = "popup --show"
+        arguments = "popup --show --expanded"
     else:
         from .popup import _gui_python
 
         target = _gui_python()
-        arguments = "-m bemtevi popup --show"
+        arguments = "-m bemtevi popup --show --expanded"
     try:
         import win32com.client
 
@@ -747,7 +747,8 @@ def cmd_shortcut(args: argparse.Namespace) -> int:
             lnk.Arguments = arguments
             lnk.WorkingDirectory = str(Path.home())
             lnk.IconLocation = f"{ico},0"
-            lnk.Description = "bemtevi — copiloto de desktop (OpenCode / Hermes / Claude Code)"
+            lnk.Description = "bemtevi — app flutuante de computer use (estilo Skydive)"
+            lnk.WindowStyle = 1
             lnk.Save()
             _out(f"atalho criado em: {link_path}")
     except Exception as exc:
@@ -1279,7 +1280,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--decider", metavar="SPEC", help="decisor rápido do motor Dive")
     pp.add_argument("--mode", choices=[m.value for m in Mode], help="modo de segurança do motor Dive")
     pp.add_argument("--cwd", "--dir", dest="cwd", help="diretório de trabalho dos motores Hermes/OpenCode")
-    pp.add_argument("--hermes-home", dest="hermes_home", help="perfil do Hermes (HERMES_HOME) para o motor Hermes")
+    pp.add_argument("--hermes-home", dest="hermes_home", help="perfil do Hermes (HERMES_HOME) para o motor Hermes; vazio = detecta o perfil ativo automaticamente")
     pp.add_argument("--yes", "-y", action="store_true", help="aceita consentimento do provedor sem perguntar")
     pp.add_argument("--no-hooks", action="store_true", help="sem atalhos globais (Ctrl+Alt+Espaço / Ctrl+Alt+B / Esc×2)")
     pp.add_argument("--no-listen", action="store_true", help="desliga a escuta mãos livres (wake word); PTT continua funcionando")
