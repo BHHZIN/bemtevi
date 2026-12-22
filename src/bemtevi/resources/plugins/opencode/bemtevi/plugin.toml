@@ -1,0 +1,9 @@
+id = "bemtevi"
+name = "bemtevi"
+version = "0.11.0"
+contract = "1.22"
+entry = "gui/init.js"
+description = "Botão bemtevi no OpenCode Desktop: abre o agente flutuante conectado ao projeto atual"
+authors = ["BHHZIN"]
+license = "MIT"
+capabilities = ["process"]

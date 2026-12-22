@@ -111,29 +111,76 @@ def mouse_move_abs(x: int, y: int) -> None:
     _send(_mouse_input(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny))
 
 
+def _begin_1ms() -> None:
+    if IS_WINDOWS:
+        try:
+            ctypes.windll.winmm.timeBeginPeriod(1)
+        except Exception:
+            pass
+
+
+def _end_1ms() -> None:
+    if IS_WINDOWS:
+        try:
+            ctypes.windll.winmm.timeEndPeriod(1)
+        except Exception:
+            pass
+
+
+def _ease_in_out(t: float) -> float:
+    t = max(0.0, min(1.0, t))
+    return 4.0 * t * t * t if t < 0.5 else 1.0 - ((-2.0 * t + 2.0) ** 3) / 2.0
+
+
+def _wait_until(t_target: float) -> None:
+    """Sleep coarse then spin the last ~1.2 ms so 120 Hz frames land on time without timer jitter."""
+    while True:
+        rem = t_target - time.perf_counter()
+        if rem <= 0:
+            return
+        if rem > 0.002:
+            time.sleep(rem - 0.0012)
+
+
 def smooth_move(
     x: int,
     y: int,
-    duration_ms: int = 140,
+    duration_ms: int = 180,
     abort_check=None,
 ) -> bool:
-    """Move the pointer with interpolation so a human can follow. Returns False if aborted."""
+    """Glide the real pointer like Skydive: eased-in-out, gently curved, 120 Hz timed.
+
+    Returns False if aborted by `abort_check` (physical takeover).
+    """
     x, y = int(x), int(y)
     sx, sy = get_cursor_pos()
-    if duration_ms <= 0:
+    dx, dy = x - sx, y - sy
+    if duration_ms <= 0 or (dx == 0 and dy == 0):
         mouse_move_abs(x, y)
         return True
-    steps = max(2, min(36, duration_ms // 12))
-    dt = (duration_ms / 1000.0) / steps
-    for i in range(1, steps + 1):
-        if abort_check is not None and abort_check():
-            return False
-        t = i / steps
-        # ease-out cubic
-        e = 1 - (1 - t) ** 3
-        mouse_move_abs(int(round(sx + (x - sx) * e)), int(round(sy + (y - sy) * e)))
-        time.sleep(dt)
-    return True
+    _begin_1ms()
+    import math
+
+    dist = math.hypot(dx, dy)
+    bend = min(8.0, dist * 0.04)
+    px, py = (-dy / dist, dx / dist) if dist >= 1.0 else (0.0, 0.0)
+    frames = max(4, min(90, int(round(duration_ms / 1000.0 * 120))))
+    dur_s = duration_ms / 1000.0
+    t0 = time.perf_counter()
+    try:
+        for i in range(1, frames + 1):
+            if abort_check is not None and abort_check():
+                return False
+            t = i / frames
+            if i < frames:
+                _wait_until(t0 + dur_s * t)
+            e = _ease_in_out(t)
+            k = bend * math.sin(math.pi * e)
+            mouse_move_abs(int(round(sx + dx * e + px * k)), int(round(sy + dy * e + py * k)))
+        mouse_move_abs(x, y)
+        return True
+    finally:
+        _end_1ms()
 
 
 _BUTTON_FLAGS = {
@@ -175,22 +222,30 @@ def drag_at(
     abort_check=None,
 ) -> bool:
     down, up = _BUTTON_FLAGS.get(button, _BUTTON_FLAGS["left"])
-    if not smooth_move(x1, y1, 100, abort_check):
+    if not smooth_move(x1, y1, 120, abort_check):
         return False
     time.sleep(0.05)
+    if abort_check is not None and abort_check():
+        return False
     _send(_mouse_input(down))
-    time.sleep(0.05)
-    steps = max(4, min(40, duration_ms // 12))
-    dt = (duration_ms / 1000.0) / steps
-    for i in range(1, steps + 1):
-        if abort_check is not None and abort_check():
-            break
-        t = i / steps
-        e = 1 - (1 - t) ** 2
-        mouse_move_abs(int(round(x1 + (x2 - x1) * e)), int(round(y1 + (y2 - y1) * e)))
-        time.sleep(dt)
-    time.sleep(0.04)
-    _send(_mouse_input(up))
+    try:
+        _begin_1ms()
+        frames = max(4, min(96, int(round(max(1, duration_ms) / 1000.0 * 120))))
+        dur_s = max(1, duration_ms) / 1000.0
+        t0 = time.perf_counter()
+        try:
+            for i in range(1, frames + 1):
+                if abort_check is not None and abort_check():
+                    break
+                t = i / frames
+                _wait_until(t0 + dur_s * t)
+                e = _ease_in_out(t)
+                mouse_move_abs(int(round(x1 + (x2 - x1) * e)), int(round(y1 + (y2 - y1) * e)))
+        finally:
+            _end_1ms()
+        time.sleep(0.04)
+    finally:
+        _send(_mouse_input(up))
     return True
 
 

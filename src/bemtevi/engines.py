@@ -261,11 +261,13 @@ class EngineRun:
         *,
         cwd: str | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
+        env_extra: dict[str, str] | None = None,
     ):
         self.cmd = cmd
         self.parser = parser
         self.cwd = cwd
         self.on_event = on_event or (lambda _ev: None)
+        self.env_extra = dict(env_extra or {})
         self.proc: subprocess.Popen | None = None
         self._cancelled = threading.Event()
         self._thread: threading.Thread | None = None
@@ -295,6 +297,8 @@ class EngineRun:
         try:
             env = dict(os.environ)
             env.setdefault("NO_COLOR", "1")
+            if self.env_extra:
+                env.update({str(k): str(v) for k, v in self.env_extra.items()})
             self.proc = subprocess.Popen(
                 self.cmd,
                 cwd=self.cwd if self.cwd and os.path.isdir(self.cwd) else None,

@@ -218,9 +218,9 @@ fn put_px(buf: &mut [u8], w: usize, x: i32, y: i32, bgr: [u8; 3]) {
     }
 }
 
-/// Orange (255,176,0) ring + crosshair — same marker the Python capture draws on the image.
+/// Yellow (#FFD60A) ring + crosshair — same marker the Python capture draws on the image.
 pub fn draw_cursor_bgr(buf: &mut [u8], w: usize, h: usize, ix: i32, iy: i32) {
-    let orange = [0u8, 176, 255]; // BGR
+    let orange = [10u8, 214, 255]; // yellow #FFD60A in BGR
     let r = 11i32;
     let r2 = (r + 1) * (r + 1);
     let r_in = (r - 3) * (r - 3);

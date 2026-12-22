@@ -1,90 +1,67 @@
 # OpenCode
 
-No OpenCode (CLI 1.19+ e Desktop) o bemtevi agora é um **plugin nativo** (`opencode-bemtevi`) — sem entrada MCP no
-`opencode.json(c)`:
+No OpenCode (CLI 1.19+ e Desktop) o bemtevi é um **plugin nativo** (`opencode-bemtevi`) — sem entrada MCP no
+`opencode.json(c)`. O ponto de entrada para abrir o app flutuante é um **botão no OpenCode Desktop**, não um
+comando `/` no chat.
+
+## O que o setup instala
 
 1. **Plugin nativo** em `~/.config/opencode/plugins/bemtevi/` (ou `.opencode/plugins/bemtevi/` no projeto):
-
-   - registra as ferramentas `bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, `bemtevi_task_status`,
-     `bemtevi_stop`, `bemtevi_set_mode`, `bemtevi_models`, `bemtevi_confirm`, `bemtevi_popup` **direto no registro
-     de tools do OpenCode** (um único processo filho `bemtevi mcp` em modo bridge, sob demanda; screenshots vão
-     como anexos `file` no resultado);
-   - força `mode="guide"` em `bemtevi_act` nas sessões abertas com `/bemtevi-guia` (garantia no plugin, além do
-     prompt do comando);
-   - sobe a barra flutuante junto com o OpenCode (o bridge roda `bemtevi mcp`, que respeita `popup.autostart`);
-   - funciona nos dois loaders do OpenCode 1.19: **V2** (`id` + `setup(ctx)` via `ctx.tool.transform`, usado pelo
-     Desktop/servidor a partir do diretório global de plugins) e **V1** (`server()` com ferramentas zod, usado pelo
-     `opencode run` via `plugin` no config).
-2. **Skill** `bemtevi` (`~/.config/opencode/skills/bemtevi/SKILL.md` ou `.opencode/skills/bemtevi/SKILL.md`);
-3. **Comandos** `/bemtevi`, `/bemtevi-guia`, `/bemtevi-app` em `~/.config/opencode/commands/` (ou `command/` legado);
+   - **servidor** (`index.js`, `mcp-client.js`, `package.json`): registra `bemtevi_observe`, `bemtevi_act`,
+     `bemtevi_run_task`, `bemtevi_task_status`, `bemtevi_stop`, `bemtevi_set_mode`, `bemtevi_models`,
+     `bemtevi_confirm`, `bemtevi_popup` direto no registro de tools do OpenCode (um único filho `bemtevi mcp` em
+     modo bridge, screenshots como anexos); funciona nos loaders V1 (`server()` + zod, CLI `opencode run`) e V2
+     (`id` + `setup(ctx)` via `ctx.tool.transform`, servidor/Desktop);
+   - **botão GUI** (`plugin.toml` + `gui/init.js`, contrato GUI `1.22`, capability `process`): um pill **bemtevi**
+     acima do composer da sessão e um comando na paleta. O `setup` grava no `gui/init.js` o caminho absoluto do
+     `bemteviw.exe`/`bemtevi.exe` instalado (`gui_launch_command()`).
+2. **Skill** `bemtevi` (`~/.config/opencode/skills/bemtevi/SKILL.md` ou `.opencode/skills/bemtevi/SKILL.md`).
+3. **Sem comandos `/bemtevi*`**: o modo nativo não instala `commands/bemtevi*.md` e remove os antigos
+   `bemtevi.md`, `bemtevi-guia.md`, `bemtevi-app.md` de `commands/` e `command/` (legado).
 4. **Voz** (o OpenCode não tem entrada de voz nativa): `bemtevi voice --target opencode`.
 
 ## Instalação
 
 ```powershell
-bemtevi setup opencode --write             # global: ~/.config/opencode/plugins/bemtevi + skill + comandos
-bemtevi setup opencode --write --project   # projeto atual: .opencode/plugins/bemtevi + skill + comandos
+bemtevi setup opencode --write             # global: ~/.config/opencode/plugins/bemtevi + skill + botão
+bemtevi setup opencode --write --project   # projeto atual: .opencode/plugins/bemtevi + skill + botão
 
-# modo MCP legado (se preferir mcp.<bemtevi> no opencode.json(c)):
+# modo MCP legado (se preferir mcp.bemtevi no opencode.json(c) e comandos /bemtevi*):
 bemtevi setup opencode --write --mcp
 ```
 
-O `--write` (modo nativo) **remove** a entrada antiga `mcp.bemtevi` (flat) ou `mcp.servers.bemtevi` do
+O `--write` nativo **remove** a entrada antiga `mcp.bemtevi` (flat) ou `mcp.servers.bemtevi` do
 `opencode.json(c)` — com backup `.bak`, preservando comentários e as demais entradas MCP — para não duplicar
-ferramentas. O plugin usa `@opencode-ai/plugin` + `zod` do próprio diretório de config; se `node_modules` não
-existir, o `setup` avisa e basta rodar
-`npm install --prefix "$HOME/.config/opencode" @opencode-ai/plugin zod` (ou instalar via `opencode plugin`).
-O bridge encontra o CLI do bemtevi no `PATH` (ou `BEMTEVI_BIN` apontando para o `bemtevi.exe`).
+ferramentas. O plugin servidor usa `@opencode-ai/plugin` + `zod` do diretório de config; se faltar, rode
+`npm install --prefix "$HOME/.config/opencode" @opencode-ai/plugin zod`. O plugin GUI declara `@opencode/plugin`
+como biblioteca fornecida pelo host do Desktop (não precisa instalar nada para ele).
 
-**Reinicie o OpenCode/servidor** depois de instalar (no Desktop: Settings → Extensions → Plugins → Reload se
-aparecer; o servidor recarrega `~/.config/opencode/plugins` ao salvar arquivos).
+**Reinicie o OpenCode Desktop** (ou faça **Reload** em Settings → Extensions → Plugins) depois de instalar para
+carregar o botão novo. Confira com `opencode plugins`/log do OpenCode e com o pill **bemtevi** acima do composer.
 
-Confira com `/bemtevi-guia ...` no chat (o modelo chama `bemtevi_observe` e `bemtevi_act` nativos — sem prefixo
-`mcp__`). `opencode run` com o `plugin` no config usa o loader V1; `opencode desktop` usa o V2.
+## Botão no OpenCode Desktop (sem comando `/`)
 
-## Botão no OpenCode: `/bemtevi` e `/bemtevi-guia`
+- **Pill “bemtevi” acima do composer** (`gui/init.js` → `ctx.AddComposerPill`, ícone de olho): aparece nas sessões
+  do Desktop e, ao clicar, chama `Process.Spawn` com
+  `bemteviw.exe popup --show --quiet --engine opencode --cwd <diretório da sessão>` (`detached`, sem terminal).
+- **Palette command**: `bemtevi.open` (“bemtevi: abrir o agente flutuante”) faz o mesmo sem depender do pill.
+- **Contexto ligado ao projeto**: o `--cwd` é a pasta da sessão OpenCode; o popup já abre com o motor OpenCode
+  apontando para esse diretório (ou faz handoff para o popup aberto via canal de controle, trocando motor e
+  contexto e reiniciando a sessão interna).
+- **Sessão interna**: ao enviar uma mensagem na barra, o bemtevi roda
+  `opencode run --pure --format json --dir <projeto> --session/--continue` em segundo plano e mostra apenas a
+  resposta/streaming no app flutuante — nenhum terminal ou janela do OpenCode é aberta por cima. (`--pure` ignora
+  plugins externos quebrados do OpenCode; desligue com `popup.opencode_pure=false`.)
+- **Ferramentas nativas no chat do Desktop**: o plugin servidor continua registrando as 9 ferramentas
+  `bemtevi_*` no OpenCode; o agente também pode chamá-las pelo chat normal ou pela paleta de comandos, sem
+  precisar de `/bemtevi`. Em modo nativo o `bemtevi_act` aceita `mode="guide"` normalmente.
+- **Legado MCP**: com `--mcp`, os comandos `/bemtevi`, `/bemtevi-guia` e `/bemtevi-app` continuam disponíveis
+  como antes (o `/bemtevi` só injeta o modo bemtevi no chat, sem bloco de shell).
 
-O `bemtevi setup opencode` instala dois comandos em `~/.config/opencode/commands/` (e no diretório legado
-`command/`; no escopo `--project`, em `.opencode/commands/`):
-
-- **`/bemtevi <pedido>`** — entra no **modo bemtevi** no chat atual: instrui o OpenCode a carregar a skill
-  `bemtevi` e operar o desktop pelas ferramentas `bemtevi_*` (MCP). O template **não tem bloco de shell**:
-  não abre terminal nem janela extra. O app flutuante do bemtevi (barra estilo Skydive no rodapé, onde você
-  digita) sobe junto com o servidor MCP (`popup.autostart=true`); o status e os balões verdes numerados
-  (`callout #N "frase"`) aparecem na tela pelo overlay/app.
-- **`/bemtevi-app [pedido]`** — pede ao agente para chamar a ferramenta MCP `bemtevi_app`, que desenha um **cartão/botão do bemtevi (MCP App `ui://bemtevi/app.html`)** dentro da resposta no OpenCode Desktop (requer `"experimental": {"mcp_apps": true}` no `opencode.jsonc`). Os botões **Abrir barra do bemtevi** e **Nova conversa** chamam `bemtevi_popup` pelo próprio Desktop; a ferramenta também abre a barra flutuante. Em clientes sem MCP Apps, ela só abre a barra e responde em texto.
-- **`/bemtevi-guia [pedido]`** — **só escreve na tela**: chama `bemtevi_observe` e
-  `bemtevi_act(..., mode="guide")` com 1–3 `callout #N "frase"` (ou `callout X Y "frase"`). O modo `guide`
-  da política bloqueia click, type, press, drag, scroll e open — nenhum clique, digitação ou tecla é enviado.
-
-```text
-/bemtevi abra o Bloco de Notas e escreva "oi do OpenCode"
-/bemtevi-guia me explique esta janela
-/bemtevi-guia onde fica o botão de salvar?
+```powershell
+# testar o botão manualmente (mesmo comando que o pill roda):
+bemtevi popup --show --quiet --engine opencode --cwd C:\caminho\do\projeto
 ```
-
-- Os comandos rodam **no chat atual do OpenCode** e NÃO executam shell: nada de terminal aberto. A **barra
-  flutuante do bemtevi** (estilo Skydive) sobe sozinha quando o OpenCode conecta o MCP; se você fechou/ocultou,
-  use `bemtevi_popup(action="show")` pelo agente (ou o ícone do bemtevi na barra de tarefas/bandeja). O status, os
-  `callout` e a confirmação ancorada aparecem na barra e no overlay (funciona em vários monitores).
-- Para testar o app manualmente: `bemtevi popup --show --quiet` (ou `bemtevi popup --expanded`) e confira
-  `bemtevi popup --transcript`. Para desligar o autostart: `bemtevi config set popup.autostart false`.
-- **Sem voz, sem spam de screenshots**: esses comandos não usam microfone nem TTS (voz só no popup
-  `bemtevi popup` ou no daemon `bemtevi voice`, ou no overlay quando `voice.always_listen=true`). Cada `bemtevi_observe` ou `bemtevi_act` devolve **um**
-  screenshot do monitor ativo (JPEG até 1280px); não há captura contínua. Não precisa chamar `observe` de novo
-  logo após `bemtevi_act` (ele já devolve a observação nova); `include_image=false` desliga a imagem.
-  Para deixar o popup mudo também: `bemtevi config set popup.speak false` e
-  `bemtevi config set voice.always_listen false` (ou `bemtevi popup --mute --no-listen`).
-- Se os comandos não aparecerem no menu `/`, confira `~/.config/opencode/commands/bemtevi*.md` e reinicie
-  o OpenCode uma vez (ele recarrega comandos automaticamente ao salvar os arquivos).
-- `@bemtevi` em qualquer prompt do OpenCode carrega a skill sem comando.
-- O app inicia por `pythonw`/`bemteviw` — **sem janela de terminal**; `bemtevi shortcut [--desktop]` cria um atalho no Menu Iniciar/Área de Trabalho com o ícone do orbe.
-- O app também tem motores próprios: `bemtevi popup --engine opencode` chama `opencode run --pure --format json
-  --session/--continue` (o `--pure` ignora plugins externos do OpenCode — um plugin de goal quebrado causava
-  `Unexpected server error`; desligue com `popup.opencode_pure=false`) e mostra a resposta em streaming na barra;
-  `--engine claude-code` chama `claude -p --output-format json`; `--engine hermes` chama `hermes chat`; `--engine dive`
-  usa o planejador configurado. Se o `opencode run` estiver indisponível no seu ambiente (por exemplo, chave expirada),
-  use `/bemtevi` dentro do OpenCode ou troque de motor na barra (Hermes, por exemplo).
 
 ## Voz no OpenCode
 
@@ -106,8 +83,8 @@ bemtevi voice --target opencode --dir C:\projetos\meu-app --model opencode-go:de
 
 ## Extras do P1 disponíveis no chat do OpenCode
 
-- **Voz no overlay (sem abrir popup)**: com o extra `[voice]` e `voice.always_listen = true`, o servidor MCP do
-  bemtevi abre o microfone enquanto o OpenCode está aberto: diga **“oi bemtevi”** para iniciar uma tarefa, responder
+- **Voz no overlay (sem abrir popup)**: com o extra `[voice]` e `voice.always_listen = true`, o processo filho
+  `bemtevi mcp` do plugin abre o microfone enquanto o OpenCode está aberto: diga **“oi bemtevi”** para iniciar uma tarefa, responder
   `sim`/`não`/`cancela` na cápsula de confirmação ancorada, redirecionar uma tarefa Dive em andamento ou “parar”.
   Para testar: `bemtevi config set voice.always_listen true` (o `popup` aberto tem prioridade sobre o microfone;
   `BEMTEVI_NO_VOICE=1` desliga).

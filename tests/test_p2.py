@@ -201,12 +201,10 @@ def test_apply_onboarding_saves_config_and_integrates(monkeypatch, tmp_path):
     assert reloaded.get("realtime.model") == "fake:demo"
     assert load_secrets().get("BEMTEVI_TEST_OPENAI") == "sk-onboard"
     assert res["installed"]["opencode"]["native"] is True
-    assert (tmp_path / "xdg" / "opencode" / "plugins" / "bemtevi" / "index.js").exists()
-    cmd_file = tmp_path / "xdg" / "opencode" / "commands" / "bemtevi.md"
-    cmd_text = cmd_file.read_text(encoding="utf-8")
-    assert cmd_file.exists() and "MODO BEMTEVI" in cmd_text
-    assert "popup --show --quiet" not in cmd_text and "!`" not in cmd_text
-    assert "bemtevi_popup" in cmd_text
+    plugin_dir = tmp_path / "xdg" / "opencode" / "plugins" / "bemtevi"
+    assert (plugin_dir / "index.js").exists() and (plugin_dir / "plugin.toml").exists()
+    assert not (tmp_path / "xdg" / "opencode" / "commands" / "bemtevi.md").exists()  # button, not "/" command
+    assert (plugin_dir / "gui" / "init.js").read_text(encoding="utf-8").count("__BEMTEVI_CMD_JSON__") == 0
     # invalid/empty planner is rejected
     with pytest.raises(ValueError):
         apply_onboarding(Config(), planner_spec="  ")

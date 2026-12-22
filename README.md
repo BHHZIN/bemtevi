@@ -11,15 +11,14 @@ qualquer endpoint OpenAI-compatível).
 
 > Projeto independente, licença MIT. **Não afiliado** à OpenAI, ao OpenCode, ao Nous Research ou ao Freefall.
 
-## Novidades da v0.10.0 — plugins nativos no Hermes Desktop e no OpenCode (Claude Code fica em skill + MCP)
+## Novidades da v0.11.0 — botão no OpenCode/Hermes, sessão interna e cursor Skydive amarelo
 
-- **Onde roda agora**:
-  - **Hermes Agent / Hermes Desktop** → **plugin nativo** em `$HERMES_HOME/plugins/bemtevi/`: registra as 9 ferramentas `bemtevi_*` no toolset nativo `bemtevi` (screenshot no envelope multimodal), `/bemtevi-popup`, e dispensa `mcp_servers` no `config.yaml`.
-  - **OpenCode (CLI 1.19+ e Desktop)** → **plugin nativo** em `~/.config/opencode/plugins/bemtevi/` (ou `.opencode/plugins/bemtevi/` no projeto): um pacote só, compatível com os dois loaders do 1.19 (V2 `id + setup(ctx)` via `ctx.tool.transform` e V1 `server()` com ferramentas zod), registra as mesmas 9 ferramentas direto no registro do OpenCode, força `mode="guide"` nas sessões `/bemtevi-guia` e sobe a barra flutuante.
-  - **Claude Code** (fechado) → continua como **skill + MCP** (`bemtevi setup claude-code --write`).
-- **Migração automática**: `bemtevi setup hermes --write` e `bemtevi setup opencode --write` instalam o plugin e **removem a entrada MCP antiga** (`mcp_servers.bemtevi` no `config.yaml`, `mcp.bemtevi`/`mcp.servers.bemtevi` no `opencode.json(c)`) com backup — sem duplicar ferramentas. O modo MCP legado continua disponível com `--mcp`.
-- **Correção de ambiente**: o bridge do plugin do Hermes limpa `PYTHON*`/`__PYVENV_LAUNCHER__` antes de iniciar o filho `bemtevi mcp` (o venv Python 3.14 do Hermes não contamina mais o venv 3.12 do bemtevi).
-- Docs atualizadas: [`docs/hermes-setup.md`](docs/hermes-setup.md), [`docs/opencode-setup.md`](docs/opencode-setup.md), [`CHANGELOG.md`](CHANGELOG.md).
+- **Botão no OpenCode Desktop** (não é comando `/`): o plugin nativo agora tem uma metade GUI (`plugin.toml` + `gui/init.js`, `contract 1.22`, capability `process`). Um pill **bemtevi** aparece acima do composer (e um comando na paleta). Clicar abre o app flutuante já ligado ao **projeto da sessão atual**: `bemtevi popup --engine opencode --cwd <diretório>` é lançado por `Process.Spawn` (sem terminal). O bemtevi conversa com uma **sessão interna do OpenCode** (`opencode run --pure --format json --dir <projeto> --session/--continue`) enquanto você só vê a barra flutuante na tela.
+- **Botão no Hermes Desktop** (não é comando `/`): `desktop/plugin.js` (chip **bemtevi** na status bar + comando na paleta) chama o backend `dashboard/plugin_api.py` (`POST /api/plugins/bemtevi/open`), que lança `bemtevi popup --engine hermes --hermes-home <perfil> --cwd <diretório>` destacado e sem console. O bemtevi roda uma **sessão interna do Hermes** naquele perfil (`hermes chat -Q --format stream-json`, `--resume` depois) e você só interage com o app flutuante.
+- **Sem comandos `/bemtevi*` como ponto de entrada**: `bemtevi setup opencode --write` instala o plugin com o botão e **remove** os antigos `commands/bemtevi*.md` (`command/` legado); o plugin nativo do Hermes não registra mais `/bemtevi-popup` e o setup remove o legado `bemtevi-popup` de `plugins.enabled` (além da pasta antiga). O modo MCP legado (`--mcp`) continua instalando os comandos antigos se você pedir.
+- **Contexto no popup**: `bemtevi popup --show --engine opencode --cwd <dir>` e `bemtevi popup --show --engine hermes --hermes-home <perfil> --cwd <dir>`; se já existir um popup aberto, o handoff (`open` pelo canal de controle) troca motor/contexto e zera a sessão interna para o novo projeto/perfil (sem abrir uma segunda barra).
+- **Cursor Skydive amarelo e fluido**: a seta do agente virou uma seta **amarela `#FFD60A`** com glow, contorno escuro, brilho e anel de pouso (overlay Tk click-through), que desliza por uma curva suave com ease-in-out cúbico a 120 Hz. O **ponteiro real** também se move com ease-in-out + leve arco e timer de 1 ms (`overlay.cursor_ms = 260`, `safety.smooth_mouse_ms = 190`), e o marcador de cursor na captura (`bemtevi-core` em Rust e fallback Python) agora é amarelo.
+- **Base v0.10.0 mantida**: plugins nativos no Hermes (`$HERMES_HOME/plugins/bemtevi/`) e no OpenCode (`~/.config/opencode/plugins/bemtevi/`, loaders V1 + V2), 9 ferramentas `bemtevi_*` em cada registro nativo, um bridge `bemtevi mcp` com ambiente sanitizado, migração automática do MCP antigo com backup, e **Claude Code** segue como skill + MCP. Docs: [`docs/hermes-setup.md`](docs/hermes-setup.md), [`docs/opencode-setup.md`](docs/opencode-setup.md), [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Novidades da v0.9.0 — “Skydive mode”: núcleo Rust, stream ao vivo, takeover e guardrails
 
@@ -180,56 +179,34 @@ max_lines_per_turn = 14
 
 Lista completa, pegadinhas (região Global para DeepSeek no Go, multiplicador de horário, retenção) em [`docs/models.md`](docs/models.md).
 
-## Integração com Hermes Agent
+## Integração com Hermes Agent / Hermes Desktop
 
 ```powershell
 bemtevi setup hermes --write
 ```
 
-Isso instala a skill em `~/.hermes/skills/desktop/bemtevi/SKILL.md` e adiciona (com backup) a entrada MCP em
-`~/.hermes/config.yaml`:
+Instala:
 
-```yaml
-mcp_servers:
-  bemtevi:
-    command: "bemtevi"
-    args: ["mcp"]
-    timeout: 120
-```
+- o **plugin nativo** em `$HERMES_HOME/plugins/bemtevi/` (`plugin.yaml` + `__init__.py` + `desktop/` + `dashboard/`), com as 9 ferramentas `bemtevi_*` no toolset nativo `bemtevi`;
+- o **botão do Hermes Desktop** em `<raiz>/desktop-plugins/bemtevi/plugin.js` e `$HERMES_HOME/desktop-plugins/bemtevi/plugin.js` (chip **bemtevi** na status bar + comando na paleta ⌘K/Ctrl+K);
+- a skill em `$HERMES_HOME/skills/desktop/bemtevi/SKILL.md` (o modelo aprende a usar as ferramentas; o ponto de entrada para abrir o app é o **botão**);
+- habilita `bemtevi` em `plugins.enabled`, remove o plugin legado `bemtevi-popup` (pasta e entrada em `plugins.enabled`) e remove a entrada antiga `mcp_servers.bemtevi` do `config.yaml` (backup `.yaml.bak`).
 
-- O Hermes também pode instalar a skill via GitHub: `hermes skills install BHHZIN/bemtevi/bemtevi` (ou `hermes skills tap add BHHZIN/bemtevi`).
-- **Voz no Hermes**: use o modo voz nativo (`Ctrl+B`, `/voice on`; barge-in e TTS já inclusos) — a fala vira um turno normal e o agente chama `bemtevi_observe` / `bemtevi_act` / `bemtevi_run_task`.
-- O Hermes já tem `computer_use` (cua-driver) e voz própria; o bemtevi soma o loop voz-first, HUD/confirmação física, política e o mesmo comportamento no OpenCode. Um backend nativo de `computer_use` para o Hermes está no roadmap.
+Ao clicar no botão, o backend `POST /api/plugins/bemtevi/open` lança `bemtevi popup --show --quiet --engine hermes --hermes-home <perfil> --cwd <pasta da sessão>`, sem janela de console; o popup cria uma sessão interna do Hermes naquele perfil e mostra só a barra flutuante. **Reinicie o Hermes Desktop / o gateway** se ele já estava aberto antes do setup para carregar o plugin e o botão novos. Modo MCP legado: `bemtevi setup hermes --write --mcp`. Mais detalhes em [`docs/hermes-setup.md`](docs/hermes-setup.md).
 
-Mais detalhes em [`docs/hermes-setup.md`](docs/hermes-setup.md).
-
-## Integração com OpenCode
+## Integração com OpenCode (CLI + Desktop)
 
 ```powershell
-bemtevi setup opencode --write            # config global (~/.config/opencode) + skill
-bemtevi setup opencode --write --project  # no projeto atual (.opencode/skills + opencode.json)
+bemtevi setup opencode --write            # global (~/.config/opencode) + skill + botão
+bemtevi setup opencode --write --project  # no projeto atual (.opencode)
 bemtevi voice --target opencode           # voz: fala vira prompt para o OpenCode (--continue)
 ```
 
-Entrada MCP (formato V2 do OpenCode, `mcp.servers`):
+O setup instala o **plugin nativo** em `~/.config/opencode/plugins/bemtevi/` (ou `.opencode/plugins/bemtevi/`): um pacote só com o servidor (V1 + V2) e a metade GUI (`plugin.toml` + `gui/init.js`). No **OpenCode Desktop**, um pill **bemtevi** aparece acima do composer (e um comando na paleta); clicar abre `bemtevi popup --show --quiet --engine opencode --cwd <projeto da sessão>` via `Process.Spawn`. O app então conversa com uma sessão interna do OpenCode (`opencode run --pure --format json --dir <projeto>`), sem terminal visível. O setup nativo **não instala comandos `/bemtevi*`** e remove os antigos `commands/bemtevi*.md`; a entrada MCP antiga (`mcp.bemtevi` / `mcp.servers.bemtevi`) também é migrada para fora com backup. Modo MCP legado: `bemtevi setup opencode --write --mcp`.
 
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "bemtevi": { "type": "local", "command": ["bemtevi", "mcp"] }
-    }
-  }
-}
-```
+O OpenCode não tem entrada de voz nativa; `bemtevi voice --target opencode` segura o `Ctrl+Alt+Espaço`, transcreve localmente e roda `opencode run --continue "<sua fala>"` no diretório atual. Mais em [`docs/opencode-setup.md`](docs/opencode-setup.md).
 
-O OpenCode não tem entrada de voz nativa; `bemtevi voice --target opencode` segura o `Ctrl+Alt+Espaço`,
-transcreve localmente e roda `opencode run --continue "<sua fala>"` no diretório atual (o agente então usa as
-ferramentas `bemtevi_*` para operar o desktop). `--target clipboard` só copia o texto; `--target hermes`
-chama `hermes chat -q`. Mais em [`docs/opencode-setup.md`](docs/opencode-setup.md).
-
-## Ferramentas MCP
+## Ferramentas (nativas nos plugins; MCP no Claude Code e no modo legado)
 
 | Ferramenta | O que faz |
 |---|---|
@@ -271,18 +248,19 @@ prefira `#N`. O elemento é revalidado antes de agir (`elemento mudou antes de a
 - **Interrompe o agente falando por cima**: enquanto o TTS fala, o limiar do microfone sobe; se você falar mais alto/por perto, a fala do agente para na hora (`SAPI purge`) e você já está no comando, sem palavra de ativação.
 - **Loop reativo (age → olha → replaneja)**: depois de cada ação que muda a tela (abre janela, menu, diálogo, envia), o restante do plano escrito é **cancelado** e o planejador reobserva antes de continuar; ação negada/falha também dispara replanejamento imediato. Cada clique/digitação em `#N` mostra um **anel de feedback** no ponto exato e o status em português na barra flutuante (`clicando em "Salvar"…`, `digitando "olá"…`, `abrindo notepad…`).
 - **Memória do chat (motor Dive)**: os últimos turnos (pedido → resultado) vão como `CONVERSA RECENTE` para o planejador, então “agora salve”, “feche isso”, “faça de novo” funcionam na sequência. `＋ nova` limpa a memória.
-- **O agente escreve na tela**: além do chat, ele responde com **balões verdes numerados ancorados no elemento certo, com seta** (`callout #N "frase"`, estilo Skydive: *“1. Quick Selection (W) está na barra lateral…”*), uma **legenda flutuante** logo acima da barra com a última fala (`say`), e destaca alvos/retângulos (`circle`, `highlight`, `point`). Em modo `guide` ele só explica e aponta, sem clicar. No OpenCode/Hermes (via MCP) os balões e o status são desenhados pelo overlay do próprio bemtevi, no monitor da janela em foco, sem abrir outra janela.
-- **Só escrever na tela, sem voz**: os comandos do OpenCode (`/bemtevi`, `/bemtevi-guia`) e as ferramentas MCP não precisam de microfone nem TTS. Se quiser o popup mudo também: `bemtevi config set popup.speak false`, `bemtevi config set voice.always_listen false` (ou abra com `bemtevi popup --mute --no-listen`).
+- **O agente escreve na tela**: além do chat, ele responde com **balões verdes numerados ancorados no elemento certo, com seta** (`callout #N "frase"`, estilo Skydive: *“1. Quick Selection (W) está na barra lateral…”*), uma **legenda flutuante** logo acima da barra com a última fala (`say`), e destaca alvos/retângulos (`circle`, `highlight`, `point`). Em modo `guide` ele só explica e aponta, sem clicar. No OpenCode/Hermes (pelas ferramentas nativas) os balões e o status são desenhados pelo overlay do próprio bemtevi, no monitor da janela em foco, sem abrir outra janela.
+- **Só escrever na tela, sem voz**: o botão/popup e as ferramentas nativas do OpenCode/Hermes não precisam de microfone nem TTS. Se quiser o popup mudo também: `bemtevi config set popup.speak false`, `bemtevi config set voice.always_listen false` (ou abra com `bemtevi popup --mute --no-listen`).
 - **Observação sob demanda (sem spam de screenshots)**: não há captura contínua nem gravação de vídeo. O MCP tira **1 screenshot** quando o agente chama `bemtevi_observe` e **1 ao final** de cada `bemtevi_act` (`include_image=false` desliga; as reobservações intermediárias entre comandos do mesmo lote não capturam imagem). O motor Dive tira 1 screenshot por turno do planejador e, após ações que mudam a tela (click, drag, open, focus…), no máximo 1 captura rápida 480p para medir a mudança. O journal guarda só metadados, nunca as imagens.
 - **Fala as respostas** (TTS SAPI offline, ligado por padrão; `--mute` ou botão 🔊 desliga) e pausa a escuta enquanto fala.
 - **“Começa a agir enquanto você ainda fala”**: veja acima (parciais + tarefa provisória + complemento).
 - **Confirmação sem sair da barra**: ações de risco abrem uma **cápsula de confirmação** flutuante (Sim/Enter · Não/Esc) — funciona com a barra recolhida; Enter/Esc físicos chegam pelos hooks globais.
 - **Cinco motores no mesmo chat**: `Dive` (loop próprio, planejador configurável), `OpenCode` (CLI `opencode run --format json`, retomando com `--session`), `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, retomando com `--resume`), **`Claude Code`** (`claude -p --output-format json`, retomando com `--continue`, com fallback para sessão nova) e **`Live`** (realtime: Gemini Live / OpenAI Realtime / Qwen-Omni / `fake:`, áudio contínuo + frames ~1 fps + `observe_screen`/`act`; `--engine live`). `＋ nova` recomeça a conversa. O popup e os balões ficam **excluídos da captura de tela** para não aparecerem nas observações do próprio agente (em debug, `BEMTEVI_CAPTURE_DEBUG=1` inclui os overlays nas capturas).
+- **Cursor do agente amarelo (estilo Skydive)**: seta amarela `#FFD60A` com glow e anel de pouso (overlay click-through, excluído da captura) que desliza por curva suave em ease-in-out cúbico a 120 Hz; o ponteiro real também usa ease-in-out + leve arco com timer de 1 ms (`overlay.cursor_ms=260`, `safety.smooth_mouse_ms=190`). O marcador de cursor na captura também é amarelo.
 - **Atalhos globais**: `Ctrl+Alt+Espaço` (segure e fale — grava, transcreve e envia mesmo com o popup escondido), `Ctrl+Alt+B` (mostra/esconde a barra), `Esc` cancela gravação/para/esconde, `Esc`×2 para tudo.
 - **Controle por linha de comando**: `bemtevi popup --show --quiet` (mostra a barra), `--hide`, `--toggle`, `--ask "texto"` (manda uma mensagem ao popup), `--transcript`, `--quit`.
-- **Botão no OpenCode**: `bemtevi setup opencode --write` instala três comandos: `/bemtevi` (`~/.config/opencode/commands/bemtevi.md`) — **injeta o “modo bemtevi” + seu pedido no chat atual sem bloco de shell e sem abrir terminal** (`/bemtevi abra o bloco de notas e escreva oi`); o servidor MCP desenha status, `callout` e confirmações ancoradas por cima dos apps; e `/bemtevi-guia` (`bemtevi-guia.md`) — só **escreve balões na tela** (`bemtevi_act` com `mode="guide"`): explica/aponta a janela em foco sem clicar nem digitar (a política bloqueia ações). `/bemtevi-app` (`bemtevi-app.md`) chama a ferramenta MCP `bemtevi_app` para desenhar o cartão/botão do bemtevi (MCP App) dentro do OpenCode Desktop com `experimental.mcp_apps: true`, com botões que abrem a barra flutuante. Também dá para mencionar `@bemtevi` em qualquer prompt para carregar a skill.
+- **Botão no OpenCode Desktop (sem comando `/`)**: `bemtevi setup opencode --write` instala o plugin nativo completo e **remove** os comandos antigos (`commands/bemtevi*.md`). No Desktop, o pill **bemtevi** acima do composer (e o comando na paleta) abre o app flutuante já conectado ao projeto da sessão (`--engine opencode --cwd <projeto>`) e dispara uma sessão interna do OpenCode; o usuário só vê o bemtevi na tela. O modo MCP legado (`--mcp`) ainda instala `/bemtevi`, `/bemtevi-guia` e `/bemtevi-app` para quem pedir.
 - **Claude Code**: `bemtevi setup claude-code --write` instala skill + comandos + MCP (em `~/.claude` + `~/.claude.json`, com backup). `bemtevi voice --target claude-code` roteia a fala para o CLI headless correspondente.
-- **Botão no Hermes**: `bemtevi setup hermes --write` instala o plugin `/bemtevi-popup` (comando de barra que abre/esconde a barra flutuante) além da skill; `/bemtevi <pedido>` já entra em modo bemtevi carregando a skill (e `/voice on` + `Ctrl+B` continua valendo para falar).
+- **Botão no Hermes Desktop (sem comando `/`)**: `bemtevi setup hermes --write` instala o plugin nativo (9 ferramentas), o chip **bemtevi** na status bar (e comando na paleta) e a skill; não registra `/bemtevi-popup` e remove o legado `bemtevi-popup` de `plugins.enabled`. O botão chama `POST /api/plugins/bemtevi/open` e abre o popup ligado ao perfil e à pasta da sessão, rodando uma sessão interna do Hermes. A voz nativa (`/voice on` + `Ctrl+B`) continua valendo para falar.
 - **Modelos de voz**: `voice.always_listen` (padrão `true`), `voice.overlay` (`true` — voz no overlay do MCP quando o popup não está aberto), `voice.followup_s` (8), `voice.partial_commands` (true), `voice.early_start` (true), `voice.barge_in` (true), `voice.speech_rms` (0.014), `voice.barge_in_rms` (0.035), `popup.speak` (true), `planner.reactive` (true), `planner.change_threshold` (0.03), `desktop.background` (false), `desktop.background_fallback` (false), `realtime.model`, `realtime.voice`, `realtime.send_screen` (true), `realtime.screen_fps` (1.0), `realtime.screen_width` (768).
 - **Latência / modelo rápido**: medi o primeiro token com screenshot no OpenCode Go: `deepseek-v4.1-flash` ~1,6–1,8 s quando não “pensa muito” (pode passar de 3 s em turnos com mais raciocínio), **`deepseek-v4.1-flash-fast` ~1,0–1,9 s** (cota mensal Go de US$ 20), **`glm-5.3-flash` ~1,5 s sem tokens de raciocínio** (cota US$ 60, plano correto no teste), `qwen3.8-flash` ~2,3 s, `mimo-v2.6-flash` ~2,3 s, `hy4-flash` ~4,0 s. Para o “modo turbo”: `bemtevi config set roles.planner "opencode-go:glm-5.3-flash"` ou `"opencode-go:deepseek-v4.1-flash-fast"`.
 

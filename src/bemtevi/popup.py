@@ -216,6 +216,7 @@ class PopupChat(BaseHUD):
         decider: str | None = None,
         mode: str | None = None,
         cwd: str | None = None,
+        hermes_home: str | None = None,
         no_hooks: bool = False,
         fake: bool = False,
         expanded: bool = False,
@@ -247,6 +248,7 @@ class PopupChat(BaseHUD):
         self.decider = decider or self.cfg.role("decider")
         self.mode: Mode = mode_from_str(mode or self.cfg.get("safety.mode"), Mode.REVIEW)
         self.cwd = cwd or str(self.cfg.get("popup.cwd", "") or "") or os.getcwd()
+        self.hermes_home = (hermes_home or "").strip()
         self.fake = fake
         self.no_hooks = no_hooks
         self.assume_yes = assume_yes
@@ -1396,6 +1398,53 @@ class PopupChat(BaseHUD):
         self._paint_controls()
         self._set_status(self._idle_hint(), "info")
 
+    def _apply_open_context(self, payload: dict[str, Any]) -> None:
+        """Button handoff (OpenCode project / Hermes profile): bind engine+context and open the bar."""
+        eng = str(payload.get("engine") or "").strip().lower()
+        cwd_in = str(payload.get("cwd") or "").strip()
+        hh_in = str(payload.get("hermes_home") or "").strip()
+        changed = False
+        if cwd_in and os.path.isdir(cwd_in):
+            try:
+                same = os.path.normcase(os.path.abspath(cwd_in)) == os.path.normcase(os.path.abspath(self.cwd))
+            except Exception:
+                same = False
+            if not same:
+                self.cwd = cwd_in
+                changed = True
+        if hh_in:
+            try:
+                same_h = os.path.normcase(os.path.abspath(hh_in)) == os.path.normcase(
+                    os.path.abspath(self.hermes_home or "")
+                )
+            except Exception:
+                same_h = False
+            if not same_h:
+                self.hermes_home = hh_in
+                changed = True
+        if changed:
+            # Fresh internal harness session in the newly bound project/profile.
+            self.oc_session = None
+            self.hermes_session = None
+            self.oc_continue = False
+            self.hermes_continue = False
+            self.claude_started = False
+            self._claude_used_continue = False
+            self._engine_retried = False
+        if eng in ENGINES and eng != self.engine and not self.busy:
+            self.engine = eng
+            self._refresh_engine_ui()
+        self._show(expand=True, focus=True)
+        where = os.path.basename(self.cwd.rstrip("/\\")) or self.cwd
+        extra = ""
+        if eng == "hermes" or self.engine == "hermes":
+            extra = f" · perfil {os.path.basename(self.hermes_home.rstrip('/\\'))}" if self.hermes_home else ""
+        self._set_status(f"bemtevi conectado a {where}{extra}", "info")
+        self._add_assistant(
+            f"— bemtevi aberto neste contexto: {ENGINE_LABEL.get(self.engine, self.engine)} · {self.cwd}{extra} —",
+            tag="note",
+        )
+
     def _set_engine(self, eng: str) -> None:
         if eng == self.engine:
             return
@@ -1676,7 +1725,8 @@ class PopupChat(BaseHUD):
         def on_ev(ev: dict[str, Any]) -> None:
             self.q.put(("engine_event", (kind, ev)))
 
-        run = EngineRun(cmd, parser, cwd=run_cwd, on_event=on_ev)
+        env_extra = {"HERMES_HOME": self.hermes_home} if kind == "hermes" and self.hermes_home else None
+        run = EngineRun(cmd, parser, cwd=run_cwd, on_event=on_ev, env_extra=env_extra)
         self._engine_run = run
         sid_txt = ""
         if kind == "hermes" and self.hermes_session:
@@ -2417,10 +2467,22 @@ class PopupChat(BaseHUD):
                 elif verb == "ask":
                     self.q.put(("ctl_ask", arg))
                     conn.sendall(b"ok\n")
+                elif verb == "open":
+                    try:
+                        pad = "=" * (-len(arg) % 4)
+                        payload = json.loads(base64.urlsafe_b64decode((arg + pad).encode("ascii")).decode("utf-8"))
+                        if not isinstance(payload, dict):
+                            raise ValueError("payload inválido")
+                    except Exception as exc:
+                        conn.sendall(f"err payload ({type(exc).__name__})\n".encode())
+                        return
+                    self.q.put(("ctl_open", payload))
+                    conn.sendall(b"ok\n")
                 elif verb == "status":
                     conn.sendall(
                         f"ok pid={os.getpid()} engine={self.engine} busy={self.busy} "
-                        f"expanded={int(bool(self.expanded))} mode={self.mode.value}\n".encode()
+                        f"expanded={int(bool(self.expanded))} mode={self.mode.value} cwd={self.cwd} "
+                        f"hermes_home={self.hermes_home}\n".encode()
                     )
                 elif verb == "new":
                     self.q.put(("new_chat", None))
@@ -2605,6 +2667,14 @@ class PopupChat(BaseHUD):
             if text:
                 self._show(expand=False, focus=False)
                 self._send(text)
+        elif kind == "ctl_open":
+            try:
+                self._apply_open_context(dict(payload or {}))
+            except Exception as exc:
+                try:
+                    self._set_status(f"bemtevi: falha ao abrir contexto ({exc})", "error")
+                except Exception:
+                    pass
         elif kind == "new_chat":
             self._new_chat()
         elif kind == "ctl_transcript":

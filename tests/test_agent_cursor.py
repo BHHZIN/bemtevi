@@ -82,3 +82,25 @@ def test_background_click_emits_cursor_before_action_and_always_mode_in_foregrou
     _cfg, _desk, hud4, ex4, obs4 = _env(**{"desktop.background": True})
     ex4.execute(parse_line('type #2 "oi"'), obs4, Mode.AUTO)
     assert hud4.items("cursor") and (hud4.items("cursor")[0]["x"], hud4.items("cursor")[0]["y"]) == (640, 355)
+
+
+def test_smooth_move_uses_eased_curved_pointer_path(monkeypatch):
+    from bemtevi.core import act
+
+    pts: list[tuple[int, int]] = []
+    monkeypatch.setattr(act, "get_cursor_pos", lambda: (0, 0))
+    monkeypatch.setattr(act, "mouse_move_abs", lambda x, y: pts.append((int(x), int(y))))
+    monkeypatch.setattr(act, "_begin_1ms", lambda: None)
+    monkeypatch.setattr(act, "_end_1ms", lambda: None)
+    monkeypatch.setattr(act, "_wait_until", lambda target: None)
+
+    assert act.smooth_move(200, 100, 60) is True
+    assert pts[-1] == (200, 100) and len(pts) >= 4
+    # ease-in: the first frame covers far less than a linear path would
+    assert 0 < pts[0][0] < 20
+    # the path bows off the straight line instead of moving in a rigid diagonal
+    assert any(abs(y - x / 2) >= 2 for x, y in pts[:-1])
+    # physical takeover aborts mid-flight without snapping to the target
+    pts.clear()
+    assert act.smooth_move(200, 100, 60, abort_check=lambda: len(pts) >= 2) is False
+    assert pts[-1] != (200, 100)

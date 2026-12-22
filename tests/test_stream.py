@@ -259,3 +259,25 @@ def test_fake_realtime_backend_records_streamed_video_and_cancel():
     sess.resume()
     sess.stop()
     rt.stop()
+
+
+def test_glide_curve_is_eased_curved_and_ends_exactly_at_target():
+    from bemtevi.core.stream import ease_in_out_cubic, glide_curve
+
+    assert ease_in_out_cubic(0.0) == 0.0 and ease_in_out_cubic(0.5) == 0.5 and ease_in_out_cubic(1.0) == 1.0
+    assert ease_in_out_cubic(0.25) < 0.25 and ease_in_out_cubic(0.75) > 0.75
+
+    start, end = (100.0, 100.0), (500.0, 300.0)
+    path = glide_curve(start, end, duration_ms=260, fps=120)
+    assert len(path) >= 24 and path[-1] == (500, 300)
+    # progress along x is monotonic (no overshoot), but the path bows off the straight line (arc)
+    xs = [p[0] for p in path]
+    assert xs == sorted(xs) and path[0][0] >= 100
+    def straight_y_at(x: float) -> float:
+        return start[1] + (end[1] - start[1]) * (x - start[0]) / (end[0] - start[0])
+
+    assert max(abs(y - straight_y_at(x)) for x, y in path) >= 2.0
+    # much smoother than the old coarse glide: full 120 Hz sample count
+    assert len(path) == round(0.26 * 120)
+    assert glide_curve((10, 10), (10, 10), 260) == [(10, 10)]
+    assert glide_curve(start, end, duration_ms=0) == [(500, 300)]

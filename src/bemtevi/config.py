@@ -99,7 +99,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "overlay": {
         "cursor": "auto",
-        "cursor_ms": 160,
+        "cursor_ms": 260,
         "cursor_ttl_s": 4.0,
         "cursor_label": "bemtevi",
     },
@@ -135,7 +135,7 @@ DEFAULTS: dict[str, Any] = {
         "mode": "review",
         "private": False,
         "confirm_timeout_s": 45,
-        "smooth_mouse_ms": 140,
+        "smooth_mouse_ms": 190,
         "deny_apps": list(DEFAULT_DENY_APPS),
         "risky_words": list(DEFAULT_RISKY_WORDS),
         "risky_keys": list(DEFAULT_RISKY_KEYS),

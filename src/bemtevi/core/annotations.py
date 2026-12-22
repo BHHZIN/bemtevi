@@ -310,74 +310,141 @@ class AnnotationLayer:
         return win
 
     def _make_cursor(self, it: dict[str, Any]):
-        """Visible 'agent cursor' sprite that glides to (x, y) and pulses — Skydive-style pointer.
+        """Visible agent cursor (Skydive-style): bright yellow arrow with a soft glow that glides
+        along an eased, slightly curved 120 Hz path to (x, y).
 
         Click-through, topmost, excluded from capture. Used in guide mode, annotations and background
-        actions where the real pointer does not travel. Runs its own after() animation and is removed
-        by the regular annotation TTL.
+        actions where the real pointer does not travel. Removed by the regular annotation TTL.
         """
-        from .stream import glide_positions
+        import math
+        import time
+
+        from .stream import glide_curve
 
         tk = self.tk
         x, y = int(it.get("x", 0)), int(it.get("y", 0))
-        ms = max(0, int(it.get("ms", 160) or 0))
+        ms = max(0, int(it.get("ms", 260) or 0))
         label = str(it.get("label", "") or "")[:24]
         fx = it.get("from_x")
         fy = it.get("from_y")
         if fx is None or fy is None:
-            fx, fy = float(x - 70), float(y - 26)
+            fx, fy = float(x - 90), float(y - 34)
+        fx, fy = float(fx), float(fy)
+
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         try:
             win.attributes("-transparentcolor", TRANSPARENT_KEY)
+            win.attributes("-alpha", 1.0)
         except Exception:
             pass
         win.configure(bg=TRANSPARENT_KEY)
-        cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0, width=150, height=64)
+        W, H = 190, 86
+        cv = tk.Canvas(win, bg=TRANSPARENT_KEY, highlightthickness=0, bd=0, width=W, height=H)
         cv.pack()
-        # Classic arrow polygon (hot spot at 3,3) with dark outline + amber fill, plus a small "bemtevi" tag.
-        pts = [3, 3, 3, 33, 11, 25, 17, 39, 23, 36, 17, 23, 29, 23]
-        cv.create_polygon(pts, fill=CALL_OUT_BG, outline="#06281a", width=2)
-        cv.create_oval(6, 6, 12, 12, fill="#ffd166", outline="#06281a")
+
+        # Hot spot at (6, 6) inside the canvas; classic pointer arrow drawn in bright yellow.
+        hx, hy = 6, 6
+        arrow = [
+            (hx, hy), (hx, hy + 33), (hx + 8.5, hy + 25.5), (hx + 14.5, hy + 39),
+            (hx + 20.5, hy + 36.2), (hx + 14.6, hy + 23), (hx + 26, hy + 23),
+        ]
+        # Soft glow: a few progressively larger pale-yellow arrow silhouettes behind the pointer.
+        def _scaled(pts: list[tuple[float, float]], grow: float) -> list[float]:
+            out: list[float] = []
+            cx = sum(p[0] for p in pts) / len(pts)
+            cy = sum(p[1] for p in pts) / len(pts)
+            for px, py in pts:
+                dx, dy = px - cx, py - cy
+                d = math.hypot(dx, dy) or 1.0
+                out.extend([px + dx / d * grow, py + dy / d * grow])
+            return out
+        for grow, color in ((6.0, "#FFF3A6"), (4.0, "#FFE766"), (2.2, "#FFDD33")):
+            cv.create_polygon(_scaled(arrow, grow), fill=color, outline=color)
+        # Crisp outline + bright yellow fill + subtle highlight.
+        flat = [c for pt in arrow for c in pt]
+        cv.create_polygon(flat, fill="#FFD60A", outline="#1B1600", width=2.4, joinstyle="round")
+        cv.create_line(hx + 3.2, hy + 5.0, hx + 3.2, hy + 26.0, fill="#FFF6B8", width=1.5)
+        # landing ring (shown once the pointer arrives)
+        ring = cv.create_oval(-20, -20, 20, 20, outline="#FFD60A", width=2.5, state="hidden")
         if label:
-            cv.create_text(34, 30, text=label, anchor="w", fill=CALL_OUT_BG, font=("Segoe UI", 9, "bold"))
+            # dark shadow + yellow label for readability on any background
+            cv.create_text(hx + 33, hy + 41, text=label, anchor="w", fill="#151100", font=("Segoe UI", 10, "bold"))
+            cv.create_text(hx + 32, hy + 40, text=label, anchor="w", fill="#FFD60A", font=("Segoe UI", 10, "bold"))
         _exclude(win)
 
-        path = glide_positions((float(fx), float(fy)), (float(x), float(y)), duration_ms=ms, fps=60)
-        step_ms = max(8, int(round(ms / max(1, len(path))))) if ms else 0
+        path = glide_curve((fx, fy), (float(x), float(y)), duration_ms=ms, fps=120)
 
         def _place(px: int, py: int) -> None:
             try:
-                win.geometry(f"+{int(px) - 3}+{int(py) - 3}")
+                # the window moves with the hot spot; the arrow is drawn relative to (hx, hy)
+                win.geometry(f"+{int(px) - hx}+{int(py) - hy}")
             except Exception:
                 pass
 
-        if not path or step_ms <= 0:
+        if not path or ms <= 0:
             _place(int(x), int(y))
-        else:
-            _place(*path[0])
-            state = {"i": 1}
-
-            def _step() -> None:
-                try:
-                    if not win.winfo_exists():
-                        return
-                except Exception:
-                    return
-                i = state["i"]
-                if i < len(path):
-                    _place(*path[i])
-                    state["i"] = i + 1
-                    try:
-                        self.jobs.append(self.root.after(step_ms, _step))
-                    except Exception:
-                        pass
-
             try:
-                self.jobs.append(self.root.after(step_ms, _step))
+                cv.coords(ring, hx - 15, hy - 15, hx + 15, hy + 15)
+                cv.itemconfigure(ring, state="normal")
             except Exception:
+                pass
+            return win
+
+        _place(*path[0])
+        t0 = time.perf_counter()
+        dur_s = max(0.016, ms / 1000.0)
+        state = {"job": None, "ring_t": 0.0}
+
+        def _tick() -> None:
+            try:
+                if not win.winfo_exists():
+                    return
+            except Exception:
+                return
+            elapsed = time.perf_counter() - t0
+            if elapsed >= dur_s:
                 _place(int(x), int(y))
+                return
+            idx = min(len(path) - 1, max(0, int(round(elapsed / dur_s * (len(path) - 1)))))
+            _place(*path[idx])
+            try:
+                state["job"] = self.root.after(8, _tick)
+                self.jobs.append(state["job"])
+            except Exception:
+                pass
+
+        def _pulse() -> None:
+            # subtle expanding landing ring right after arrival (2-3 frames)
+            try:
+                if not win.winfo_exists():
+                    return
+            except Exception:
+                return
+            state["ring_t"] += 0.045
+            r = 10 + 20 * state["ring_t"]
+            try:
+                cv.coords(ring, hx - r, hy - r, hx + r, hy + r)
+                cv.itemconfigure(ring, state="normal")
+            except Exception:
+                return
+            if state["ring_t"] < 0.9:
+                try:
+                    self.jobs.append(self.root.after(16, _pulse))
+                except Exception:
+                    pass
+            else:
+                try:
+                    cv.itemconfigure(ring, state="hidden")
+                except Exception:
+                    pass
+
+        try:
+            self.jobs.append(self.root.after(8, _tick))
+            self.jobs.append(self.root.after(ms + 8, _pulse))
+        except Exception:
+            _place(int(x), int(y))
         return win
 
     def _make_callout(self, it: dict[str, Any]):

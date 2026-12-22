@@ -205,6 +205,8 @@ def test_setup_hermes_native_plugin_and_legacy_mcp(tmp_path, monkeypatch):
     assert res["native"] is True and Path(res["plugin"]) == hh / "plugins" / "bemtevi"
     assert (hh / "plugins" / "bemtevi" / "plugin.yaml").exists()
     assert (hh / "plugins" / "bemtevi" / "__init__.py").exists()
+    assert res.get("desktop") and any(Path(p).name == "plugin.js" for p in res["desktop"])
+    assert (hh / "desktop-plugins" / "bemtevi" / "plugin.js").exists()
     assert not (hh / "config.yaml").exists()
     res = setup_hermes(write=True)
     assert res["native"] is True and res["wrote_config"] is False
@@ -251,6 +253,36 @@ def test_setup_hermes_native_migrates_old_mcp_entry(tmp_path, monkeypatch):
     assert res3["wrote_config"] is True
     parsed3 = yaml.safe_load((hh / "config.yaml").read_text(encoding="utf-8"))
     assert "mcp_servers" not in parsed3 and parsed3["toolsets"] == ["web"]
+
+
+def test_setup_hermes_native_migrates_stale_popup_enabled_entry(tmp_path, monkeypatch):
+    import yaml
+
+    from bemtevi.integrations import _drop_hermes_enabled_plugin, setup_hermes
+
+    hh = tmp_path / "hh"
+    hh.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(hh))
+    original = (
+        "platform_toolsets:\n  cli:\n    - bemtevi\n    - bemtevi-popup\n"
+        "plugins:\n  enabled:\n    - bemtevi\n    - bemtevi-popup\n    - disk-cleanup\n"
+        "  disabled: []\nother:\n  enabled:\n    - bemtevi-popup\n"
+    )
+    cleaned, removed = _drop_hermes_enabled_plugin(original, "bemtevi-popup")
+    assert removed is True
+    parsed_clean = yaml.safe_load(cleaned)
+    assert parsed_clean["plugins"]["enabled"] == ["bemtevi", "disk-cleanup"]
+    assert parsed_clean["platform_toolsets"]["cli"] == ["bemtevi", "bemtevi-popup"]
+    assert parsed_clean["other"]["enabled"] == ["bemtevi-popup"]
+    assert _drop_hermes_enabled_plugin(cleaned, "bemtevi-popup") == (cleaned, False)
+
+    (hh / "config.yaml").write_text(original, encoding="utf-8")
+    res = setup_hermes(write=True)
+    assert res["wrote_config"] is True and "bemtevi-popup" in res["note"]
+    parsed = yaml.safe_load((hh / "config.yaml").read_text(encoding="utf-8"))
+    assert parsed["plugins"]["enabled"] == ["bemtevi", "disk-cleanup"]
+    assert parsed["other"]["enabled"] == ["bemtevi-popup"]
+    assert (hh / "config.yaml.bak").read_text(encoding="utf-8") == original
 
 
 def test_setup_hermes_legacy_mcp_inserts_into_existing_mcp_servers(tmp_path, monkeypatch):
@@ -327,7 +359,11 @@ def test_native_plugin_packages_are_bundled_and_valid(tmp_path):
     assert all(t[1] == "bemtevi" for t in ctx.tools)
     obs_schema = next(t[2] for t in ctx.tools if t[0] == "bemtevi_observe")
     assert obs_schema["parameters"]["type"] == "object" and "include_image" in obs_schema["parameters"]["properties"]
-    assert ctx.commands == ["bemtevi-popup"]
+    assert ctx.commands == []  # no slash commands: the button (desktop plugin) opens bemtevi
+    hsrc_root = native_plugin_source("hermes")
+    assert (hsrc_root / "desktop" / "plugin.js").exists()
+    assert (hsrc_root / "dashboard" / "manifest.json").exists() and (hsrc_root / "dashboard" / "plugin_api.py").exists()
+    assert "bemtevi" in (hsrc_root / "desktop" / "plugin.js").read_text(encoding="utf-8")
 
     osrc = native_plugin_source("opencode")
     index = (osrc / "index.js").read_text(encoding="utf-8")
@@ -336,7 +372,11 @@ def test_native_plugin_packages_are_bundled_and_valid(tmp_path):
     for name in ("bemtevi_observe", "bemtevi_act", "bemtevi_run_task", "bemtevi_popup"):
         assert name in index
     pkg = json.loads((osrc / "package.json").read_text(encoding="utf-8"))
-    assert pkg["exports"]["."] == "./index.js"
+    assert "exports" not in pkg  # root layout: index.js server + root plugin.toml GUI
+    assert (osrc / "plugin.toml").exists() and (osrc / "gui" / "init.js").exists()
+    assert 'entry = "gui/init.js"' in (osrc / "plugin.toml").read_text(encoding="utf-8")
+    gui = (osrc / "gui" / "init.js").read_text(encoding="utf-8")
+    assert "AddComposerPill" in gui and "opencode" in gui and "--cwd" in gui
 
 
 def test_setup_opencode_native_and_legacy_mcp(tmp_path, monkeypatch):
@@ -351,6 +391,15 @@ def test_setup_opencode_native_and_legacy_mcp(tmp_path, monkeypatch):
     assert (pdir / "index.js").exists() and (pdir / "package.json").exists() and (pdir / "mcp-client.js").exists()
     assert not (base / "opencode.json").exists() and res["wrote_config"] is False
     assert "mcp" in res["note"].lower()
+    gui_init = (pdir / "gui" / "init.js").read_text(encoding="utf-8")
+    assert "__BEMTEVI_CMD_JSON__" not in gui_init and '"program"' in gui_init
+    cmds = base / "commands"
+    assert not (cmds / "bemtevi.md").exists() and not (cmds / "bemtevi-guia.md").exists()
+    # legacy slash commands installed earlier are removed by a native --write run
+    cmds.mkdir(parents=True, exist_ok=True)
+    (cmds / "bemtevi.md").write_text("old", encoding="utf-8")
+    setup_opencode(write=True)
+    assert not (cmds / "bemtevi.md").exists()
     # project scope: .opencode/plugins/bemtevi
     proj = tmp_path / "proj"
     res_p = setup_opencode(write=True, project_dir=str(proj))

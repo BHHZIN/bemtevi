@@ -494,6 +494,20 @@ def native_plugin_source(app: str) -> Path:
     return Path(__file__).resolve().parent / "resources" / "plugins" / app / "bemtevi"
 
 
+def gui_launch_command() -> dict[str, Any]:
+    """Command the GUI plugin spawns to open the bemtevi app (prefers the GUI-subsystem launcher)."""
+    local = Path.home() / ".local" / "bin"
+    base = ("bemtevi.exe" if sys.platform == "win32" else "bemtevi")
+    gui = ("bemteviw.exe" if sys.platform == "win32" else "bemteviw")
+    for cand in (local / gui, local / base):
+        if cand.exists():
+            return {"program": str(cand), "args": []}
+    exe = shutil.which(gui) or shutil.which("bemtevi")
+    if exe:
+        return {"program": exe, "args": []}
+    return {"program": sys.executable, "args": ["-m", "bemtevi"]}
+
+
 def install_native_plugin(app: str, dest: Path) -> Path:
     src = native_plugin_source(app)
     if not src.is_dir():
@@ -502,6 +516,16 @@ def install_native_plugin(app: str, dest: Path) -> Path:
         shutil.rmtree(dest, ignore_errors=True)
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+    if app == "opencode":
+        init_path = dest / "gui" / "init.js"
+        if init_path.exists():
+            try:
+                text = init_path.read_text(encoding="utf-8")
+                cmd = gui_launch_command()
+                text = text.replace("__BEMTEVI_CMD_JSON__", json.dumps(cmd, ensure_ascii=False))
+                init_path.write_text(text, encoding="utf-8")
+            except Exception:
+                pass
     return dest
 
 
@@ -562,6 +586,45 @@ def _remove_hermes_mcp_entry(text: str) -> tuple[str | None, str]:
     return "".join(new_lines), "entrada mcp_servers.bemtevi removida do config.yaml (o plugin nativo não usa MCP)"
 
 
+def _drop_hermes_enabled_plugin(text: str, name: str = "bemtevi-popup") -> tuple[str, bool]:
+    """Remove a legacy plugin name from `plugins.enabled` in Hermes' `config.yaml` (line-based)."""
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    in_plugins = False
+    in_enabled = False
+    plugins_indent = 0
+    enabled_indent = 0
+    removed = False
+    item_re = re.compile(
+        r"^[ \t]*-[ \t]*['\"]?" + re.escape(name) + r"['\"]?[ \t]*(#.*)?\r?\n?$"
+    )
+    for ln in lines:
+        raw = ln.rstrip("\r\n")
+        stripped = raw.strip()
+        indent = len(raw) - len(raw.lstrip(" \t"))
+        if in_plugins and indent <= plugins_indent and stripped and not stripped.startswith("#"):
+            in_plugins = False
+            in_enabled = False
+        if not in_plugins:
+            if re.match(r"^plugins:\s*(#.*)?$", raw):
+                in_plugins = True
+                plugins_indent = indent
+                in_enabled = False
+            out.append(ln)
+            continue
+        if in_enabled:
+            if stripped and not stripped.startswith("#") and indent <= enabled_indent:
+                in_enabled = False
+            elif item_re.match(ln):
+                removed = True
+                continue
+        if not in_enabled and re.match(r"^[ \t]+enabled:\s*(#.*)?$", raw):
+            in_enabled = True
+            enabled_indent = indent
+        out.append(ln)
+    return "".join(out), removed
+
+
 def setup_hermes(*, write: bool = False, mcp: bool = False) -> dict[str, Any]:
     home = hermes_home()
     skill_path = _write_skill(home / "skills" / "desktop" / "bemtevi")
@@ -606,19 +669,49 @@ def setup_hermes(*, write: bool = False, mcp: bool = False) -> dict[str, Any]:
     legacy = home / "plugins" / "bemtevi-popup"
     if legacy.exists():
         shutil.rmtree(legacy, ignore_errors=True)
+    # Hermes Desktop button: copy desktop/plugin.js into <root>/desktop-plugins/bemtevi/ and the profile copy.
+    desktop_dest: list[str] = []
+    try:
+        dsrc = plugin_dir / "desktop" / "plugin.js"
+        if dsrc.exists():
+            root = home.parent.parent if home.parent.name.lower() == "profiles" else home
+            targets = [root / "desktop-plugins" / "bemtevi", home / "desktop-plugins" / "bemtevi"]
+            seen: set[str] = set()
+            for tgt in targets:
+                key = str(tgt.resolve()) if tgt.exists() else str(tgt)
+                if key in seen:
+                    continue
+                seen.add(key)
+                try:
+                    tgt.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(dsrc, tgt / "plugin.js")
+                    desktop_dest.append(str(tgt / "plugin.js"))
+                except Exception:
+                    pass
+    except Exception:
+        pass
     wrote_config = False
     note = "plugin nativo instalado; rode `bemtevi setup hermes --write` para habilitar e remover o MCP antigo"
     if write:
         try:
             if cfg_path.exists():
                 original = cfg_path.read_text(encoding="utf-8")
-                new_text, msg = _remove_hermes_mcp_entry(original)
-                if new_text is not None and new_text != original:
+                mcp_text, msg = _remove_hermes_mcp_entry(original)
+                notes: list[str] = []
+                candidate = original
+                if mcp_text is not None and mcp_text != original:
+                    candidate = mcp_text
+                    notes.append(msg)
+                cleaned, stale = _drop_hermes_enabled_plugin(candidate, "bemtevi-popup")
+                if stale:
+                    candidate = cleaned
+                    notes.append("plugin legado bemtevi-popup removido de plugins.enabled")
+                if candidate != original:
                     backup = cfg_path.with_suffix(".yaml.bak")
                     backup.write_text(original, encoding="utf-8")
-                    cfg_path.write_text(new_text, encoding="utf-8")
+                    cfg_path.write_text(candidate, encoding="utf-8")
                     wrote_config = True
-                    note = msg
+                    note = "; ".join(notes) or msg
                 else:
                     note = msg
             else:
@@ -631,6 +724,7 @@ def setup_hermes(*, write: bool = False, mcp: bool = False) -> dict[str, Any]:
     return {
         "skill": str(skill_path), "config": str(cfg_path), "snippet": "", "wrote_config": wrote_config,
         "note": note, "plugin": str(plugin_dir), "plugin_note": plugin_note, "native": True, "mcp": False,
+        "desktop": desktop_dest,
     }
 
 
@@ -773,17 +867,27 @@ def setup_opencode(*, write: bool = False, project_dir: str | None = None, mcp: 
         else [base / "commands", base / "command"]
     )
     command_path = command_dirs[0] / "bemtevi.md"
-    try:
-        text_cmd = opencode_command_text()
-        guide_cmd = opencode_guide_command_text()
-        app_cmd = opencode_app_command_text()
+    if mcp:
+        # Legacy MCP mode keeps the markdown slash commands (/bemtevi, /bemtevi-guia, /bemtevi-app).
+        try:
+            text_cmd = opencode_command_text()
+            guide_cmd = opencode_guide_command_text()
+            app_cmd = opencode_app_command_text()
+            for d in command_dirs:
+                d.mkdir(parents=True, exist_ok=True)
+                (d / "bemtevi.md").write_text(text_cmd, encoding="utf-8")
+                (d / "bemtevi-guia.md").write_text(guide_cmd, encoding="utf-8")
+                (d / "bemtevi-app.md").write_text(app_cmd, encoding="utf-8")
+        except Exception:
+            pass
+    else:
+        # Native mode: open bemtevi from the button (composer pill + palette), not from "/" chat commands.
         for d in command_dirs:
-            d.mkdir(parents=True, exist_ok=True)
-            (d / "bemtevi.md").write_text(text_cmd, encoding="utf-8")
-            (d / "bemtevi-guia.md").write_text(guide_cmd, encoding="utf-8")
-            (d / "bemtevi-app.md").write_text(app_cmd, encoding="utf-8")
-    except Exception:
-        pass
+            for name in ("bemtevi.md", "bemtevi-guia.md", "bemtevi-app.md"):
+                try:
+                    (d / name).unlink(missing_ok=True)
+                except Exception:
+                    pass
 
     existing = _find_opencode_file(base, ("opencode.jsonc", "opencode.json"))
     cfg_path = existing or (base / "opencode.json")

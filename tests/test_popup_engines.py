@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 from bemtevi.config import Config
 from bemtevi.core.fake import FakeDesktop
@@ -226,30 +227,26 @@ def test_setup_opencode_writes_bemtevi_command(tmp_path, monkeypatch):
     from bemtevi.integrations import integration_status, opencode_command_text, setup_opencode
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    # Native mode (default): no "/" chat commands; button via GUI plugin (composer pill + palette).
     res = setup_opencode(write=False)
+    assert res["native"] is True and (Path(res["plugin"]) / "gui" / "init.js").exists()
+    assert not (tmp_path / "xdg" / "opencode" / "commands" / "bemtevi.md").exists()
+    assert not (tmp_path / "xdg" / "opencode" / "command" / "bemtevi.md").exists()
+    assert integration_status()["opencode_command"] is False
+    # Legacy MCP mode still ships the markdown slash commands.
+    legacy = setup_opencode(write=False, mcp=True)
     cmd_new = tmp_path / "xdg" / "opencode" / "commands" / "bemtevi.md"
     cmd_legacy = tmp_path / "xdg" / "opencode" / "command" / "bemtevi.md"
     assert cmd_new.exists() and cmd_legacy.exists()
     text = cmd_new.read_text(encoding="utf-8")
     assert text == opencode_command_text() == cmd_legacy.read_text(encoding="utf-8")
     assert "$ARGUMENTS" in text and "MODO BEMTEVI" in text and "callout #N" in text
-    # no `!` shell block: /bemtevi never spawns a visible terminal on OpenCode
-    assert not text.split("---", 2)[2].lstrip().startswith("!`")
     assert "!`" not in text and "popup --show --quiet" not in text
-    assert "bemtevi_popup" in text
-    assert res["command"].endswith("bemtevi.md")
+    assert legacy["command"].endswith("bemtevi.md")
     guide = cmd_new.with_name("bemtevi-guia.md")
     gtext = guide.read_text(encoding="utf-8")
-    assert guide.exists() and cmd_legacy.with_name("bemtevi-guia.md").exists()
-    assert "MODO GUIA" in gtext and 'mode="guide"' in gtext
-    assert "callout #N" in gtext and "$ARGUMENTS" in gtext
-    assert "!`" not in gtext and "popup --show --quiet" not in gtext
-    app_cmd = cmd_new.with_name("bemtevi-app.md")
-    assert app_cmd.exists() and cmd_legacy.with_name("bemtevi-app.md").exists()
-    atext = app_cmd.read_text(encoding="utf-8")
-    assert "bemtevi_app" in atext and "MCP App" in atext and "$ARGUMENTS" in atext
-    st = integration_status()
-    assert st["opencode_command"] is True
+    assert guide.exists() and "MODO GUIA" in gtext and 'mode="guide"' in gtext
+    assert integration_status()["opencode_command"] is True
 
 
 def test_setup_opencode_project_command(tmp_path, monkeypatch):
@@ -257,7 +254,12 @@ def test_setup_opencode_project_command(tmp_path, monkeypatch):
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     proj = tmp_path / "proj"
-    res = setup_opencode(write=False, project_dir=str(proj))
+    # Native: project plugin (with GUI button), no slash command files.
+    setup_opencode(write=False, project_dir=str(proj))
+    assert (proj / ".opencode" / "plugins" / "bemtevi" / "plugin.toml").exists()
+    assert not (proj / ".opencode" / "commands" / "bemtevi.md").exists()
+    # Legacy MCP keeps commands in both directories.
+    res = setup_opencode(write=False, project_dir=str(proj), mcp=True)
     assert (proj / ".opencode" / "commands" / "bemtevi.md").exists()
     assert (proj / ".opencode" / "command" / "bemtevi.md").exists()
     assert ".opencode" in res["command"]
@@ -276,9 +278,10 @@ def test_setup_hermes_installs_popup_plugin(tmp_path, monkeypatch):
     assert res["plugin"] == str(pdir) and res["native"] is True
     src = (pdir / "__init__.py").read_text(encoding="utf-8")
     ast.parse(src)
-    assert "register_command" in src and "bemtevi-popup" in src and '"--show"' in src and '"popup"' in src
+    assert "register_command" not in src and "bemtevi-popup" not in src
     assert "register_tool" in src and "bemtevi_observe" in src and "bemtevi_act" in src
     assert "name: bemtevi" in (pdir / "plugin.yaml").read_text(encoding="utf-8")
+    assert (pdir / "desktop" / "plugin.js").exists() and (pdir / "dashboard" / "plugin_api.py").exists()
     st = integration_status()
     assert st["hermes_plugin"] is True and st["hermes_native"] is True
     # legacy MCP mode still ships the tiny /bemtevi-popup plugin

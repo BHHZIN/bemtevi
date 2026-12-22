@@ -217,7 +217,7 @@ class Executor:
         except Exception:
             fx, fy = int(x) - 70, int(y) - 26
         try:
-            dur = int(ms if ms is not None else self.config.get("overlay.cursor_ms", 160))
+            dur = int(ms if ms is not None else self.config.get("overlay.cursor_ms", 260))
         except Exception:
             dur = 160
         label = str(self.config.get("overlay.cursor_label", "bemtevi") or "")
@@ -338,7 +338,7 @@ class Executor:
             else:
                 cx, cy = int((item.get("l", 0) + item.get("r", 0)) // 2), int((item.get("t", 0) + item.get("b", 0)) // 2)
             # Visible agent cursor glides to the target first, then the bubble/outline appears.
-            self._emit_cursor(cx, cy, ms=int(self.config.get("overlay.cursor_ms", 160) or 160))
+            self._emit_cursor(cx, cy, ms=int(self.config.get("overlay.cursor_ms", 260) or 260))
             self.hud.annotate([item], ttl_s=14.0 if kind == "callout" else 2.6)
             return decision, ActionResult(ok=True, kind=kind, detail="anotado", ms=0, target=tgt)
 
@@ -402,6 +402,7 @@ class Executor:
                 }
                 self._feedback([{"kind": "halo", "x": x1, "y": y1}], 1.0)
                 if bg:
+                    self._emit_cursor(x1, y1, ms=max(180, self._smooth_ms()))
                     ok, bdetail = self.desktop.drag_background(fg_hwnd, x1, y1, x2, y2, abort_check=abort)
                     if ok:
                         detail = bdetail

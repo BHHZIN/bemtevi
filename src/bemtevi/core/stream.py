@@ -108,6 +108,49 @@ def ease_out_cubic(t: float) -> float:
     return 1.0 - (1.0 - t) ** 3
 
 
+def ease_in_out_cubic(t: float) -> float:
+    t = max(0.0, min(1.0, float(t)))
+    return 4.0 * t * t * t if t < 0.5 else 1.0 - ((-2.0 * t + 2.0) ** 3) / 2.0
+
+
+def glide_curve(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    duration_ms: int = 260,
+    fps: int = 120,
+    arc: float | None = None,
+) -> list[tuple[int, int]]:
+    """Fluid Skydive-like pointer path: ease-in-out cubic + a gentle perpendicular arc.
+
+    Ends exactly at `end`; monotonic progress along the main axis (no overshoot).
+    """
+    import math
+
+    dur = max(0, int(duration_ms))
+    ex, ey = float(end[0]), float(end[1])
+    if dur <= 0:
+        return [(int(round(ex)), int(round(ey)))]
+    sx, sy = float(start[0]), float(start[1])
+    dx, dy = ex - sx, ey - sy
+    dist = math.hypot(dx, dy)
+    if dist < 1.0:
+        return [(int(round(ex)), int(round(ey)))]
+    steps = max(2, int(round(dur / 1000.0 * max(1, fps))))
+    bend = (min(9.0, dist * 0.045) if arc is None else float(arc))
+    # gentle clockwise/perpendicular bulge, zero at both ends
+    px, py = -dy / dist, dx / dist
+    out: list[tuple[int, int]] = []
+    for i in range(1, steps + 1):
+        t = i / steps
+        e = ease_in_out_cubic(t)
+        k = bend * math.sin(math.pi * e)
+        x = sx + dx * e + px * k
+        y = sy + dy * e + py * k
+        out.append((int(round(x)), int(round(y))))
+    out[-1] = (int(round(ex)), int(round(ey)))
+    return out
+
+
 def glide_positions(
     start: tuple[float, float], end: tuple[float, float], duration_ms: int = 160, fps: int = 60
 ) -> list[tuple[int, int]]:
@@ -324,5 +367,5 @@ class LiveFrameSource:
 
 __all__ = [
     "Frame", "FrameRing", "LiveFrameSource", "THUMB_W", "THUMB_H", "compose_strip", "ease_out_cubic",
-    "glide_positions",
+    "ease_in_out_cubic", "glide_positions", "glide_curve",
 ]

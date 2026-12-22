@@ -161,11 +161,11 @@ def capture_screen(
             if -12 <= ix <= img.width + 12 and -12 <= iy <= img.height + 12:
                 draw = ImageDraw.Draw(img)
                 r = 11
-                draw.ellipse((ix - r, iy - r, ix + r, iy + r), outline=(255, 176, 0), width=3)
-                draw.line((ix - r - 5, iy, ix - r + 3, iy), fill=(255, 176, 0), width=3)
-                draw.line((ix + r - 3, iy, ix + r + 5, iy), fill=(255, 176, 0), width=3)
-                draw.line((ix, iy - r - 5, ix, iy - r + 3), fill=(255, 176, 0), width=3)
-                draw.line((ix, iy + r - 3, ix, iy + r + 5), fill=(255, 176, 0), width=3)
+                draw.ellipse((ix - r, iy - r, ix + r, iy + r), outline=(255, 214, 10), width=3)
+                draw.line((ix - r - 5, iy, ix - r + 3, iy), fill=(255, 214, 10), width=3)
+                draw.line((ix + r - 3, iy, ix + r + 5, iy), fill=(255, 214, 10), width=3)
+                draw.line((ix, iy - r - 5, ix, iy - r + 3), fill=(255, 214, 10), width=3)
+                draw.line((ix, iy + r - 3, ix, iy + r + 5), fill=(255, 214, 10), width=3)
         except Exception:
             pass
 

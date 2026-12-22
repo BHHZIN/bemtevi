@@ -1,8 +1,9 @@
 """bemtevi — plugin nativo do Hermes Agent / Hermes Desktop.
 
-Registra as ferramentas do bemtevi diretamente no registro de tools do Hermes (toolset ``bemtevi``) e o comando
-``/bemtevi-popup``. As chamadas falam com um único processo filho ``bemtevi mcp`` via JSON-RPC (stdio), que também
-sobe a barra flutuante quando o autostart está ligado. Nenhum arquivo ``mcp_servers`` é necessário no config.yaml.
+Registra as ferramentas do bemtevi diretamente no registro de tools do Hermes (toolset ``bemtevi``). As chamadas
+falam com um único processo filho ``bemtevi mcp`` via JSON-RPC (stdio), que também sobe a barra flutuante quando o
+autostart está ligado. O app flutuante é aberto pelo botão do Hermes Desktop (desktop/plugin.js) — nenhum arquivo
+``mcp_servers`` é necessário no config.yaml.
 """
 
 from __future__ import annotations
@@ -165,7 +166,7 @@ class _Bridge:
                     "initialize",
                     {
                         "protocolVersion": "2025-06-18", "capabilities": {},
-                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.10.0"},
+                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.11.0"},
                     },
                     30.0,
                 )
@@ -234,21 +235,6 @@ def _handler(tool_name: str):
             return json.dumps({"error": f"bemtevi: {type(exc).__name__}: {exc}"}, ensure_ascii=False)
 
     return _handle
-
-
-def _cmd_popup(raw_args: str = "") -> str:
-    args = ["popup", "--hide", "--quiet"] if "hide" in (raw_args or "").lower().split() else ["popup", "--show", "--quiet"]
-    exe = _find_bemtevi()
-    cmd = [exe, *args] if exe else [sys.executable, "-m", "bemtevi", *args]
-    try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=25, encoding="utf-8", errors="replace",
-            creationflags=_CREATE_NO_WINDOW,
-        )
-        out = (proc.stdout or proc.stderr or "").strip()
-        return out.splitlines()[-1] if out else "bemtevi: popup alternado"
-    except Exception as exc:
-        return f"bemtevi: não consegui abrir o popup ({exc})"
 
 
 def _on_session_end(**_kwargs) -> None:
@@ -372,16 +358,12 @@ TOOLS: list[tuple[str, dict, str]] = [
 
 
 def register(ctx) -> None:
-    """Hermes plugin entry point: native tools (toolset 'bemtevi') + /bemtevi-popup."""
+    """Hermes plugin entry point: native tools (toolset 'bemtevi')."""
     for name, schema, description in TOOLS:
         ctx.register_tool(
             name=name, toolset="bemtevi", schema=schema, handler=_handler(name),
             description=description, emoji="\U0001f426",
         )
-    ctx.register_command(
-        "bemtevi-popup", _cmd_popup,
-        description="Abre a barra flutuante do bemtevi (/bemtevi-popup [hide])", args_hint="[hide]", busy_policy="dispatch",
-    )
     try:
         ctx.register_hook("on_session_end", _on_session_end)
     except Exception:

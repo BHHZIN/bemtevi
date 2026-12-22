@@ -623,10 +623,25 @@ def cmd_popup(args: argparse.Namespace) -> int:
                 _out("bemtevi: enviado ao popup")
             return 0
         args.show = True
+    if (args.show or args.toggle) and (args.engine or args.cwd or getattr(args, "hermes_home", None)):
+        import base64 as _b64
+
+        payload = {
+            "engine": args.engine or "", "cwd": args.cwd or "",
+            "hermes_home": getattr(args, "hermes_home", "") or "",
+        }
+        tok = _b64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii").rstrip("=")
+        ok_open, _reply_open = popup_control("open " + tok, timeout=2.0)
+        if ok_open:
+            if not args.quiet:
+                _out("bemtevi: aberto neste contexto")
+            return 0
     if args.show or args.toggle:
         extra: list[str] = []
         if args.engine:
             extra += ["--engine", args.engine]
+        if getattr(args, "hermes_home", None):
+            extra += ["--hermes-home", args.hermes_home]
         if args.model:
             extra += ["--model", args.model]
         if args.decider:
@@ -669,6 +684,7 @@ def cmd_popup(args: argparse.Namespace) -> int:
         decider=args.decider,
         mode=args.mode,
         cwd=args.cwd,
+        hermes_home=getattr(args, "hermes_home", None),
         no_hooks=bool(args.no_hooks),
         fake=bool(args.fake),
         assume_yes=bool(getattr(args, "yes", False)),
@@ -1263,6 +1279,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--decider", metavar="SPEC", help="decisor rápido do motor Dive")
     pp.add_argument("--mode", choices=[m.value for m in Mode], help="modo de segurança do motor Dive")
     pp.add_argument("--cwd", "--dir", dest="cwd", help="diretório de trabalho dos motores Hermes/OpenCode")
+    pp.add_argument("--hermes-home", dest="hermes_home", help="perfil do Hermes (HERMES_HOME) para o motor Hermes")
     pp.add_argument("--yes", "-y", action="store_true", help="aceita consentimento do provedor sem perguntar")
     pp.add_argument("--no-hooks", action="store_true", help="sem atalhos globais (Ctrl+Alt+Espaço / Ctrl+Alt+B / Esc×2)")
     pp.add_argument("--no-listen", action="store_true", help="desliga a escuta mãos livres (wake word); PTT continua funcionando")
