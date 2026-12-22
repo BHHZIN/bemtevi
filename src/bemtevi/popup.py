@@ -219,7 +219,7 @@ MINI_ORB_SIZE = 40
 MINI_ORB_GAP = 8          # air between the orb badge and the chat pill (no "stacked PNG" look)
 MINI_PILL_H = 40          # slim chat pill (was 46)
 MINI_MIN_HEIGHT = MINI_ORB_SIZE + MINI_ORB_GAP + MINI_PILL_H  # 88
-MINI_CHROME_W = 120       # pill padding + mic(26) + send(26) + conversation(26) icon buttons
+MINI_CHROME_W = 148       # pill padding + mic(26) + send(26) + conversation(26) + settings gear(26) icon buttons
 MINI_MIN_INPUT_PX = 80.0  # the empty pill starts ~200 px wide (a bit longer than the old 184)
 
 
@@ -728,8 +728,13 @@ class PopupChat(BaseHUD):
         self._mini_orb_job = None
         self._mini_orb_bg = BAR_SHADOW
         self._mini_frame = tk.Frame(self._main, bg=BAR)
+        self.mini_settings_btn = tk.Label(self._mini_frame, bg=BAR, bd=0, cursor="hand2")
+        self.mini_settings_btn.pack(side="right", padx=(2, 6))
+        self.mini_settings_btn.bind("<Button-1>", lambda _e: self._on_mini_settings_click())
+        self.mini_settings_btn.bind("<Enter>", lambda _e: self._set_mini_hover("settings", True))
+        self.mini_settings_btn.bind("<Leave>", lambda _e: self._set_mini_hover("settings", False))
         self._mini_chat_btn = tk.Label(self._mini_frame, bg=BAR, bd=0, cursor="hand2")
-        self._mini_chat_btn.pack(side="right", padx=(2, 6))
+        self._mini_chat_btn.pack(side="right", padx=(2, 0))
         self._mini_chat_btn.bind("<Button-1>", lambda _e: self._mini_open_chat())
         self._mini_chat_btn.bind("<Enter>", lambda _e: self._set_mini_hover("chat", True))
         self._mini_chat_btn.bind("<Leave>", lambda _e: self._set_mini_hover("chat", False))
@@ -746,6 +751,7 @@ class PopupChat(BaseHUD):
         self._mini_mic_hover = False
         self._mini_send_hover = False
         self._mini_chat_hover = False
+        self._mini_settings_hover = False
         self.mini_input_canvas = tk.Canvas(
             self._mini_frame, bg=BAR, highlightthickness=0, bd=0, height=28, cursor="xterm",
         )
@@ -965,6 +971,13 @@ class PopupChat(BaseHUD):
                 )
                 self._mini_chat_btn.configure(image=mcimg)
                 self._mini_chat_btn.image = mcimg
+                if getattr(self, "mini_settings_btn", None) is not None:
+                    mgimg = self._photo(
+                        f"minigear:{int(getattr(self, '_mini_settings_hover', False))}",
+                        lambda: bar_ui.gear_icon(26, pal, hover=bool(getattr(self, "_mini_settings_hover", False))),
+                    )
+                    self.mini_settings_btn.configure(image=mgimg)
+                    self.mini_settings_btn.image = mgimg
         except Exception:
             pass
         if getattr(self, "mini", False):
@@ -2051,9 +2064,16 @@ class PopupChat(BaseHUD):
             self._mini_mic_hover = bool(on)
         elif which == "chat":
             self._mini_chat_hover = bool(on)
+        elif which == "settings":
+            self._mini_settings_hover = bool(on)
         else:
             self._mini_send_hover = bool(on)
         self._paint_controls()
+
+    def _on_mini_settings_click(self) -> None:
+        """Gear in the tiny chat pill opens the in-app Settings screen (mini switches to expanded)."""
+        self._mini_settings_hover = False
+        self._open_settings()
 
     def _status_fg(self) -> str:
         return {

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from PIL import Image, ImageDraw
 
 _SS = 4
@@ -337,6 +339,41 @@ def chat_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.I
     for k in (-1, 0, 1):
         dx = cx + k * S * 0.125
         d.ellipse((dx - r, cy - r, dx + r, cy + r), fill=fill)
+    return _down(img, (s, s))
+
+
+def gear_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.Image:
+    """Circular settings button (8-tooth gear ring, RGB on the bar background; mini chat pill)."""
+    s = max(22, int(size))
+    ss = _SS
+    S = s * ss
+    img = Image.new("RGB", (S, S), pal["BAR"])
+    d = ImageDraw.Draw(img)
+    m = S * 0.08
+    if hover:
+        fill = mix(pal["BAR_HOVER"], pal["FG"], 0.06)
+        outline = mix(pal["BORDER"], pal["FG"], 0.18)
+        fg = mix(pal["DIM"], pal["FG"], 0.45)
+    else:
+        fill = pal["BAR_HOVER"]
+        outline = mix(pal["BORDER"], pal["FG"], 0.02)
+        fg = mix(pal["DIM"], pal["FG"], 0.26)
+    d.ellipse((m, m, S - m, S - m), fill=fill, outline=outline, width=max(ss, round(S * 0.035)))
+    cx = cy = S / 2.0
+    r_ring = S * 0.215
+    r_tip = S * 0.31
+    tooth_w = max(2 * ss, round(S * 0.115))
+    for i in range(8):
+        ang = i * math.pi / 4 + math.pi / 8
+        x1, y1 = cx + math.cos(ang) * r_ring, cy + math.sin(ang) * r_ring
+        x2, y2 = cx + math.cos(ang) * r_tip, cy + math.sin(ang) * r_tip
+        d.line((x1, y1, x2, y2), fill=fg, width=tooth_w)
+        rr = tooth_w / 2.0
+        d.ellipse((x2 - rr, y2 - rr, x2 + rr, y2 + rr), fill=fg)
+    r0 = S * 0.24
+    d.ellipse((cx - r0, cy - r0, cx + r0, cy + r0), fill=fg)
+    hole = S * 0.095
+    d.ellipse((cx - hole, cy - hole, cx + hole, cy + hole), fill=fill)
     return _down(img, (s, s))
 
 

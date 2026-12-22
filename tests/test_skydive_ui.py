@@ -423,10 +423,11 @@ def test_mini_pill_width_hugs_the_input():
     medium = mini_width_for_px(120)          # a short sentence
     long = mini_width_for_px(2000)           # capped at popup.mini_width
     voice = mini_width_for_px(0, voice=True)
-    assert MINI_CHROME_W == 120
-    assert empty == 200 and short == 200     # base pill: 16 px longer than the old 184, 6 px slimmer
+    # 4 icons now: mic + send + conversation + settings gear (26 px each, plus paddings)
+    assert MINI_CHROME_W == 148
+    assert empty == 228 and short == 228     # base pill still long enough for the placeholder + 4 icon buttons
     assert medium == MINI_CHROME_W + 136 and medium > empty
-    assert long == 420 and voice == 176
+    assert long == 420 and voice == 204
     assert mini_width_for_px(400, 520) > mini_width_for_px(400)  # max width is configurable
 
 

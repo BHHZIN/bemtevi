@@ -60,10 +60,10 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 **Close the terminal window and open it again** (so it learns the new path). If it still says `uv` is not recognized, run `uv tool update-shell` and reopen the terminal.
 
 ### Step 2 — Install bemtevi
-Paste this line. It downloads the ready-made release (v0.18.0):
+Paste this line. It downloads the ready-made release (v0.18.1):
 
 ```powershell
-uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.0/bemtevi-0.18.0-py3-none-any.whl"
+uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.1/bemtevi-0.18.1-py3-none-any.whl"
 ```
 
 Want the newest code from main instead?
@@ -198,7 +198,7 @@ The header also shows an engine pill (e.g. `OpenCode`). Click it and pick **Open
 If you pick **Hermes**, bemtevi **automatically finds** which Hermes profile is active (e.g. `operator`) and uses it. The profile appears in the status: `Hermes · folder · operator`.
 
 ### Settings inside the app (gear ⚙)
-In the chat bar, next to `⋯`, there is a gear **⚙**. Click it and **Settings** open **inside bemtevi itself** (no separate window): **Model**, **Safety & look**, **Integrations** (including the Hermes profile) and **Done**. Use **Next →** / **← Back** / **Save**; **Close** (or `Esc`) returns to the chat.
+In the chat bar, next to `⋯`, there is a gear **⚙** — and the tiny pill has the same gear next to the speech bubble 💬. Click it and **Settings** open **inside bemtevi itself** (no separate window): **Model**, **Safety & look**, **Integrations** (including the Hermes profile) and **Done**. Use **Next →** / **← Back** / **Save**; **Close** (or `Esc`) returns to the chat.
 
 What you save applies on the next turn (model, safety mode, Hermes profile, integrations). **Theme and language** apply when you close and reopen bemtevi.
 

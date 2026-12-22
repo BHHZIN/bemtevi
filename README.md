@@ -13,7 +13,13 @@ qualquer endpoint OpenAI-compatível).
 
 > 🐣 **Novo por aqui? Comece pelo tutorial explicado como se você tivesse 5 anos:** [`docs/tutorial-eli5.md`](docs/tutorial-eli5.md) · [English](docs/tutorial-eli5.en.md)
 >
-> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.0/bemtevi-0.18.0-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.1/bemtevi-0.18.1-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+
+## Novidades da v0.18.1 — engrenagem ⚙ também na pílula mini
+
+- **Pílula mini com engrenagem**: o chat minúsculo agora tem **⚙** à direita dos ícones — campo de texto · 🎤 microfone · ↑ enviar · 💬 conversa · **⚙ configurações**. Um clique na engrenagem abre as Configurações dentro do app (a pílula expande para a tela embutida; `Fechar`/`Esc` volta para a Conversa).
+- **Ícone vetorial**: `bar_ui.gear_icon(26)` desenha a engrenagem no mesmo estilo circular dos outros ícones, sem depender de fonte. Larguras da pílula ajustadas para 4 ícones (`MINI_CHROME_W` 148; base ~228 px; teto `popup.mini_width` = 420).
+- **Testes/versão**: ícone da engrenagem, nova largura da pílula e fluxo de abrir Configurações pela pílula mini no teste Tk; **289 testes passando**, wheel `bemtevi-0.18.1-py3-none-any.whl`.
 
 ## Novidades da v0.18.0 — Configurações dentro do app: engrenagem ⚙ na barra do chat
 

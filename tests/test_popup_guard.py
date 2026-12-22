@@ -212,10 +212,15 @@ def test_in_app_settings_from_gear_button_and_save(tmp_path, monkeypatch):
         p.root.update()
         assert not p._settings_open and p._settings_app is None
         assert p._composer.winfo_manager() == "pack" and p._drawer.winfo_manager() == "pack"
-        # Reopening from mini/collapsed switches to expanded and shows Settings; expand returns to chat.
+        # Reopening from the mini pill itself: the gear in the tiny chat bar opens Settings; expand returns to chat.
         p._enter_mini(first=True)
         p.root.update()
-        p._open_settings()
+        assert p.mini_settings_btn is not None and p.mini_settings_btn.winfo_manager() == "pack"
+        assert p.mini_settings_btn.winfo_reqwidth() == 26 and p.mini_settings_btn.winfo_reqheight() == 26
+        p._set_mini_open(True)
+        p.root.update()
+        assert p._mini_open
+        p.mini_settings_btn.event_generate("<Button-1>")
         p.root.update()
         assert p.expanded and not p.mini and p._settings_open
         p._show(expand=True)

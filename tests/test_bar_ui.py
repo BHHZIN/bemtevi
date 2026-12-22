@@ -237,6 +237,27 @@ def test_cli_shortcut_and_app_command():
     assert "bemtevi_app" in cmd and "MCP App" in cmd and "$ARGUMENTS" in cmd
 
 
+def test_gear_icon_draws_a_circular_settings_button():
+    from bemtevi import bar_ui
+    from bemtevi.ui import palette
+
+    pal = palette("midnight")
+    gear = bar_ui.gear_icon(26, pal)
+    chat = bar_ui.chat_icon(26, pal)
+    assert gear.size == (26, 26) and chat.size == (26, 26)
+    assert gear.tobytes() != chat.tobytes()
+    # lit gear pixels around the hub (inside the circular button, away from the dark fill)
+    lit = 0
+    for y in range(4, 22):
+        for x in range(4, 22):
+            r, g, b = gear.getpixel((x, y))
+            if r > 90 and g > 95 and b > 105:
+                lit += 1
+    assert lit >= 40
+    hover = bar_ui.gear_icon(26, pal, hover=True)
+    assert hover.tobytes() != gear.tobytes()
+
+
 def test_gear_pill_renders_real_glyph():
     from bemtevi import bar_ui
     from bemtevi.ui import palette

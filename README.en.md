@@ -13,7 +13,13 @@ any OpenAI-compatible endpoint).
 
 > 🐣 **New here? Start with the tutorial explained like you are five:** [`docs/tutorial-eli5.en.md`](docs/tutorial-eli5.en.md) · [Português](docs/tutorial-eli5.md)
 >
-> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.0/bemtevi-0.18.0-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+> **In 30 seconds:** install with `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.18.1/bemtevi-0.18.1-py3-none-any.whl"`, run `bemtevi onboard` (pick model/key), create the icon with `bemtevi shortcut --desktop`, and click **bemtevi** on your Desktop. Type what you want — it looks at the screen, clicks, types and answers on screen.
+
+## v0.18.1 — gear ⚙ in the mini pill too
+
+- **Mini pill with a gear**: the tiny chat now has **⚙** on the right of its icons — text field · 🎤 mic · ↑ send · 💬 chat · **⚙ settings**. Clicking the gear opens Settings inside the app (the pill expands into the embedded screen; `Close`/`Esc` returns to the chat).
+- **Vector icon**: `bar_ui.gear_icon(26)` draws the gear in the same circular style as the other icons, no font dependency. Pill widths adjusted for 4 icons (`MINI_CHROME_W` 148; base ~228 px; cap `popup.mini_width` = 420).
+- **Tests/version**: gear icon, new pill widths and the mini-pill Settings flow in the Tk test; **289 tests passing**, wheel `bemtevi-0.18.1-py3-none-any.whl`.
 
 ## v0.18.0 — Settings inside the app: a gear ⚙ in the chat bar
 

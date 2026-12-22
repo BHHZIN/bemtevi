@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.18.1 — engrenagem ⚙ também na pílula mini (chat minúsculo)
+
+- **`popup.py`**: novo botão de engrenagem na pílula mini (`mini_settings_btn`), à direita dos ícones existentes — ordem visual: campo de texto, microfone, enviar, conversa 💬, **⚙**. `MINI_CHROME_W` sobe de 120 para 148 (4 ícones de 26 px + paddings): pílula vazia ~228 px (antes 200), texto médio 284, voz 204, teto continua `popup.mini_width` (420). Hover próprio (`_mini_settings_hover`, ramo `settings` em `_set_mini_hover`), ícone pintado em `_paint_controls` com `bar_ui.gear_icon(26, ...)`, clique via `_on_mini_settings_click()` chama `_open_settings()` — a pílula mini expande e abre a tela de Configurações embutida; `Fechar`/`Esc` ou `expand` voltam para a Conversa.
+- **`bar_ui.py`**: `gear_icon(size, pal, hover)` desenha uma engrenagem vetorial (8 dentes, anel e furo) dentro do mesmo botão circular dos ícones de microfone/enviar/conversa, sem depender de fonte (funciona em qualquer Windows).
+- **Testes/versão**: novo `test_gear_icon_draws_a_circular_settings_button` (26×26, pixels acesos, hover diferente); `test_mini_pill_width_hugs_the_input` atualizado para as novas larguras (148/228/284/420/204); `test_in_app_settings_from_gear_button_and_save` agora abre as Configurações clicando na engrenagem da pílula mini (`_set_mini_open(True)` → clique → expandida com Settings) e confere `expand` de volta à Conversa; **289 testes passando**, `ruff` limpo; versão 0.18.1 em pacote/plugins; wheel `bemtevi-0.18.1-py3-none-any.whl`. Verificado ao vivo em popup de debug: pílula mini com `Digite…` + 🎤 + ↑ + 💬 + ⚙.
+
 ## v0.18.0 — Configurações dentro do app: engrenagem ⚙ na barra do chat
 
 - **Engrenagem na barra do chat (`popup.py`, `bar_ui.py`)**: novo botão `⚙` (pílula 28×28) no cabeçalho da Conversa ao lado do `⋯` (ordem: velocidade, motor, Conversa/Recolher, ⚙, ⋯); clique abre as Configurações dentro da própria janela do bemtevi. `bar_ui.pill_surface` desenha `⚙` com a Segoe UI Symbol (`seguisym.ttf`), porque Segoe UI/Segoe UI Bold não têm o glifo U+2699 (evita quadradinho/tofu).
