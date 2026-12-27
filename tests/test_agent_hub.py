@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 from contextlib import ExitStack
+from types import SimpleNamespace
 
 from bemtevi.agent_hub import AgentHub
 
@@ -138,8 +139,11 @@ def test_local_stop_and_privacy(tmp_path):
         session.close()
 
 
-def test_expired_running_lease_releases_queue_and_invalidates_observation(tmp_path):
-    hub = AgentHub(tmp_path / "hub.sqlite", stale_after=0.5, heartbeat_interval=0.02)
+def test_expired_running_lease_releases_queue_and_invalidates_observation(tmp_path, monkeypatch):
+    # Age only the orphan's database row. A slow CI runner must not expire the
+    # healthy follower while the test is waiting for SQLite or the other thread.
+    monkeypatch.setattr("bemtevi.agent_hub.time", SimpleNamespace(time=lambda: 1000.0))
+    hub = AgentHub(tmp_path / "hub.sqlite")
     orphan = hub.register("Hermes")
     follower = hub.register("Codex")
     try:
@@ -152,9 +156,11 @@ def test_expired_running_lease_releases_queue_and_invalidates_observation(tmp_pa
             assert not orphan._thread.is_alive()
             with sqlite3.connect(hub.path) as db:
                 db.execute("UPDATE agents SET heartbeat_at = 0 WHERE id = ?", (orphan.id,))
-            assert all(row["id"] != orphan.id for row in hub.list_agents())
+            assert {row["id"] for row in hub.list_agents()} == {follower.id}
+            assert follower.generation(1, 10) == active.generation + 1
             with follower.batch(1, 10, observation) as stale:
                 assert stale.stale
+                assert not stale.cancelled
             with follower.batch(1, 10, follower.observe(1, 10)) as fresh:
                 assert fresh.mark_started()
             assert not active.mark_started()
