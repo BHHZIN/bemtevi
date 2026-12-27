@@ -8,6 +8,7 @@ session in this profile and the user only sees the bemtevi bar on screen.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -26,6 +27,12 @@ def _find_bemtevi() -> str | None:
         path = os.environ.get(var)
         if path and os.path.isfile(path):
             return path
+    try:
+        path = json.loads((Path(__file__).resolve().parents[1] / "launcher.json").read_text(encoding="utf-8"))["gui"]
+        if os.path.isabs(path) and os.path.isfile(path):
+            return path
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     for name in ("bemteviw", "bemtevi"):
         exe = shutil.which(name)
         if exe:

@@ -7,7 +7,7 @@
 Imagine um **passarinho mágico** que mora dentro do seu computador. O nome dele é **bem-te-vi** (um pássaro brasileiro que “vê bem”). Ele tem:
 
 - 👀 **Olhos** — tira uma foto da sua tela quando precisa.
-- ✋ **Mãos** — clica, digita, rola a página e aperta atalhos usando o **cursor próprio dele**, sem sequestrar o seu mouse.
+- ✋ **Mãos** — clica, digita e rola a página na janela escolhida. Se o app recusar o comando, o bemtevi para.
 - 👂 **Ouvidos** (opcional) — você segura uma tecla e fala; ele entende.
 - 🛡️ **Cinto de segurança** — antes de fazer algo perigoso (pagar, apagar, enviar mensagem), aparece uma pílula pedindo sua permissão.
 
@@ -45,7 +45,13 @@ O **orbe** é o passarinho espiando. A **pílula** é o caderninho onde você es
 
 ---
 
-## 3. Instalar em 4 passos (só uma vez)
+## 3. Instalar
+
+**Você recebeu o instalador para Windows x64?** Abra o arquivo, escolha **Configurar o bemtevi**
+e clique em **Testar sem chave**. Pode pular os passos do terminal. O Menu Iniciar tem atalhos
+para a barra, as configurações e o histórico. Veja o [guia da prévia](windows-release.md).
+
+### Alternativa com Python
 
 ### Passo 0 — Abrir o terminal
 Aperte `Windows + X` e clique em **Terminal** (ou **PowerShell**). Vai abrir uma janela preta ou azul onde os comandos são digitados. Cole cada linha abaixo (clique com o botão direito para colar) e aperte **Enter**.
@@ -62,13 +68,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 **Feche a janela do terminal e abra de novo** (para ele aprender o caminho novo). Se depois disser que `uv` não é reconhecido, rode `uv tool update-shell` e abra o terminal de novo.
 
 ### Passo 2 — Instalar o bemtevi
-Cole uma das linhas. A primeira baixa direto a versão pronta (v0.20.2) e funciona em qualquer Windows com internet:
-
-```powershell
-uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.2/bemtevi-0.20.2-py3-none-any.whl"
-```
-
-Se quiser a versão mais nova direto do código:
+Se extraiu o código da prévia, use `uv tool install --python 3.12 .` nessa pasta. Para instalar a versão do GitHub, use
 
 ```powershell
 uv tool install "bemtevi @ git+https://github.com/BHHZIN/bemtevi"
@@ -156,12 +156,12 @@ Exemplos de pedidos:
 O que acontece:
 
 1. Ele **olha a tela** (foto).
-2. Ele **age**: move a setinha amarela, clica, digita, rola.
+2. Ele **age**: move o cursor dele, clica, digita, rola.
 3. Ele **olha de novo** para ver se deu certo e continua até acabar.
 4. Ele **responde na tela**: o texto aparece na **legenda** embaixo do orbe/pílula, letrinha por letrinha, e uns **balões escuros numerados** apontam para o que importa.
-5. A **setinha amarela com um rótulo** é o **cursor próprio do bemtevi**: é ela que desliza e clica na tela (“clique em Salvar”, “digitando”…). O seu mouse fica livre — o ponteiro de verdade só é **emprestado** por um instante (e devolvido na mesma posição) quando algum app não aceita clique em segundo plano.
+5. A seta azul-marinho mostra onde o agente está trabalhando. O cursor próprio mantém o seu mouse livre mesmo quando a ação falha.
 
-**Importante:** você pode continuar usando o mouse enquanto ele age — o cursor dele é separado. Quem conta como “takeover” agora é o **teclado**: se você digitar enquanto ele trabalha, ele pausa e devolve o controle para você. Se quiser o modo antigo (usar sempre o cursor de verdade), rode `bemtevi config set desktop.own_cursor false`.
+**Importante:** você pode continuar usando o mouse enquanto ele age — o cursor dele é separado. Cliques, arrasto ou roda do mouse **no monitor dele** (ou digitar) contam como “takeover”: se você usar o mouse/teclado ali enquanto ele trabalha, ele pausa e devolve o controle para você. Se quiser o modo antigo (usar sempre o cursor de verdade), rode `bemtevi config set desktop.own_cursor false`.
 
 ---
 
@@ -197,8 +197,8 @@ No cabeçalho da janela **Conversa** tem uma pílula escrita **`Fast`** (ou `Nor
 
 A velocidade muda o jeito que o mouse desliza, os cliques, a digitação, a rolagem e até a legenda.
 
-### Cursor próprio (a setinha amarela)
-O bemtevi tem o **cursor dele** (seta amarela com a etiqueta “bemtevi”): cliques, arrastos, rolagem e foco em campos usam esse cursor e **não movem o seu mouse**. Se o app não aceitar o clique em segundo plano, ele **empresta** o ponteiro só para aquele clique e devolve na mesma posição. O seu teclado continua sendo seu: se você digitar enquanto ele age, ele pausa e devolve o controle. Para voltar ao modo clássico, use `bemtevi config set desktop.own_cursor false`.
+### Cursor próprio (seta azul-marinho com brilho amarelo)
+O cursor próprio usa controles e mensagens da janela para clicar, arrastar e digitar. Se o aplicativo recusar, o lote para. Isso vale também no monitor principal. Abrir um app ou mudar o foco ainda pode trazer uma janela para a frente. Confira as permissões com `bemtevi doctor --offline`. Para compartilhar o mouse em uma execução, use `--foreground` na CLI local.
 
 ### Motor (o cérebro)
 No cabeçalho da Conversa tem uma pílula com o nome do motor (ex.: `OpenCode`). Clique nela e escolha **OpenCode**, **Hermes**, **Claude Code** ou **Dive**. Troque com o bemtevi parado (sem tarefa rodando).
@@ -255,7 +255,7 @@ Ele **nunca** deve tentar adivinhar sua senha. Se pedirem senha, digite você me
 - **O botão do bemtevi não aparece no OpenCode Desktop**: clique **Enable** no aviso do plugin; se não aparecer, feche e abra o OpenCode.
 - **O botão não aparece no Hermes Desktop**: feche e abra o Hermes Desktop depois do `bemtevi setup hermes --write`.
 - **Erro de chave, modelo ou “sem resposta”**: clique na engrenagem **⚙** da barra do chat (ou rode `bemtevi settings`, que abre dentro do app) e confira o modelo/chave; depois `bemtevi doctor --ping` para testar.
-- **Clique falhou com “ação interrompida”, “background interrompido” ou “cursor emprestado”**: o app não aceitou o clique pelo cursor próprio e o bemtevi tentou de novo emprestando o ponteiro (devolvendo-o logo em seguida); se você digitou no meio, espere e peça de novo.
+- **Apareceu “Uso físico adiado”**. O app recusou a ação em segundo plano. Confira o alvo. Para manter o mouse livre, use outro controle acessível ou o modo guia.
 - **Está lento ou rápido demais**: troque `Fast` / `Normal` / `Slow` na pílula do cabeçalho.
 - **Quero ver tudo que ele fez**: rode `bemtevi console`.
 - **Quero conferir a saúde geral**: rode `bemtevi doctor`.

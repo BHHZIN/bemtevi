@@ -1,0 +1,446 @@
+{
+  "benchmark": "bemtevi-reflex-bench",
+  "version": "0.22.0",
+  "date": "2026-12-22T23:17:55-0300",
+  "model": "opencode-go:deepseek-v4.1-flash",
+  "planner_spec": "opencode-go:deepseek-v4.1-flash",
+  "profile_models": {
+    "dive": "dive"
+  },
+  "profiles": {
+    "before": "v0.20.2 behaviour: old mode prompt + old OpenCode plugin, model default effort, no context slimming, first bemtevi_observe turn",
+    "after": "v0.22.0 defaults: current prompt + plugin, --variant low, context slimming (keep 2 tools, 700 chars), pre-observed screen attached at prompt (no first observe turn), current observe hint",
+    "fast": "after + planner model opencode-go/deepseek-v4.1-flash-fast (fastest vision TTFT in the model matrix)",
+    "dive": "bemtevi embedded Dive loop (python -m bemtevi run --json): embedded planner/executor, metrics from run journal + server completion"
+  },
+  "tasks": {
+    "seq": {
+      "title": "Ordem crescente",
+      "goal": "Na janela \"Reflex Bench\" aberta, clique nos botões de número em ordem crescente (do menor para o maior) e depois clique em CONCLUIR."
+    },
+    "form": {
+      "title": "Formulário",
+      "goal": "Na janela \"Reflex Bench\" aberta, preencha o formulário exatamente assim: Nome = Bemtevi, Código = 4821, Cidade = Curitiba. Depois clique em ENVIAR."
+    },
+    "pick": {
+      "title": "Marque as frutas",
+      "goal": "Na janela \"Reflex Bench\" aberta, marque todos os botões que são frutas (e só as frutas) e depois clique em CONFIRMAR."
+    }
+  },
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "opencode": "1.19.6",
+    "browser": "brave.exe",
+    "monitor": {
+      "device": "\\\\.\\DISPLAY2",
+      "height": 1080,
+      "is_primary": false,
+      "left": -1920,
+      "name": "Generic PnP Monitor",
+      "top": 0,
+      "width": 1920,
+      "unique_id": ""
+    },
+    "opencode_db": "%USERPROFILE%\\.local\\share\\opencode\\opencode.db",
+    "duration_s": 67.7
+  },
+  "runs": [
+    {
+      "task": "seq",
+      "profile": "dive",
+      "trial": 0,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 28.83,
+      "engine_s": 32.21,
+      "steps": 8,
+      "tool_calls": 24,
+      "action_response_ms": [
+        2138.0,
+        2128.0,
+        1801.0,
+        2594.0,
+        3835.0,
+        2516.0
+      ],
+      "ttft_ms": [
+        1792.0,
+        3349.0,
+        2138.0,
+        2128.0,
+        1801.0,
+        2594.0,
+        3835.0,
+        2516.0
+      ],
+      "reasoning_ms": [],
+      "tool_ms": [
+        658.0,
+        800.0,
+        800.0,
+        29.0,
+        800.0,
+        629.0,
+        300.0,
+        617.0,
+        300.0,
+        0.0,
+        504.0,
+        400.0,
+        504.0,
+        400.0,
+        504.0,
+        400.0,
+        503.0,
+        400.0,
+        504.0,
+        400.0,
+        503.0,
+        0.0,
+        529.0,
+        0.0
+      ],
+      "first_action_ms": 1792.0,
+      "tokens": {
+        "input": 23692,
+        "output": 587,
+        "reasoning": 466,
+        "cache_read": 10752,
+        "cache_write": 0
+      },
+      "context_end_tokens": 3853,
+      "error": "",
+      "session_id": "",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "metrics_source": "dive_journal",
+      "dive_status": "done",
+      "dive_summary": "Pronto! Cliquei nos números em ordem crescente (3, 7, 11, 15, 19, 28, 35, 42) e concluí — a tela mostra 'Concluído!'.",
+      "run_dir": "%LOCALAPPDATA%\\bemtevi\\runs\\20261222-231650-na-janela-reflex-bench-abert",
+      "preobserve": false,
+      "preobs_capture_ms": null,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "turn": 1,
+          "lines": 2,
+          "ttft_ms": 1792.0,
+          "total_ms": 3278.0,
+          "first_action_ms": 1792.0
+        },
+        {
+          "turn": 2,
+          "lines": 1,
+          "ttft_ms": 3349.0,
+          "total_ms": 4152.0
+        },
+        {
+          "turn": 3,
+          "lines": 2,
+          "ttft_ms": 2138.0,
+          "total_ms": 2997.0,
+          "action_response_ms": 2138.0
+        },
+        {
+          "turn": 4,
+          "lines": 5,
+          "ttft_ms": 2128.0,
+          "total_ms": 4030.0,
+          "action_response_ms": 2128.0
+        },
+        {
+          "turn": 5,
+          "lines": 11,
+          "ttft_ms": 1801.0,
+          "total_ms": 7032.0,
+          "action_response_ms": 1801.0
+        },
+        {
+          "turn": 6,
+          "lines": 1,
+          "ttft_ms": 2594.0,
+          "total_ms": 2597.0,
+          "action_response_ms": 2594.0
+        },
+        {
+          "turn": 7,
+          "lines": 1,
+          "ttft_ms": 3835.0,
+          "total_ms": 4405.0,
+          "action_response_ms": 3835.0
+        },
+        {
+          "turn": 8,
+          "lines": 1,
+          "ttft_ms": 2516.0,
+          "total_ms": 2519.0,
+          "action_response_ms": 2516.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "form",
+      "profile": "dive",
+      "trial": 0,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 8.75,
+      "engine_s": 12.13,
+      "steps": 3,
+      "tool_calls": 8,
+      "action_response_ms": [
+        1693.0,
+        2749.0
+      ],
+      "ttft_ms": [
+        5750.0,
+        1693.0,
+        2749.0
+      ],
+      "reasoning_ms": [],
+      "tool_ms": [
+        83.0,
+        97.0,
+        27.0,
+        57.0,
+        26.0,
+        110.0,
+        616.0,
+        0.0
+      ],
+      "first_action_ms": 5750.0,
+      "tokens": {
+        "input": 9261,
+        "output": 653,
+        "reasoning": 569,
+        "cache_read": 3072,
+        "cache_write": 0
+      },
+      "context_end_tokens": 3184,
+      "error": "",
+      "session_id": "",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "metrics_source": "dive_journal",
+      "dive_status": "done",
+      "dive_summary": "Formulário preenchido e enviado: Nome Bemtevi, Código 4821, Cidade Curitiba. A tela mostra 'Concluído!'.",
+      "run_dir": "%LOCALAPPDATA%\\bemtevi\\runs\\20261222-231725-na-janela-reflex-bench-abert",
+      "preobserve": false,
+      "preobs_capture_ms": null,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "turn": 1,
+          "lines": 6,
+          "ttft_ms": 5750.0,
+          "total_ms": 6236.0,
+          "first_action_ms": 5750.0
+        },
+        {
+          "turn": 2,
+          "lines": 1,
+          "ttft_ms": 1693.0,
+          "total_ms": 2335.0,
+          "action_response_ms": 1693.0
+        },
+        {
+          "turn": 3,
+          "lines": 1,
+          "ttft_ms": 2749.0,
+          "total_ms": 2752.0,
+          "action_response_ms": 2749.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "pick",
+      "profile": "dive",
+      "trial": 0,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 11.45,
+      "engine_s": 15.78,
+      "steps": 2,
+      "tool_calls": 9,
+      "action_response_ms": [
+        3680.0
+      ],
+      "ttft_ms": [
+        7220.0,
+        3680.0
+      ],
+      "reasoning_ms": [],
+      "tool_ms": [
+        565.0,
+        504.0,
+        504.0,
+        504.0,
+        504.0,
+        504.0,
+        504.0,
+        504.0,
+        0.0
+      ],
+      "first_action_ms": 7220.0,
+      "tokens": {
+        "input": 6310,
+        "output": 1203,
+        "reasoning": 1096,
+        "cache_read": 1536,
+        "cache_write": 0
+      },
+      "context_end_tokens": 3388,
+      "error": "",
+      "session_id": "",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "metrics_source": "dive_journal",
+      "dive_status": "done",
+      "dive_summary": "Marquei todas as frutas (maçã, uva, banana, laranja, abacaxi, manga e pera), deixei os legumes e verduras de fora e confirmei. A tela mostrou 'Concluído!'.",
+      "run_dir": "%LOCALAPPDATA%\\bemtevi\\runs\\20261222-231739-na-janela-reflex-bench-abert",
+      "preobserve": false,
+      "preobs_capture_ms": null,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "turn": 1,
+          "lines": 8,
+          "ttft_ms": 7220.0,
+          "total_ms": 11502.0,
+          "first_action_ms": 7220.0
+        },
+        {
+          "turn": 2,
+          "lines": 1,
+          "ttft_ms": 3680.0,
+          "total_ms": 3683.0,
+          "action_response_ms": 3680.0
+        }
+      ],
+      "returncode": 0
+    }
+  ],
+  "summary": {
+    "dive": {
+      "runs": 3,
+      "successes": 3,
+      "success_rate": 1.0,
+      "task_time_s": {
+        "n": 3,
+        "p50": 11.4,
+        "mean": 16.3,
+        "min": 8.8,
+        "max": 28.8
+      },
+      "engine_s": {
+        "n": 3,
+        "p50": 15.8,
+        "mean": 20.0,
+        "min": 12.1,
+        "max": 32.2
+      },
+      "action_response_ms": {
+        "n": 9,
+        "p50": 2516.0,
+        "mean": 2570.4,
+        "min": 1693.0,
+        "max": 3835.0
+      },
+      "ttft_ms": {
+        "n": 13,
+        "p50": 2594.0,
+        "mean": 3172.7,
+        "min": 1693.0,
+        "max": 7220.0
+      },
+      "reasoning_ms": {
+        "n": 0,
+        "p50": null,
+        "mean": null,
+        "min": null,
+        "max": null
+      },
+      "tool_ms": {
+        "n": 41,
+        "p50": 503.0,
+        "mean": 380.3,
+        "min": 0.0,
+        "max": 800.0
+      },
+      "steps_mean": 4.33,
+      "tool_calls_mean": 13.67,
+      "tokens_total": {
+        "input": 39263,
+        "output": 2443,
+        "reasoning": 2131,
+        "cache_read": 15360,
+        "cache_write": 0
+      },
+      "reasoning_tokens_total": 2131,
+      "output_tokens_total": 2443,
+      "context_end_tokens_p50": 3388.0,
+      "per_task": {
+        "seq": {
+          "success": [
+            true
+          ],
+          "task_time_s": [
+            28.83
+          ],
+          "steps": [
+            8
+          ],
+          "action_response_ms": {
+            "n": 6,
+            "p50": 2327.0,
+            "mean": 2502.0,
+            "min": 1801.0,
+            "max": 3835.0
+          }
+        },
+        "form": {
+          "success": [
+            true
+          ],
+          "task_time_s": [
+            8.75
+          ],
+          "steps": [
+            3
+          ],
+          "action_response_ms": {
+            "n": 2,
+            "p50": 2221.0,
+            "mean": 2221.0,
+            "min": 1693.0,
+            "max": 2749.0
+          }
+        },
+        "pick": {
+          "success": [
+            true
+          ],
+          "task_time_s": [
+            11.45
+          ],
+          "steps": [
+            2
+          ],
+          "action_response_ms": {
+            "n": 1,
+            "p50": 3680.0,
+            "mean": 3680.0,
+            "min": 3680.0,
+            "max": 3680.0
+          }
+        }
+      }
+    }
+  },
+  "micro_caption": null,
+  "micro_cursor": null,
+  "notes": "Small local A/B (same model, same deterministic tasks, fresh session per run). action_response_ms = previous tool result end -> next tool call start (model sees new screen info and acts); task_time_s = engine launch -> local app verifies completion; not directly comparable to OpenAI's closed OSWorld 2.1/Skydive numbers. The dive profile runs bemtevi's embedded Dive loop (`python -m bemtevi run --json`) and is measured from the run journal plus server-verified completion (metrics_source='dive_journal'): task_time_s is still server done_at - launch; steps/tool_calls/tool_ms/tokens/ttft_ms come from planner_turn/command events; action_response_ms approximates new-screen -> first action with each planner_turn.first_action_ms (from the turn's request start; first turn excluded, reported as first_action_ms); reasoning_ms is not separately logged (empty); tokens come from run_end usage when present, otherwise summed from planner_turn usage."
+}

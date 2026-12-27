@@ -1,0 +1,507 @@
+{
+  "benchmark": "bemtevi-vs-freefall",
+  "schema_version": "0.1.0",
+  "fake": false,
+  "date": "2026-12-23T11:55:14-0300",
+  "environment": {
+    "os": "Windows 11",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "model": "opencode-go/deepseek-v4.1-flash-fast",
+    "date": "2026-12-23T11:55:14-0300",
+    "commit": "6d3d1b2"
+  },
+  "model": {
+    "requested": "opencode-go/deepseek-v4.1-flash-fast",
+    "adapters": {
+      "bemtevi": {
+        "requested": "opencode-go/deepseek-v4.1-flash-fast",
+        "resolved": "opencode-go/deepseek-v4.1-flash-fast",
+        "normalized": "opencode-go/deepseek-v4.1-flash-fast",
+        "source": "requested --model (written into the isolated OpenCode profile)"
+      },
+      "freefall": {
+        "requested": "opencode-go/deepseek-v4.1-flash-fast",
+        "resolved": "",
+        "normalized": "",
+        "source": "unknown (no model in freefall.config.json and no {model} in the command)"
+      }
+    },
+    "match": true
+  },
+  "tasks": {
+    "seq": {
+      "title": "Ordem crescente",
+      "goal": "Na janela \"Reflex Bench\" aberta, clique nos botões de número em ordem crescente (do menor para o maior) e depois clique em CONCLUIR."
+    },
+    "form": {
+      "title": "Formulário",
+      "goal": "Na janela \"Reflex Bench\" aberta, preencha o formulário exatamente assim: Nome = Bemtevi, Código = 4821, Cidade = Curitiba. Depois clique em ENVIAR."
+    },
+    "pick": {
+      "title": "Marque as frutas",
+      "goal": "Na janela \"Reflex Bench\" aberta, marque todos os botões que são frutas (e só as frutas) e depois clique em CONFIRMAR."
+    }
+  },
+  "adapters": {
+    "bemtevi": {
+      "available": true,
+      "detail": ""
+    },
+    "freefall": {
+      "available": false,
+      "detail": "freefall not installed"
+    }
+  },
+  "refused": null,
+  "trials": 1,
+  "results": [
+    {
+      "adapter": "bemtevi",
+      "task": "seq",
+      "trial": 0,
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "success": true,
+      "time_s": 37.92,
+      "action_response_ms": [
+        3127.0,
+        2691.0,
+        2090.0,
+        2774.0,
+        2730.0,
+        2344.0,
+        2445.0,
+        2023.0,
+        2632.0
+      ],
+      "model_calls": 10,
+      "tool_calls": 10,
+      "cost_usd": null,
+      "transcript": [
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1101.0,
+          "reasoning_ms": 1316.0,
+          "step_start": 1798037563165.0,
+          "first_tool_start": 1798037564743.0,
+          "last_tool_end": 1798037565844.0,
+          "first_action_ms": 6533.7
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 300.0,
+          "reasoning_ms": 873.0,
+          "step_start": 1798037567691.0,
+          "first_tool_start": 1798037568971.0,
+          "last_tool_end": 1798037569271.0,
+          "action_response_ms": 3127.0,
+          "ttft_ms": 1847.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 944.0,
+          "reasoning_ms": 466.0,
+          "step_start": 1798037571092.0,
+          "first_tool_start": 1798037571962.0,
+          "last_tool_end": 1798037572906.0,
+          "action_response_ms": 2691.0,
+          "ttft_ms": 1821.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 953.0,
+          "reasoning_ms": 553.0,
+          "step_start": 1798037574339.0,
+          "first_tool_start": 1798037574996.0,
+          "last_tool_end": 1798037575949.0,
+          "action_response_ms": 2090.0,
+          "ttft_ms": 1433.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2919.0,
+          "reasoning_ms": 549.0,
+          "step_start": 1798037577866.0,
+          "first_tool_start": 1798037578723.0,
+          "last_tool_end": 1798037581642.0,
+          "action_response_ms": 2774.0,
+          "ttft_ms": 1917.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 995.0,
+          "reasoning_ms": 272.0,
+          "step_start": 1798037583853.0,
+          "first_tool_start": 1798037584372.0,
+          "last_tool_end": 1798037585367.0,
+          "action_response_ms": 2730.0,
+          "ttft_ms": 2211.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1607.0,
+          "reasoning_ms": 280.0,
+          "step_start": 1798037587339.0,
+          "first_tool_start": 1798037587711.0,
+          "last_tool_end": 1798037589318.0,
+          "action_response_ms": 2344.0,
+          "ttft_ms": 1972.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1966.0,
+          "reasoning_ms": 200.0,
+          "step_start": 1798037591397.0,
+          "first_tool_start": 1798037591763.0,
+          "last_tool_end": 1798037593729.0,
+          "action_response_ms": 2445.0,
+          "ttft_ms": 2079.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1533.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1798037595658.0,
+          "first_tool_start": 1798037595752.0,
+          "last_tool_end": 1798037597285.0,
+          "action_response_ms": 2023.0,
+          "ttft_ms": 1929.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 166.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1798037599526.0,
+          "first_tool_start": 1798037599917.0,
+          "last_tool_end": 1798037600083.0,
+          "action_response_ms": 2632.0,
+          "ttft_ms": 2241.0
+        }
+      ],
+      "error": "",
+      "metrics_source": "",
+      "session_id": "session-047"
+    },
+    {
+      "adapter": "freefall",
+      "task": "seq",
+      "trial": 0,
+      "model": "opencode-go/deepseek-v4.1-flash-fast",
+      "success": false,
+      "time_s": null,
+      "action_response_ms": [],
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": null,
+      "transcript": [],
+      "error": "",
+      "skipped": "freefall not installed"
+    },
+    {
+      "adapter": "bemtevi",
+      "task": "form",
+      "trial": 0,
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "success": true,
+      "time_s": 21.65,
+      "action_response_ms": [
+        2332.0,
+        3557.0,
+        2964.0,
+        2693.0
+      ],
+      "model_calls": 5,
+      "tool_calls": 5,
+      "cost_usd": null,
+      "transcript": [
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2386.0,
+          "reasoning_ms": 1285.0,
+          "step_start": 1798037614141.0,
+          "first_tool_start": 1798037615659.0,
+          "last_tool_end": 1798037618045.0,
+          "first_action_ms": 5667.3
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1801.0,
+          "reasoning_ms": 826.0,
+          "step_start": 1798037619297.0,
+          "first_tool_start": 1798037620377.0,
+          "last_tool_end": 1798037622178.0,
+          "action_response_ms": 2332.0,
+          "ttft_ms": 1252.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2668.0,
+          "reasoning_ms": 1518.0,
+          "step_start": 1798037623840.0,
+          "first_tool_start": 1798037625735.0,
+          "last_tool_end": 1798037628403.0,
+          "action_response_ms": 3557.0,
+          "ttft_ms": 1662.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1627.0,
+          "reasoning_ms": 226.0,
+          "step_start": 1798037630880.0,
+          "first_tool_start": 1798037631367.0,
+          "last_tool_end": 1798037632994.0,
+          "action_response_ms": 2964.0,
+          "ttft_ms": 2477.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 139.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1798037635049.0,
+          "first_tool_start": 1798037635687.0,
+          "last_tool_end": 1798037635826.0,
+          "action_response_ms": 2693.0,
+          "ttft_ms": 2055.0
+        }
+      ],
+      "error": "",
+      "metrics_source": "",
+      "session_id": "session-048"
+    },
+    {
+      "adapter": "freefall",
+      "task": "form",
+      "trial": 0,
+      "model": "opencode-go/deepseek-v4.1-flash-fast",
+      "success": false,
+      "time_s": null,
+      "action_response_ms": [],
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": null,
+      "transcript": [],
+      "error": "",
+      "skipped": "freefall not installed"
+    },
+    {
+      "adapter": "bemtevi",
+      "task": "pick",
+      "trial": 0,
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "success": true,
+      "time_s": 55.26,
+      "action_response_ms": [
+        6448.0,
+        6370.0,
+        4455.0,
+        8701.0,
+        9593.0,
+        3280.0
+      ],
+      "model_calls": 7,
+      "tool_calls": 7,
+      "cost_usd": null,
+      "transcript": [
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1681.0,
+          "reasoning_ms": 315.0,
+          "step_start": 1798037651075.0,
+          "first_tool_start": 1798037651487.0,
+          "last_tool_end": 1798037653168.0,
+          "first_action_ms": 4891.8
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1314.0,
+          "reasoning_ms": 164.0,
+          "step_start": 1798037659363.0,
+          "first_tool_start": 1798037659616.0,
+          "last_tool_end": 1798037660930.0,
+          "action_response_ms": 6448.0,
+          "ttft_ms": 6195.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2324.0,
+          "reasoning_ms": 385.0,
+          "step_start": 1798037666722.0,
+          "first_tool_start": 1798037667300.0,
+          "last_tool_end": 1798037669624.0,
+          "action_response_ms": 6370.0,
+          "ttft_ms": 5792.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1420.0,
+          "reasoning_ms": 1491.0,
+          "step_start": 1798037672462.0,
+          "first_tool_start": 1798037674079.0,
+          "last_tool_end": 1798037675499.0,
+          "action_response_ms": 4455.0,
+          "ttft_ms": 2838.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 7693.0,
+          "reasoning_ms": 1102.0,
+          "step_start": 1798037682816.0,
+          "first_tool_start": 1798037684200.0,
+          "last_tool_end": 1798037691893.0,
+          "action_response_ms": 8701.0,
+          "ttft_ms": 7317.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1929.0,
+          "reasoning_ms": 360.0,
+          "step_start": 1798037701117.0,
+          "first_tool_start": 1798037701486.0,
+          "last_tool_end": 1798037703415.0,
+          "action_response_ms": 9593.0,
+          "ttft_ms": 9224.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 169.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1798037706348.0,
+          "first_tool_start": 1798037706695.0,
+          "last_tool_end": 1798037706864.0,
+          "action_response_ms": 3280.0,
+          "ttft_ms": 2933.0
+        }
+      ],
+      "error": "",
+      "metrics_source": "",
+      "session_id": "session-049"
+    },
+    {
+      "adapter": "freefall",
+      "task": "pick",
+      "trial": 0,
+      "model": "opencode-go/deepseek-v4.1-flash-fast",
+      "success": false,
+      "time_s": null,
+      "action_response_ms": [],
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": null,
+      "transcript": [],
+      "error": "",
+      "skipped": "freefall not installed"
+    }
+  ],
+  "summary": {
+    "bemtevi": {
+      "runs": 3,
+      "skipped": 0,
+      "successes": 3,
+      "success_rate": 1.0,
+      "time_s": {
+        "n": 3,
+        "p50": 37.9,
+        "mean": 38.3,
+        "min": 21.6,
+        "max": 55.3
+      },
+      "action_response_ms": {
+        "n": 19,
+        "p50": 2774.0,
+        "mean": 3855.2,
+        "min": 2023.0,
+        "max": 9593.0
+      },
+      "model_calls": 22,
+      "tool_calls": 22,
+      "cost_usd": null,
+      "skip_reasons": [],
+      "errors": []
+    },
+    "freefall": {
+      "runs": 0,
+      "skipped": 3,
+      "successes": 0,
+      "success_rate": null,
+      "time_s": {
+        "n": 0,
+        "p50": null,
+        "mean": null,
+        "min": null,
+        "max": null
+      },
+      "action_response_ms": {
+        "n": 0,
+        "p50": null,
+        "mean": null,
+        "min": null,
+        "max": null
+      },
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": null,
+      "skip_reasons": [
+        "freefall not installed"
+      ],
+      "errors": []
+    }
+  },
+  "honesty": {
+    "measured": true,
+    "comparable": false,
+    "fake_mode": false,
+    "model_match": true,
+    "freefall_available": false,
+    "notes": [
+      "Results are only comparable when both adapters ran the same task with the same resolved model.",
+      "action_response_ms is kept as samples per run; the summary reports n/p50/mean/min/max.",
+      "cost_usd is null unless the adapter reports it.",
+      "Not comparable to vendor-published benchmarks (different models, tasks, harnesses and machines).",
+      "Freefall is not installed here, so no Freefall result was measured."
+    ]
+  }
+}

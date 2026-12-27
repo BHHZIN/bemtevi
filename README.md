@@ -12,8 +12,87 @@ qualquer endpoint OpenAI-compatível).
 > Projeto independente, licença MIT. **Não afiliado** à OpenAI, ao OpenCode, ao Nous Research ou ao Freefall.
 
 > 🐣 **Novo por aqui? Comece pelo tutorial explicado como se você tivesse 5 anos:** [`docs/tutorial-eli5.md`](docs/tutorial-eli5.md) · [English](docs/tutorial-eli5.en.md)
->
-> **Em 30 segundos:** instale com `uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.2/bemtevi-0.20.2-py3-none-any.whl"`, rode `bemtevi onboard` (escolha o modelo/chave), crie o ícone com `bemtevi shortcut --desktop` e clique no **bemtevi** na Área de Trabalho. Escreva o que quer fazer — ele olha a tela, clica, digita e responde na tela.
+
+## Prévia para Windows · 0.24.0rc5
+
+No Windows, a seta com o nome **Bemtevi** identifica as ações do MCP mesmo sem a barra aberta.
+Na troca de documentos, o agente confere a janela e a seleção exposta pelo Calc. Se uma fórmula
+ficar pendente em outra planilha, conclua a edição e peça uma nova observação.
+[Comparação com GPT Terra nos dois executores](docs/terra-windows.md).
+
+Na segunda tela, o Bemtevi reconhece atalhos e botões de diálogo, verifica os controles
+novamente antes do clique e interrompe a entrada se o aplicativo assumir o foco. O Windows
+pode negar a restauração. [Resultados em Writer, Calc e Edge](docs/daily-windows.md).
+
+**Para trabalhar em dois monitores**, abra a janela desejada na tela secundária. Na barra do
+bemtevi, abra **⋯ → Segunda tela** ou pressione **Alt+2** e selecione a janela. O cursor azul com
+contorno amarelo acompanha os gestos. O agente pausa se você entrar nessa tela ou se o alvo for
+coberto. O suporte varia por aplicativo. [Veja como vincular a janela e usar o MCP](docs/background.md).
+
+**Sem DeepSeek?** Abra **Configurações → Modelo**. Escolha **ChatGPT · Codex MCP** para usar o
+GPT-6.1 Terra pelo login do Codex, ou **Claude Code · MCP** com o login do Claude Code.
+Para usar uma chave diretamente, escolha **OpenAI API** ou **Claude API · Anthropic**.
+[Veja as quatro opções e os comandos de teste](docs/models.md).
+
+Com o **instalador Windows x64**, abra o executável, escolha **Configurar o bemtevi** e clique em
+**Testar sem chave**. A demonstração offline usa uma tela simulada. O instalador inclui Python, Tk e
+o núcleo nativo. A voz é um extra opcional da instalação Python.
+
+Para testar esta árvore, rode `uv sync --locked --extra dev` e depois `uv run --no-sync bemtevi onboard`.
+No **Hermes**, escolha o plugin nativo em **Integrações**. Ele inicia seu próprio servidor MCP via stdio.
+Reabra o Hermes Desktop. O cadastro direto em `mcp_servers` é uma alternativa separada.
+
+- [Conheça a interface](docs/interface.md) · [Primeiro uso e retomada](docs/first-run.md) · [Instalador Windows e validações](docs/windows-release.md)
+- [Trabalhar em dois monitores](docs/background.md) · [Reproduzir os benchmarks](evals/README.md)
+
+**Cursor próprio por padrão.** Cliques, arrastos, rolagem, texto e teclas usam a janela de destino.
+Se ela recusar um comando, o lote para e o mouse e o teclado físicos continuam livres.
+O atalho local `--foreground` permite compartilhar os dispositivos nessa execução. Confira o modo com
+`bemtevi doctor --offline`. [Teste do cursor e desenho pelo Terra](docs/paint-comparison.md).
+
+![Barra de conversa do bemtevi com sugestões editáveis e perfil Hermes de demonstração](docs/media/popup.png)
+
+<details>
+<summary>Histórico das versões até 0.23.1</summary>
+
+## Novidades da v0.23.1 — brilho do cursor amarelo, desenho com o cursor próprio no Paint e proteção contra conflito de cliques
+
+- **Cursor com brilho amarelo**: a seta azul-marinho agora tem rim dourado e halo amarelo quente (`rgba(255,196,70)`), mantendo a discrição no claro/escuro — sem rótulos nem ondas.
+- **Cliques do bemtevi não conflitam mais com os seus**: cliques/arrasto/roda físicos no monitor do agente pausam/abortam o agente mesmo no cursor próprio; antes de agir há uma janela de silêncio (`safety.human_quiet_ms=250`) e, se você continuar usando mouse/teclado, a ação é adiada (`safety.human_guard_max_wait_ms=800`) e o lote `bemtevi_act` cancela o resto. No fallback físico, qualquer movimento do mouse aborta e devolve cursor/foco; no outro monitor (co-work) você continua livre.
+- **Paint nessa versão histórica.** O desenho do gato usou o mouse físico. A seta do Windows ficava escondida durante o gesto. No código atual, uma recusa do Paint interrompe o lote por padrão.
+- **Hermes CU Bench v2 — gato no MS Paint real**: `evals/paint_cat_task.py` abre um PNG 1000×700 no `mspaint.exe` com a referência ao lado (janela Tk estática, sem navegador), o agente desenha com `drag` e salva com Ctrl+S; rubrica raster `paint-cat-raster-v1` (8 critérios) e artefatos PNG/screenshot. Rodada limpa: **1/1 · 8/8 · 118,5 s · 20 chamadas · $0,0784** (artefato `docs/benchmarks/artifacts/draw_cat_f175a832db98.png`, JSON `2026-12-23-hermes-cu-draw-cat-v2.json`). Contra o Hermes publicado no Excalidraw (132,1 s / 18 chamadas / Astra Low / Linux X11), o tempo ficou próximo, mas não é maçã-com-maçã; as tarefas de escritório v2 (10 linhas, 12 faturas, 8 linhas/6 células) ficam para uma rodada limpa separada. Detalhes em [`docs/hermes-bench.md`](docs/hermes-bench.md).
+- **Testes/versão**: **484 testes passando**, `ruff` limpo; wheel `bemtevi-0.23.1-py3-none-any.whl`.
+
+## Novidades da v0.23.0 — cursor azul-marinho sem rótulos/ondas (~146 fps), liberdade multi-monitor e Hermes CU Bench
+
+- **Cursor redesenhado**: ponteiro **azul-marinho arredondado** com brilho ciano e sombra suave (só o ponteiro, sem balão). Renderizado com alpha por pixel (`UpdateLayeredWindow`) na mesma janela Tk persistente, click-through e excluído da captura. **Sem mensagens ao lado do cursor** (“clique”, “digitando”, “bemtevi” etc.) e **sem ondas/anel/ripple/halo** ou HUDs automáticos — ficam só o movimento e as anotações explícitas (`point`/`callout`/`circle`/`highlight`) + confirmação. Movimento minimum-jerk + Fitts com tick de 5 ms, inclinação suave pela velocidade, squash no clique (0,90→1,0) e respiração discreta. Medido: **146/150 fps** (145 fps sob carga do Tk), **1 única janela em 7 movimentos**.
+- **Liberdade multi-monitor**: o bemtevi fica **fixado ao monitor/janela dele** (`core/affinity.py`): se você clicar ou digitar no outro monitor, ele continua onde estava. O escopo de entrada por monitor evita que seu teclado/mouse no outro monitor pause ou aborte o agente (Esc×2, PTT e Enter/Esc de confirmação seguem globais). Na lane do cursor próprio, `type` tenta **digitação em background sem roubar foco** e restaura a janela do humano quando o foco é inevitável; se um clique em background falhar com você no outro monitor, o fallback físico é **adiado** em vez de puxar seu mouse (`desktop.own_cursor_fallback=auto|always|never`). Novas chaves: `desktop.monitor_isolation=true`, `desktop.monitor_isolation_ttl_s=120`, `desktop.background_typing=true`, `desktop.focus_restore=true`, `safety.input_scope="monitor"`; no MCP, `bemtevi_observe/act(..., rebind=true)` para seguir você quando quiser; `bemtevi doctor` mostra monitores e isolamento. Validado ao vivo com Notepad + outra janela em primeiro plano no outro monitor (digitação via `WM_CHAR` sem roubar foco e retorno do foco no fallback).
+- **Hermes CU Bench**: `evals/hermes_cu_bench.py` espelha as tarefas do PR #173479 do Hermes Agent (`returns`, `browser_editor`, `spreadsheet`, `draw_cat`) num app local determinístico, com o motor OpenCode real + plugin bemtevi (perfil `fast`). Rodada 1 trial/tarefa: **4/4**; 3 de escritório em **45,0 s / 17 chamadas / $0,022** vs **159,4 s / 37 chamadas / $0,989** publicados pelo Hermes (Astra Low, Linux X11 privado); gato **23,1 s / 8 chamadas** (canvas local, rubrica 8/8) vs **132,1 s / 18 chamadas** (Excalidraw). **Não é comparação maçã-com-maçã** (modelo, SO, fixtures e dificuldade diferentes; 1 trial); micro de driver nosso: 1 571 ms (3 cliques + releitura UIA, não ponta a ponta). Detalhes e ressalvas em [`docs/hermes-bench.md`](docs/hermes-bench.md); plano futuro de PR ao Hermes (não iniciado) em [`docs/hermes-pr-plan.md`](docs/hermes-pr-plan.md).
+- **Testes/versão**: **409 testes passando**, `ruff` limpo; wheel `bemtevi-0.23.0-py3-none-any.whl`.
+
+## Novidades da v0.22.0 — pré-observação no prompt, modelo fast (~1,2 s de resposta), cursor humano-rápido (Fitts + minimum-jerk)
+
+- **Pré-observação no primeiro prompt** (`engines.py`, `popup.py`): o popup captura a tela + elementos `#N` antes de lançar o OpenCode e anexa o JPEG (`-f`) e a observação ao prompt (`[TELA INICIAL JÁ ANEXADA]`); o modelo começa direto em `bemtevi_act`, sem a 1ª ida de `bemtevi_observe` (~82–87 ms de captura; config `popup.opencode_preobserve`). O `find_exe` agora desembrulha shims `.cmd` do npm para o `.exe` real — evita o cmd.exe quebrar com aspas/`&` da observação.
+- **Modelo `deepseek-v4.1-flash-fast`**: matriz de TTFT (`evals/ttft_bench.py`) deu ~608 ms texto / ~690 ms com imagem vs ~1130 / ~1743 ms do flash low. O novo perfil `fast` do Reflex Bench usa esse modelo + pré-observação: **resposta-ação p50 2911 → 1196 ms** (2,43×; média 2,58×), TTFT 2112 → 1117 ms, tempo/tarefa p50 23,5 → 15,4 s (média −34%), sucesso 6/6 (rodada 18/18 válida). Contra o Skydive (17×/26× e ~5,5× publicados em OSWorld 2.1) ainda estamos atrás no múltiplo, mas o ganho é bem maior que a v0.21.1 e não é comparação maçã-com-maçã.
+- **Cursor humano-rápido** (`AgentCursor`): trajetória **minimum-jerk** + duração por **lei de Fitts** (pelo tamanho do alvo) + arco suave, feedback de pressão no clique (seta 0,88× + anel) e movimento nativo `SetWindowPos` com fallback Tk. Medido: **125 fps** isolado e **sob carga do Tk**, 1 única janela em 7 movimentos, continuidade do alvo anterior; ~82 ms de captura da pré-observação.
+- **Dive e Live**: perfil `dive` (`bemtevi run --json --max-turns 24`, métricas do journal) pilotado: 3/3 nos dois pilotos (Dive+flash p50 11,4 s / resposta 2516 ms; Dive+flash-fast p50 25,5 s / resposta 1550 ms; 1 trial, amostra mínima, sem vencedor claro vs OpenCode `fast`), em `docs/benchmarks/2026-12-22-dive-pilot-v0.22.0.json` e `2026-12-22-dive-fast-pilot-v0.22.0.json`; servidor quente descartado (bug de streaming no CLI 1.19.6); Live realtime não medido (sem chave Gemini/OpenAI/Qwen — só fake offline).
+- **Testes/versão**: **370 testes passando**, `ruff` limpo; wheel `bemtevi-0.22.0-py3-none-any.whl`.
+
+## Novidades da v0.21.1 — cursor único e fluido (~136 fps) + Reflex Bench reexecutado (12/12)
+
+- **Cursor do agente persistente e fluido** (`core/annotations.py`, `AgentCursor`): antes cada movimento criava **uma nova janela Tk** e a animava com `after(8)` (~65 fps de teto medido) e o TTL destruía o cursor — então ele "respawnava" a cada clique. Agora existe **uma única Toplevel persistente**, animação analítica por tempo (ease cúbico + arco suave) com retarget sem salto no meio do voo, ticks de 7 ms (~140 Hz) com timer de 1 ms balanceado, rótulo atualizado no mesmo canvas e pulso de chegada. Medido: **136/131 fps** e **1 janela após 6 movimentos** (antes: 6 janelas; teto ~65 fps).
+- **Executor lembra onde o cursor está** (`core/executor.py`): a primeira ação ainda parte do ponteiro humano, mas as seguintes partem da **última posição do cursor do agente** (`from_x/from_y`), com duração calculada pela distância real; arrasto continua até o ponto de soltura. O ponteiro físico não é mais o ponto de partida de cada ação.
+- **Reflex Bench reforçado e reexecutado** (`evals/reflex_bench.py`): handshake `ready` da página, título exato + primeiro plano antes do motor, vigia que mata o motor se a janela sumir e fechamento que só mata a árvore do navegador lançado → **12/12 execuções válidas**, 6/6 sucesso em cada perfil. Resultado (v0.20.2 → v0.21.1): resposta-ação p50 **2981 → 2636 ms** (−11,6%; média −15,2%, 1,18×), passos 4,33 → 3,83, tokens de raciocínio **6856 → 3416** (−50%), contexto final −17,8%, tempo/tarefa p50 16,3 → 15,1 s (média −13,3%), TTFT ~igual; legenda 3,1% → 100%; **micro_cursor** 136 fps/1 janela. Contra o Skydive (OSWorld 2.1: 17×/26× resposta, ~5,5× tempo): ganho local real, mas modesto e não comparável em absoluto — ver [`docs/reflex-bench.md`](docs/reflex-bench.md).
+- **Testes/versão**: **330 testes passando**, `ruff` limpo; wheel `bemtevi-0.21.1-py3-none-any.whl`.
+
+## Novidades da v0.21.0 — reflexos mais rápidos + respostas grandes na tela e em linguagem simples (ELI5)
+
+- **Reflexos mais rápidos no motor OpenCode**: o plugin agora **compacta o histórico antigo antes de cada chamada ao modelo** (`context.js`, hook `experimental.chat.messages.transform`): mantém os 2 resultados de ferramenta mais recentes com screenshot e tira as imagens/observações velhas dos anteriores. O `opencode run` também passa **`--variant low`** por padrão (`popup.opencode_variant`), cortando o raciocínio longo antes de cada clique. Medido: 5 observações + resposta em 11,7 s, com passos de 1,2–1,8 s e contexto parado em ~8 k tokens (antes crescia ~2,8 k/passo e os passos chegavam a 8–10 s).
+- **Prompt de reflexo**: o agente é instruído a **encadear 2–6 comandos previsíveis no mesmo `bemtevi_act`** (ex.: `click A → wait 250 → click B → press esc`) com waits curtos, em vez de um clique por chamada. A skill do checkout fonte agora é copiada certa para o motor.
+- **Saída simples (estilo ELI5)**: `say`, `callout`, `done` e a resposta final seguem a explicação simples — resposta em 1 frase, palavras do dia a dia, 3–6 bullets curtos, próximo passo no fim.
+- **Legenda grande cabe na tela**: com `popup.caption_autofit=true`, respostas grandes **alargam até a área útil do monitor, crescem em altura e só então reduzem a fonte** (até 11 px) em vez de mostrar só as últimas 4 linhas. A legenda grande fica no topo-centro e não bloqueia os cliques do agente (`set_popup_clickthrough` cobre os overlays).
+- **Benchmark local + pesquisa**: `evals/reflex_bench.py` (Reflex Bench) mede `before` (v0.20.2) × `after` (v0.21.0) com o mesmo modelo em 3 tarefas locais determinísticas — tempo de resposta da ação, tempo/sucesso por tarefa, passos, tokens e contexto — além de um microbench da legenda; a pesquisa dos benchmarks do Skydive e concorrentes (OSWorld 2.1, WindowsAgentArena, Skydive‑Arena…) e os resultados estão em [`docs/reflex-bench.md`](docs/reflex-bench.md). O exemplo do prompt agora usa `\n` literal entre comandos (antes o `split()` virava espaços e o modelo colava tudo num comando inválido). **Resultado (execuções válidas):** resposta-ação p50 2203→2030 ms (-7,9%), passos 6,17→5,2, raciocínio 360→206 tokens/execução, contexto final 12,9k→8,5k tokens, tempo/tarefa p50 25,8→20,3 s (média empatada); legenda 3,1%→100% do texto visível.
+- **Testes/versão**: **314 testes passando**, `ruff` limpo; wheel `bemtevi-0.21.0-py3-none-any.whl`.
 
 ## Novidades da v0.20.2 — OpenCode e Hermes Agent não aparecem mais como “parcial”
 
@@ -36,7 +115,7 @@ qualquer endpoint OpenAI-compatível).
 
 ## Novidades da v0.19.0 — cursor próprio do agente (seu mouse fica livre) + Parar de verdade
 
-- **Cursor próprio (`desktop.own_cursor`, padrão ligado)**: o agente não move mais o seu mouse para clicar. Ele usa o **cursor amarelo “bemtevi”** (sprite na tela) e executa clique/duplo/direito, arrasto, rolagem e foco de campo por **UIA + mensagens de janela** — em Chrome/Electron/Brave com `SendMessageTimeout` no topo da janela. Se o app não aceitar o clique em segundo plano, ele **empresta** o ponteiro só naquele instante e **devolve na mesma posição**. `desktop.own_cursor=false` volta ao modo clássico.
+- **Cursor próprio.** A seta indica o alvo do agente. Veja a [política atual de entrada](docs/background.md) para entender quando uma ação pode usar dispositivos físicos.
 - **Seu mouse continua seu**: com o cursor próprio, mexer o mouse **não pausa** mais o agente (o takeover por mouse fica desligado por padrão; controle em `safety.takeover_on_mouse`). Quem pausa é o **teclado** físico, como antes.
 - **Parar funciona de verdade**: o botão **Parar** (e `Esc`, bandeja, fechar) agora mata a **árvore inteira** do motor (shim `.CMD` → `opencode.exe` → bridge MCP), não só o wrapper; o popup mostra “parando…”, tem watchdog de 1,5 s e nunca fica preso em “ocupado”. O PID do popup é protegido mesmo quando ele nasceu como filho do bridge MCP.
 - **Testes/versão**: **297 testes passando**, `ruff` limpo (novos `tests/test_stop_tree.py` e casos de cursor próprio/fallback/hover/takeover em `tests/test_agent_cursor.py`); wheel `bemtevi-0.19.0-py3-none-any.whl`.
@@ -163,6 +242,8 @@ qualquer endpoint OpenAI-compatível).
 - **Guardrails que guardam**: Enter/Ctrl+Enter/Alt+S logo após digitar um texto agora pede confirmação com trecho do texto; `shift+delete`, `Delete` no Explorer e arrastar para lixeira/alvo de risco perguntam; `open` bloqueia shells/ferramentas de sistema/metacaracteres; digitar chaves/tokens ou comandos de shell destrutivos é bloqueado (o segredo nunca aparece no motivo); `safety.max_actions` e `safety.max_runtime_s` são aplicados; a elevação real do processo é lida do Windows (bug do `self_elevated=False` fixo corrigido).
 - **Pesquisa**: [`docs/research/competitors-deep-dive.md`](docs/research/competitors-deep-dive.md) (como Freefall, DeskDive, iCode Dive e Opensky são construídos — só ideias, sem copiar código) e [`docs/research/skydive-video-breakdown.md`](docs/research/skydive-video-breakdown.md) (análise do vídeo “OpenAI Skydive Explained in 10 Mins” e o que virou código). Veja [`CHANGELOG.md`](CHANGELOG.md).
 
+</details>
+
 ## Por que mais um? (o que ele tem de diferente)
 
 - **Mora dentro dos agentes**: um único núcleo MCP serve **OpenCode**, **Hermes Agent** e **Claude Code** via `SKILL.md` + `bemtevi mcp`. Não é mais um app Electron concorrendo com Freefall/DeskDive.
@@ -172,6 +253,9 @@ qualquer endpoint OpenAI-compatível).
 - **Inspirado no Freefall**: planejador + **decisor** para perguntas fechadas, **comandos em linha** executados enquanto o modelo ainda escreve (não JSON), **gramática instantânea sem modelo** ("rolar para baixo", "próxima aba", "aumentar zoom", "abrir calculadora", "de novo"), modos `dry-run`/`review`/`auto`/`guide`, consentimento antes do primeiro frame, modo privado por janela, demo offline (`fake:demo`), relógios por etapa em JSONL, `replay`/`bench`/`doctor --ping`.
 - **Segurança em primeiro lugar**: pill de confirmação **física** (Enter = sim, Esc = não, funciona mesmo sem foco de janela via hooks globais), `Esc` duas vezes para tudo, sua entrada física pausa o agente, campos de senha e apps de cofre bloqueados, janelas elevadas (UIPI) bloqueadas, guarda de repetição, nada de imagem gravada em disco por padrão.
 - **PT-BR nativo** (comandos, HUD, erros, docs) e pronto para o mundo (README em inglês em [`README.en.md`](README.en.md)).
+
+<details>
+<summary>Notas das versões iniciais</summary>
 
 ## Novidades (v0.9.0)
 
@@ -244,7 +328,9 @@ bemtevi popup --orb                            # estilo orbe no canto (ou popup.
 bemtevi popup --engine live --model fake:demo --fake   # Live offline com o app flutuante
 ```
 
-## Instalação
+</details>
+
+## Instalação com Python
 
 Requer **Windows 10 2004+ / Windows 11** e Python 3.12 (o [`uv`](https://docs.astral.sh/uv/) cuida disso).
 
@@ -319,9 +405,9 @@ Lista completa, pegadinhas (região Global para DeepSeek no Go, multiplicador de
 bemtevi setup hermes --write
 ```
 
-Instala:
+O comando configura os seguintes itens.
 
-- o **plugin nativo** em `$HERMES_HOME/plugins/bemtevi/` (`plugin.yaml` + `__init__.py` + `desktop/` + `dashboard/`), com as 9 ferramentas `bemtevi_*` no toolset nativo `bemtevi`;
+- O **plugin nativo** em `$HERMES_HOME/plugins/bemtevi/` (`plugin.yaml` + `__init__.py` + `desktop/` + `dashboard/`), com as 9 ferramentas `bemtevi_*` no toolset nativo `bemtevi`;
 - o **botão do Hermes Desktop** em `<raiz>/desktop-plugins/bemtevi/plugin.js` e `$HERMES_HOME/desktop-plugins/bemtevi/plugin.js` (chip **bemtevi** na status bar + comando na paleta ⌘K/Ctrl+K);
 - a skill em `$HERMES_HOME/skills/desktop/bemtevi/SKILL.md` (o modelo aprende a usar as ferramentas; o ponto de entrada para abrir o app é o **botão**);
 - habilita `bemtevi` em `plugins.enabled`, remove o plugin legado `bemtevi-popup` (pasta e entrada em `plugins.enabled`) e remove a entrada antiga `mcp_servers.bemtevi` do `config.yaml` (backup `.yaml.bak`).
@@ -332,7 +418,7 @@ Ao clicar no botão, o backend `POST /api/plugins/bemtevi/open` lança `bemtevi 
 
 ```powershell
 bemtevi setup opencode --write            # global (~/.config/opencode) + skill + botão
-bemtevi setup opencode --write --project  # no projeto atual (.opencode)
+bemtevi setup opencode --write --project .  # no projeto atual (.opencode)
 bemtevi voice --target opencode           # voz: fala vira prompt para o OpenCode (--continue)
 ```
 
@@ -344,8 +430,8 @@ O OpenCode não tem entrada de voz nativa; `bemtevi voice --target opencode` seg
 
 | Ferramenta | O que faz |
 |---|---|
-| `bemtevi_observe(private?, include_image?)` | Screenshot do monitor ativo + janela em foco + elementos UIA numerados (`#N`) com retângulos na imagem |
-| `bemtevi_act(commands, mode?, private?, include_image?)` | Executa linhas de comando pela trava de segurança e devolve resultados + observação nova |
+| `bemtevi_observe(private?, include_image?, rebind?, since?)` | Screenshot do monitor ativo + janela em foco + elementos UIA numerados (`#N`) com retângulos na imagem |
+| `bemtevi_act(commands, mode?, private?, include_image?, background?, rebind?, since?)` | Executa linhas de comando pela trava de segurança e devolve resultados + observação nova |
 | `bemtevi_run_task(text, mode?, provider?, decider?, private?, max_turns?)` | Inicia uma tarefa no loop próprio (background) com planejador escolhido por tarefa |
 | `bemtevi_task_status(task_id?)`, `bemtevi_stop(task_id?)` | Acompanha / para a tarefa ativa |
 | `bemtevi_set_mode(mode)` | `dry-run` \| `review` \| `auto` \| `guide` |
@@ -389,7 +475,7 @@ prefira `#N`. O elemento é revalidado antes de agir (`elemento mudou antes de a
 - **“Começa a agir enquanto você ainda fala”**: veja acima (parciais + tarefa provisória + complemento).
 - **Confirmação sem sair da barra**: ações de risco abrem uma **cápsula de confirmação** flutuante (Sim/Enter · Não/Esc) — funciona com a barra recolhida; Enter/Esc físicos chegam pelos hooks globais.
 - **Cinco motores no mesmo chat**: `Dive` (loop próprio, planejador configurável), `OpenCode` (CLI `opencode run --format json`, retomando com `--session`), `Hermes` (`hermes chat -Q --format stream-json -s bemtevi`, retomando com `--resume`), **`Claude Code`** (`claude -p --output-format json`, retomando com `--continue`, com fallback para sessão nova) e **`Live`** (realtime: Gemini Live / OpenAI Realtime / Qwen-Omni / `fake:`, áudio contínuo + frames ~1 fps + `observe_screen`/`act`; `--engine live`). `＋ nova` recomeça a conversa. O popup e os balões ficam **excluídos da captura de tela** para não aparecerem nas observações do próprio agente (em debug, `BEMTEVI_CAPTURE_DEBUG=1` inclui os overlays nas capturas).
-- **Cursor do agente amarelo (estilo Skydive)**: seta amarela `#FFD60A` com glow e anel de pouso (overlay click-through, excluído da captura) que desliza por curva suave em ease-in-out cúbico a 120 Hz; o ponteiro real também usa ease-in-out + leve arco com timer de 1 ms (`overlay.cursor_ms=260`, `safety.smooth_mouse_ms=190`). O marcador de cursor na captura também é amarelo.
+- **Cursor do agente (estilo Skydive)**: seta azul-marinho com brilho/rim amarelo (halo `rgba(255,196,70)`, overlay click-through, excluído da captura) que desliza por curva suave; o ponteiro real usa leve arco com timer de 1 ms (`overlay.cursor_ms=260`, `safety.smooth_mouse_ms=190`). O marcador de cursor na captura também é amarelo.
 - **Atalhos globais**: `Ctrl+Alt+Espaço` (segure e fale — grava, transcreve e envia mesmo com o popup escondido), `Ctrl+Alt+B` (mostra/esconde a barra), `Esc` cancela gravação/para/esconde, `Esc`×2 para tudo.
 - **Controle por linha de comando**: `bemtevi popup --show --quiet` (mostra a barra), `--hide`, `--toggle`, `--ask "texto"` (manda uma mensagem ao popup), `--transcript`, `--quit`.
 - **Botão no OpenCode Desktop (sem comando `/`)**: `bemtevi setup opencode --write` instala o plugin nativo completo e **remove** os comandos antigos (`commands/bemtevi*.md`). No Desktop, o pill **bemtevi** acima do composer (e o comando na paleta) abre o app flutuante já conectado ao projeto da sessão (`--engine opencode --cwd <projeto>`) e dispara uma sessão interna do OpenCode em **modo bemtevi isolado** (só o plugin nativo do bemtevi, sem `open-computer-use`/MCPs externos; o prompt manda usar `bemtevi_observe`/`bemtevi_act` e mostrar texto com `say`/`callout`). A barra fica compacta, a resposta aparece na legenda/balões sobre a tela e o contexto `OpenCode · <projeto> · ses_…` fica visível. O modo MCP legado (`--mcp`) ainda instala `/bemtevi`, `/bemtevi-guia` e `/bemtevi-app` para quem pedir.
@@ -454,7 +540,7 @@ bemtevi voice --target clipboard
 
 - **Pede confirmação**: clicar em rótulos como Enviar, Excluir/Apagar, Pagar, Comprar, Transferir, Confirmar, Publicar, Finalizar, Sair da conta, Desinstalar…; atalhos `alt+f4`, `ctrl+w`, `win+r`, `win+l`, `ctrl+shift+esc`.
 - **Sempre bloqueado**: campos marcados como senha (clique é permitido, digitar não), apps de cofre de senhas (KeePass, 1Password, Bitwarden, LastPass…), janelas elevadas quando o bemtevi não está elevado (UIPI), `ctrl+alt+delete`.
-- **Você no controle**: `Esc` duas vezes em 1 s para tudo (hooks globais); mexer o mouse físico ou teclar durante uma ação a interrompe; no modo `guide` nada é tocado.
+- **Você no controle**: `Esc` duas vezes em 1 s para tudo (hooks globais); cliques/arrasto/roda físicos no monitor do agente (ou teclar) durante uma ação a interrompem — no cursor próprio, só mexer o mouse não pausa; antes de agir o agente espera uma janela de silêncio (`safety.human_quiet_ms=250`); no modo `guide` nada é tocado.
 - **Guardas**: máx. de turnos/linhas/ ações, repetição do mesmo clique bloqueada após 3×, `done` pode ser verificado pelo decider (quando não é `local`).
 - **Prompt injection**: a tela é dado não confiável; o planejador ignora instruções escritas em páginas/e-mails/chats.
 - **Privacidade**: `--private` captura só a janela em foco (o resto fica preto) e filtra os elementos UIA; capturas **não** são gravadas em disco (só o journal de ações e tempos em `%LOCALAPPDATA%\bemtevi\runs\`); consentimento é pedido por provedor antes do primeiro frame (`bemtevi consent --show|--revoke`).
@@ -514,7 +600,7 @@ OpenCode     ─┼─ MCP stdio ─▶ bemtevi mcp (observe / act / run_task / 
 Claude Code  ─┘                   │                                             │
                                   ├─ Desktop: captura (mss) + UIA (uiautomation) + SendInput + background (UIA/WM_*)
                                   ├─ Policy: modos, deny-list, senhas, UIPI, risco → confirmação ancorada no alvo
-                                  ├─ HUD/Overlay: barra + halo/ripple/trilha/scroll/tecla/digitação/callout (Tk, multi-monitor)
+                                  ├─ HUD/Overlay: barra + cursor próprio (cursor_path) + callout/point/circle/highlight/rect (Tk, multi-monitor)
                                   ├─ Voz do overlay: wake word "oi bemtevi", sim/não, steer, parar (mesmo STT local)
                                   ├─ Live (realtime): WS Gemini/OpenAI/Qwen/fake ↔ áudio + frames ~1 fps + tools
                                   └─ Journal: JSONL + alvos/captura → replay, console (UI) e bench
@@ -526,7 +612,7 @@ Mais em [`docs/architecture.md`](docs/architecture.md), [`docs/realtime.md`](doc
 
 ```powershell
 uv sync --extra dev --extra voice
-uv run pytest            # 74 testes offline (sem rede, sem desktop real)
+uv run pytest            # suíte completa (484 testes na v0.23.1)
 uv run ruff check src tests
 uv run bemtevi demo      # demo offline
 ```
@@ -535,18 +621,18 @@ Ideias, bugs e PRs são bem-vindos. Se for adicionar provider, siga o padrão de
 
 ## Limitações e roadmap
 
-Checklist de release e plano de lançamento para 1k★: [`docs/release-readiness.md`](docs/release-readiness.md).
+Consulte as [verificações da prévia](docs/windows-release.md) e o [plano de lançamento original](docs/release-readiness.md).
 
-- MVP **Windows-first** (inclui multi-monitor: captura o monitor da janela em foco; overlays e confirmação ancorados no monitor do alvo, inclusive coordenadas negativas). macOS/Linux: só `--fake` por enquanto.
+- MVP **Windows-first** (inclui multi-monitor: captura o monitor da janela em foco; overlays e confirmação ancorados no monitor do alvo, inclusive coordenadas negativas). **macOS: backend experimental** (`core/macos.py` + extra `macos`, CI em `macos-latest`, não verificado em hardware real); **Linux: backend X11 experimental** (`core/linux.py`, verificado de ponta a ponta no WSLg) — veja [`docs/macos.md`](docs/macos.md) e [`docs/linux.md`](docs/linux.md).
 - **Botão no OpenCode Desktop** depende do suporte experimental a **MCP Apps** (`experimental.mcp_apps: true` no `opencode.jsonc`) e de o modelo chamar `bemtevi_app`; em clientes sem MCP Apps, a ferramenta só abre a barra e responde em texto (sem cartão).
 - **Visual é Tk + Pillow** (barra arredondada, orbe, ícones e ícone próprio na barra de tarefas/bandeja), não um shell web/nativo; não há i18n completo de todas as strings internas da barra (wizard/bandeja/barra/Console-chrome e mensagens principais estão em pt/en/es).
 - **Frames do Console** são opt-in e locais (`console.store_frames`); nada é gravado por padrão.
 - **Bandeja** usa `pystray` (dependência instalada); em ambientes sem bandeja (SSH/CI) ela é ignorada silenciosamente.
 - **Motor `Live` (realtime)**: os adapters de Gemini Live, OpenAI Realtime e Qwen-Omni-Realtime foram implementados conforme os protocolos WebSocket atuais e validados offline (unitários + servidor WebSocket local + backend `fake:`); **não foram testados contra chaves reais** neste ambiente. O streaming de tela é ~1 fps (não vídeo contínuo nativo 30–60 fps como o Skydive); OpenAI Realtime não recebe frames (usa `observe_screen` em texto); Qwen só aceita imagens depois de áudio. Veja [`docs/realtime.md`](docs/realtime.md).
 - **Background mode** é best-effort: `click #N` (padrões UIA) e `type #N` (`WM_CHAR`/`ValuePattern`) funcionam bem em apps UIA/Edit; `click` por coordenada, `drag` e atalhos podem ser ignorados por apps que não aceitam mensagens sintéticas — use `desktop.background_fallback = true` se quiser cair no modo clássico. `focus`/`open` continuam trazendo a janela para frente. Veja [`docs/background.md`](docs/background.md).
-- Sem overlay de desenho livre (temos halo, ripple, trilha, selo de scroll, keycap, HUD de digitação, callout, círculo/retângulo). A prévia do Console é esquemática (o journal não grava imagens).
+- Sem overlay de desenho livre (temos cursor próprio animado, cursor_path no arrasto, callout, círculo/retângulo/highlight e a pílula de confirmação). A prévia do Console é esquemática por padrão.
 - Sem vídeo contínuo nativo/visão de 30+ fps nem AEC próprio: o barge-in do Live depende do VAD do provedor (alto-falantes altos podem ativar eco); o Dive continua turno a turno com streaming de linhas, parciais, early-start e loop reativo.
-- Roadmap: backend `computer_use` nativo no Hermes, plugin TS no OpenCode, decisores nativos do Go (Decision API), pointer lane, Android/iOS remoto, instalador assinado/auto-update, macOS/Linux.
+- Antes de promover a prévia, faltam uma VM Windows limpa, testes físicos com DPI misto e a comparação pareada com um modelo real.
 
 ## Créditos e licença
 

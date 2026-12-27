@@ -94,9 +94,6 @@ def input_surface(width: int, height: int, pal: dict[str, str], *, focus: bool =
     else:
         outline = mix(pal["BORDER"], pal["BAR_INPUT"], 0.55)
     d.rounded_rectangle((ss, ss, W - 1 - ss, H - 1 - ss), radius=r, fill=pal["BAR_INPUT"], outline=outline, width=ss)
-    # faint inner top highlight for depth
-    hi = mix(pal["BAR_INPUT"], pal["FG"], 0.07)
-    d.arc((ss * 2, ss * 2, W - 1 - ss * 2, H - 1 - ss * 2), start=200, end=340, fill=hi, width=ss)
     return _cache_put(key, _down(img, (w, h)))
 
 
@@ -117,6 +114,7 @@ def pill_surface(
 
     txt = str(text or "")
     h = max(18, int(height))
+    font_size = max(11, int(font_size))
     ss = 4
     gear = txt.strip() in ("⚙", "⚙︎")
     try:
@@ -169,13 +167,8 @@ def pill_surface(
         fill = pal["BAR_HOVER"]
         outline = mix(pal["BAR_HOVER"], pal["FG"], 0.14)
         fg = pal["FG"]
-    r = H // 2 - ss
+    r = min(9 * ss, H // 2 - ss)
     d.rounded_rectangle((ss // 2, ss // 2, W - 1 - ss // 2, H - 1 - ss // 2), radius=max(2, r), fill=fill, outline=outline, width=ss)
-    # subtle top highlight
-    try:
-        d.arc((ss * 2, ss, W - 1 - ss * 2, H - ss), start=205, end=335, fill=mix(fill, "#ffffff", 0.16), width=max(1, ss // 2))
-    except Exception:
-        pass
     if dots_only:
         r = max(1, int(1.5 * ss))
         gap = int(5.0 * ss)
@@ -184,7 +177,7 @@ def pill_surface(
         for dx in (-gap, 0, gap):
             d.ellipse((cx + dx - r, cy - r, cx + dx + r, cy + r), fill=fg)
     elif txt:
-        tx = (W - (tw + chev_w)) // 2 + (chev_w // 2 if chevron else 0)
+        tx = (W - (tw + chev_w)) // 2
         bbox = d.textbbox((0, 0), txt, font=font)
         th = bbox[3] - bbox[1]
         ty = (H - th) // 2 - bbox[1]
@@ -378,29 +371,119 @@ def gear_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.I
 
 
 def app_icon(size: int = 64, pal: dict[str, str] | None = None) -> Image.Image:
-    """RGBA application/tray icon: dark rounded badge with the glowing bemtevi orb."""
+    """A great kiskadee in flight, with its white eyebrow against a warm sun."""
     pal = pal or {}
-    bar = pal.get("BAR", "#11151f")
-    accent = pal.get("ACCENT", "#ffb000")
+    accent = pal.get("ACCENT", "#ffbf36")
+    # The light theme uses a dark accent for typography. Keep the badge golden.
+    if pal.get("ACCENT_FG") == "#ffffff":
+        accent = "#ffbf36"
     s = max(16, int(size))
-    S = s * _SS
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    side = s * _SS
+    img = Image.new("RGBA", (side, side))
     d = ImageDraw.Draw(img)
-    m = S * 0.06
-    d.ellipse((m, m, S - m, S - m), fill=_rgb(bar) + (255,), outline=_rgb(accent) + (255,), width=max(_SS, int(S * 0.045)))
-    # orb: radial glossy layers
-    c = S / 2.0
-    for i in range(14):
-        t = i / 13.0
-        rr = S * (0.31 * (1.0 - 0.78 * t))
-        cx = c - S * 0.05 * t
-        cy = c - S * 0.05 * t
-        col = _mix_rgb(_rgb(accent), (255, 250, 235), 0.08 + 0.62 * t)
-        d.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=col + (255,))
-    hr = S * 0.06
-    hx, hy = c - S * 0.125, c - S * 0.135
-    d.ellipse((hx - hr, hy - hr * 0.8, hx + hr, hy + hr * 0.8), fill=(255, 253, 245, 255))
-    return img.resize((s, s), Image.Resampling.LANCZOS)
+    unit = side / 100
+
+    def path(points, color):
+        d.polygon([(x * unit, y * unit) for x, y in points], fill=color)
+
+    def disc(x, y, r, color):
+        d.ellipse(((x-r)*unit, (y-r)*unit, (x+r)*unit, (y+r)*unit), fill=color)
+
+    ink = "#101a29"
+    disc(50, 50, 48, ink)
+    end = mix(accent, "#e1630b" if accent == "#ffbf36" else ink, 0.4)
+    for i in range(72):
+        t = i / 71
+        tone = mix(end, accent, t * 2) if t < 0.5 else mix(accent, "#fff7d9", (t - 0.5) * 1.25)
+        disc(50 - 8*t, 50 - 21*t, 44 - 39*t, tone)
+    # Swept wing and forked tail, drawn on a shared 100-unit grid.
+    path([(13, 71), (34, 57), (26, 52), (42, 51), (53, 41), (65, 36),
+          (76, 44), (89, 48), (75, 51), (66, 60), (57, 66), (48, 69),
+          (36, 69), (21, 79), (27, 68)], ink)
+    disc(64, 45, 12, ink)
+    path([(36, 60), (18, 27), (34, 32), (47, 39), (56, 48), (59, 53),
+          (53, 60), (45, 62)], ink)
+    path([(46, 51), (57, 41), (64, 38), (71, 39), (74, 42), (65, 42), (57, 45)], "#fffdf3")
+    disc(67, 46, 1.9, "#fffdf3")
+    path([(39, 63), (54, 60), (62, 55), (66, 52), (74, 51), (67, 58),
+          (58, 63), (48, 65)], "#fff4d7")
+    return _down(img, (s, s))
 
 
-__all__ = ["card_surface", "input_surface", "orb_logo", "mic_icon", "send_icon", "app_icon", "mix"]
+def line_icon(name: str, color: str, size: int = 18) -> Image.Image:
+    """Small monochrome images work independently of emoji and symbol fonts."""
+    scale = size * _SS / 24
+    img = Image.new("RGBA", (size * _SS, size * _SS))
+    pen = ImageDraw.Draw(img)
+    stroke = max(2, round(scale * 1.8))
+
+    def coords(*values):
+        return tuple(round(val * scale) for val in values)
+
+    def line(*values):
+        pen.line(coords(*values), fill=color, width=stroke, joint="curve")
+
+    if name == "history":
+        pen.arc(coords(3, 3, 21, 21), 207, 513, fill=color, width=stroke)
+        line(3, 3, 3, 9, 9, 9)
+        line(12, 7, 12, 12, 16, 15)
+    elif name == "close":
+        line(6, 6, 18, 18)
+        line(6, 18, 18, 6)
+    elif name == "plus":
+        line(12, 4, 12, 20)
+        line(4, 12, 20, 12)
+    elif name == "stop":
+        pen.rounded_rectangle(coords(5, 5, 19, 19), radius=scale * 3, fill=color)
+    elif name in ("sound", "mute"):
+        line(2, 9, 6, 9, 12, 4, 12, 20, 6, 15, 2, 15, 2, 9)
+        if name == "sound":
+            for radius in (5, 9):
+                pen.arc(coords(12-radius, 12-radius, 12+radius, 12+radius), -49, 49, fill=color, width=stroke)
+        else:
+            line(16, 9, 22, 15)
+            line(22, 9, 16, 15)
+    elif name == "screen":
+        pen.rounded_rectangle(coords(2, 3, 22, 17), radius=scale * 3, outline=color, width=stroke)
+        line(12, 17, 12, 21)
+        line(7, 21, 17, 21)
+    elif name == "guide":
+        pen.ellipse(coords(2, 2, 22, 22), outline=color, width=stroke)
+        line(8, 16, 10, 10, 16, 8, 14, 14, 8, 16)
+    elif name == "edit":
+        line(4, 20, 5, 15, 17, 3, 21, 7, 9, 19, 4, 20)
+        line(14, 6, 18, 10)
+        line(13, 20, 21, 20)
+    elif name == "shield":
+        line(12, 2, 21, 6, 20, 14, 17, 18, 12, 22, 7, 18, 4, 14, 3, 6, 12, 2)
+        line(8, 11, 11, 14, 16, 9)
+    elif name == "arrow":
+        line(6, 18, 18, 6, 7, 6)
+        line(18, 6, 18, 17)
+    else:
+        raise ValueError(name)
+    return _down(img, (size, size))
+
+
+def welcome_art(pal: dict[str, str], height: int = 100) -> Image.Image:
+    """Subtle orbital paths around the brand mark on the empty conversation."""
+    w, h = 320 * 3, 100 * 3
+    art = Image.new("RGB", (w, h), pal["BAR"])
+    pen = ImageDraw.Draw(art)
+    for i in range(100):
+        x, y = (100 - i) * 4, (100 - i) * 1.5
+        pen.ellipse((w/2-x, h/2-y, w/2+x, h/2+y), fill=mix(pal["BAR"], pal["ACCENT"], 0.105 * (i / 100)**2))
+    quiet = mix(pal["BAR"], pal["ACCENT"], 0.26)
+    for x, y in ((218, 102), (148, 60)):
+        pen.ellipse((x, y, w-x, h-y), outline=quiet, width=2)
+    for x, y, r in [(248, 92, 8), (710, 125, 5), (630, 231, 7), (330, 230, 4)]:
+        pen.ellipse((x-r, y-r, x+r, y+r), fill=pal["ACCENT"])
+    for x, y, r in [(286, 162, 16), (588, 48, 11), (774, 172, 12)]:
+        pen.polygon([(x, y-r), (x+r*.22, y-r*.24), (x+r, y), (x+r*.22, y+r*.24),
+                     (x, y+r), (x-r*.22, y+r*.24), (x-r, y), (x-r*.22, y-r*.24)], fill=pal["ACCENT"])
+    mark = app_icon(240, pal)
+    art.paste(mark, ((w-240)//2, (h-240)//2), mark)
+    return _down(art, (round(height * 3.2), height))
+
+
+__all__ = ["card_surface", "input_surface", "orb_logo", "mic_icon", "send_icon", "app_icon", "mix", "line_icon", "welcome_art"]

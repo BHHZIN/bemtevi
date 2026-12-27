@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ctypes
 import sys
-from ctypes import wintypes
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -27,6 +26,8 @@ def enable_dpi_awareness() -> None:
 
 
 if IS_WINDOWS:
+    from ctypes import wintypes
+
     import win32gui  # type: ignore[import-not-found]
     import win32process  # type: ignore[import-not-found]
 

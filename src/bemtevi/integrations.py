@@ -6,8 +6,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -30,12 +32,26 @@ def skill_text() -> str:
     return "# bemtevi\n\n(SKILL.md não encontrado nesta instalação)"
 
 
+def bundled_launcher(*, gui: bool = False) -> Path | None:
+    """Use the running Windows distribution even when an older uv tool is on PATH."""
+    if sys.platform != "win32":
+        return None
+    base = Path(sys.executable).parent
+    target = base / ("bemteviw.exe" if gui else "bemtevi.exe")
+    if (base / "bemtevi-runtime.txt").is_file() and target.is_file():
+        return target
+    return None
+
+
 def mcp_command() -> tuple[str, list[str]]:
     """Console command that starts the MCP server.
 
     Prefers the stable `uv tool` install (~/.local/bin/bemtevi) so generated configs keep working even
     when setup was run from a source checkout's virtualenv (whose path may move).
     """
+    bundled = bundled_launcher()
+    if bundled:
+        return str(bundled), ["mcp"]
     local = Path.home() / ".local" / "bin" / ("bemtevi.exe" if sys.platform == "win32" else "bemtevi")
     if local.exists():
         return str(local), ["mcp"]
@@ -119,7 +135,9 @@ description: Modo bemtevi — usa as ferramentas MCP do bemtevi para operar o de
 
 [MODO BEMTEVI ATIVADO] A partir de agora, carregue a skill `bemtevi` e siga-a para qualquer pedido que envolva operar o computador:
 - Use as ferramentas `bemtevi_observe`, `bemtevi_act` e `bemtevi_run_task` (MCP `bemtevi`) em vez de tentar adivinhar a tela. O `bemtevi_act` já devolve uma observação nova — não chame `observe` de novo sem motivo.
+- Reflexo rápido: cada volta ao modelo leva segundos; num só `bemtevi_act` encadeie 2–6 comandos previsíveis da mesma tela (ex.: `click A` → `wait 250` → `click B`) com waits curtos (200–500 ms; 900–1200 ms só quando carregar de verdade).
 - O bemtevi escreve na sua tela: a barra flutuante mostra o status e `callout #N "frase curta"` (ou `callout X Y "frase"`) desenha balões escuros arredondados com selo numerado âmbar e seta apontando para os elementos; use 1–3 callouts curtos para explicar o que está fazendo ou o que encontrou.
+- Fale simples (estilo ELI5) em `say`, `callout`, `done` e na resposta final: comece pela resposta em 1 frase, use palavras do dia a dia, 3–6 bullets curtos no máximo e termine com o próximo passo.
 - Ações de risco (enviar, excluir, pagar, confirmar…) mostram um pill de confirmação para o humano na tela (Enter = sim, Esc = não). Nunca tente burlar a política.
 - Se o usuário pedir para mostrar o app flutuante, chame `bemtevi_popup` com `action="show"`.
 - Se o pedido do usuário abaixo vier vazio, apenas confirme em uma frase que o modo bemtevi está ativo e pergunte o que ele quer fazer.
@@ -137,7 +155,7 @@ description: Modo guia do bemtevi — só escreve balões na tela (não clica ne
 [MODO GUIA DO BEMTEVI] Siga este procedimento à risca:
 1. Chame `bemtevi_observe` para ver a tela e os elementos `#N` da janela em foco.
 2. Chame `bemtevi_act` com `mode="guide"` e 1 a 3 linhas `callout #N "frase curta"` (ou `callout X Y "frase"`), apontando e explicando o que o usuário pediu. O modo `guide` só permite anotações (`callout`, `point`, `circle`, `highlight`, `clear`, `say`): click, type, press, drag, scroll e open são bloqueados pela política. O `bemtevi_act` já devolve uma observação nova.
-3. Se o pedido envolver mais elementos, repita observe/act se precisar; depois responda em texto com um resumo curto do que foi apontado.
+3. Se o pedido envolver mais elementos, repita observe/act se precisar; depois responda em texto com um resumo curto do que foi apontado, em linguagem simples (estilo ELI5: resposta em 1 frase, palavras do dia a dia, 3–6 bullets curtos, próximo passo no fim).
 Se o pedido do usuário abaixo estiver vazio, explique em 2 ou 3 callouts os elementos mais importantes da janela em foco.
 
 Pedido do usuário: $ARGUMENTS
@@ -156,6 +174,8 @@ description: Botão do bemtevi no Desktop (MCP App) — abre a barra flutuante
 
 def hermes_plugin_files() -> dict[str, str]:
     """Files of the tiny Hermes plugin that adds the /bemtevi-popup slash command."""
+    exe, args = mcp_command()
+    launcher = [str(Path(exe).absolute()), *args[:-1]]
     manifest = (
         "name: bemtevi-popup\n"
         "version: 0.1.0\n"
@@ -165,15 +185,13 @@ def hermes_plugin_files() -> dict[str, str]:
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 
 
 def _open_popup(raw_args: str = "") -> str:
     args = ["popup", "--hide", "--quiet"] if "hide" in (raw_args or "").lower().split() else ["popup", "--show", "--quiet"]
-    exe = shutil.which("bemtevi")
-    cmd = [exe, *args] if exe else [sys.executable, "-m", "bemtevi", *args]
+    cmd = __LAUNCHER__ + args
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace",
@@ -194,7 +212,7 @@ def register(ctx):
         busy_policy="dispatch",
     )
 '''
-    return {"plugin.yaml": manifest, "__init__.py": init}
+    return {"plugin.yaml": manifest, "__init__.py": init.replace("__LAUNCHER__", repr(launcher))}
 
 
 def _write_skill(dest_dir: Path) -> Path:
@@ -460,8 +478,8 @@ def _merge_hermes_yaml(text: str) -> tuple[str | None, str]:
 
     try:
         data = yaml.safe_load(text) or {}
-    except Exception as exc:
-        return None, f"config.yaml atual não é YAML válido ({exc}); edite manualmente"
+    except yaml.YAMLError:
+        return None, "config.yaml atual não é YAML válido. Edite manualmente."
     if not isinstance(data, dict):
         return None, "config.yaml inesperado; edite manualmente"
     servers = data.get("mcp_servers")
@@ -487,31 +505,16 @@ def _merge_hermes_yaml(text: str) -> tuple[str | None, str]:
 
 
 def _hermes_plugin_enabled_in_config(text: str, name: str = "bemtevi") -> bool:
-    """Line-based check whether `plugins.enabled` in Hermes' config.yaml already lists `name`."""
-    lines = text.splitlines()
-    in_plugins = in_enabled = False
-    plugins_indent = enabled_indent = 0
-    item_re = re.compile(r"^[ 	]*-[ 	]*['\"]?" + re.escape(name) + r"['\"]?[ 	]*(#.*)?$")
-    for raw in lines:
-        stripped = raw.strip()
-        indent = len(raw) - len(raw.lstrip(" 	"))
-        if in_plugins and indent <= plugins_indent and stripped and not stripped.startswith("#"):
-            in_plugins = in_enabled = False
-        if not in_plugins:
-            if re.match(r"^plugins:\s*(#.*)?$", raw):
-                in_plugins = True
-                plugins_indent = indent
-                in_enabled = False
-            continue
-        if in_enabled:
-            if stripped and not stripped.startswith("#") and indent <= enabled_indent:
-                in_enabled = False
-            elif item_re.match(raw):
-                return True
-        if not in_enabled and re.match(r"^[ 	]+enabled:\s*(#.*)?$", raw):
-            in_enabled = True
-            enabled_indent = indent
-    return False
+    """Match the actual enabled list, including flow YAML and indentless sequences."""
+    import yaml
+
+    try:
+        data = yaml.safe_load(text) or {}
+        plugins = data.get("plugins") if isinstance(data, dict) else None
+        enabled = plugins.get("enabled") if isinstance(plugins, dict) else None
+        return isinstance(enabled, list) and name in enabled
+    except yaml.YAMLError:
+        return False
 
 
 def _enable_hermes_plugin(home: Path, name: str = "bemtevi") -> str:
@@ -522,25 +525,54 @@ def _enable_hermes_plugin(home: Path, name: str = "bemtevi") -> str:
     if (home / "plugins" / name).is_dir() and _hermes_plugin_enabled_in_config(cfg_text, name):
         # Already installed by a previous save/setup: skip the slow `hermes plugins enable` CLI (~10 s).
         return f"plugin {name} já instalado e habilitado no Hermes"
-    exe = None if os.environ.get("BEMTEVI_NO_CLI_ENABLE") else shutil.which("hermes")
+    if os.environ.get("BEMTEVI_NO_CLI_ENABLE") == "1":
+        return f"plugin {name} instalado offline; rode `hermes plugins enable {name}` para habilitar"
+    exe = shutil.which("hermes")
     if not exe:
-        return f"plugin {name} instalado; rode `hermes plugins enable {name}` se ainda não aparecer"
-    try:
-        env = dict(os.environ)
-        env["HERMES_HOME"] = str(home)
-        proc = subprocess.run(
-            [exe, "plugins", "enable", name], capture_output=True, text=True, timeout=45,
-            encoding="utf-8", errors="replace", env=env, creationflags=0x08000000 if sys.platform == "win32" else 0,
-        )
-        if proc.returncode == 0:
-            return f"plugin {name} instalado e habilitado no Hermes (novas conversas já usam)"
-        return f"plugin {name} instalado; rode `hermes plugins enable {name}` se ainda não aparecer"
-    except Exception:
-        return f"plugin {name} instalado; rode `hermes plugins enable {name}` se ainda não aparecer"
+        raise FileNotFoundError("Hermes CLI indisponível")
+    env = dict(os.environ)
+    env["HERMES_HOME"] = str(home)
+    env["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
+    subprocess.run(
+        [exe, "plugins", "enable", name], capture_output=True, text=True, timeout=45, check=True,
+        encoding="utf-8", errors="replace", env=env, creationflags=0x08000000 if sys.platform == "win32" else 0,
+    )
+    return f"plugin {name} instalado e habilitado no Hermes (novas conversas já usam)"
+
+
+def _activate_hermes(home: Path, name: str, candidate: str) -> tuple[str, str]:
+    """Stage CLI changes outside the profile. Never disable a working adapter on failure."""
+    import yaml
+
+    if _hermes_plugin_enabled_in_config(candidate, name):
+        return candidate, f"plugin {name} já instalado e habilitado no Hermes"
+    if os.environ.get("BEMTEVI_NO_CLI_ENABLE") == "1":
+        return candidate, _enable_hermes_plugin(home, name)
+    with tempfile.TemporaryDirectory(prefix=".bemtevi-", dir=home) as scratch:
+        profile = Path(scratch)
+        shutil.copytree(home / "plugins" / name, profile / "plugins" / name)
+        path = profile / "config.yaml"
+        path.write_text(candidate, encoding="utf-8")
+        note = _enable_hermes_plugin(profile, name)
+        activated = path.read_text(encoding="utf-8")
+    if not _hermes_plugin_enabled_in_config(activated, name):
+        raise ValueError("Hermes não confirmou a ativação")
+    expected = yaml.safe_load(candidate) or {}
+    plugins = expected.setdefault("plugins", {})
+    plugins.setdefault("enabled", []).append(name)
+    if name in plugins.get("disabled", []):
+        plugins["disabled"].remove(name)
+    actual = yaml.safe_load(activated)
+    if actual["plugins"].get("disabled") == []:
+        plugins.setdefault("disabled", [])
+    if actual != expected:
+        raise ValueError("ativação alteraria outras configurações do Hermes")
+    return activated, note
 
 
 def _write_hermes_plugin(home: Path) -> Path:
     pdir = home / "plugins" / "bemtevi-popup"
+    _plugin_snapshot(pdir)
     pdir.mkdir(parents=True, exist_ok=True)
     for name, content in hermes_plugin_files().items():
         (pdir / name).write_text(content, encoding="utf-8")
@@ -558,6 +590,9 @@ def native_plugin_source(app: str) -> Path:
 
 def gui_launch_command() -> dict[str, Any]:
     """Command the GUI plugin spawns to open the bemtevi app (prefers the GUI-subsystem launcher)."""
+    bundled = bundled_launcher(gui=True)
+    if bundled:
+        return {"program": str(bundled), "args": []}
     local = Path.home() / ".local" / "bin"
     base = ("bemtevi.exe" if sys.platform == "win32" else "bemtevi")
     gui = ("bemteviw.exe" if sys.platform == "win32" else "bemteviw")
@@ -574,25 +609,100 @@ def install_native_plugin(app: str, dest: Path) -> Path:
     src = native_plugin_source(app)
     if not src.is_dir():
         raise FileNotFoundError(f"plugin nativo ausente no pacote: {src}")
-    if dest.exists():
-        shutil.rmtree(dest, ignore_errors=True)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+    workspace = Path(tempfile.mkdtemp(prefix=".bemtevi-", dir=dest.parent))
+    staged, previous = workspace / "new", workspace / "previous"
+    try:
+        existing = _plugin_snapshot(dest)
+        if existing:
+            _check_plugin_owner(app, src, dest)
+            # Keep local additions, replacing only files shipped by the plugin.
+            shutil.copytree(dest, staged)
+        _populate_plugin(src, staged, app)
+        if _plugin_snapshot(dest) != existing:
+            raise RuntimeError("pasta do plugin mudou durante a instalação")
+        if existing:
+            dest.rename(previous)
+        try:
+            staged.rename(dest)
+        except BaseException:
+            if previous.exists():
+                previous.rename(dest)
+            raise
+    except BaseException:
+        # Never discard the only good copy if rollback itself failed.
+        if not previous.exists():
+            shutil.rmtree(workspace, ignore_errors=True)
+        raise
+    shutil.rmtree(workspace, ignore_errors=True)
+    return dest
+
+
+def _plugin_snapshot(root: Path) -> dict[Path, tuple[int, int, int]]:
+    if not (root.exists() or root.is_symlink()):
+        return {}
+    entries = {}
+    pending = [root]
+    while pending:
+        path = pending.pop()
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError(f"link na pasta do plugin: {path}")
+        entries[path] = (info.st_ino, info.st_size, info.st_mtime_ns)
+        if stat.S_ISDIR(info.st_mode):
+            pending.extend(path.iterdir())
+    return entries
+
+
+def _check_plugin_owner(app: str, src: Path, dest: Path) -> None:
+    import tomllib
+
+    import yaml
+
+    manifest = dest / ("plugin.yaml" if app == "hermes" else "plugin.toml")
+    if manifest.exists():
+        text = manifest.read_text(encoding="utf-8")
+        data = yaml.safe_load(text) if app == "hermes" else tomllib.loads(text)
+        if isinstance(data, dict) and data.get("id", data.get("name")) == "bemtevi":
+            return
+    elif not any((dest / f.relative_to(src)).exists() for f in src.rglob("*") if f.is_file()):
+        return
+    raise ValueError(f"destino ocupado por arquivos de outra instalação: {dest}")
+
+
+def _populate_plugin(src: Path, dest: Path, app: str) -> None:
+    shutil.copytree(src, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+    bundled = bundled_launcher()
+    if bundled:
+        (dest / "launcher.json").write_text(
+            json.dumps({"bin": str(bundled), "gui": str(bundled_launcher(gui=True) or bundled)}), encoding="utf-8"
+        )
     if app == "opencode":
         init_path = dest / "gui" / "init.js"
         if init_path.exists():
-            try:
-                text = init_path.read_text(encoding="utf-8")
-                cmd = gui_launch_command()
-                text = text.replace("__BEMTEVI_CMD_JSON__", json.dumps(cmd, ensure_ascii=False))
-                init_path.write_text(text, encoding="utf-8")
-            except Exception:
-                pass
-    return dest
+            text = init_path.read_text(encoding="utf-8")
+            cmd = gui_launch_command()
+            text = text.replace("__BEMTEVI_CMD_JSON__", json.dumps(cmd, ensure_ascii=False))
+            init_path.write_text(text, encoding="utf-8")
 
 
 def _remove_hermes_mcp_entry(text: str) -> tuple[str | None, str]:
     """Remove the `bemtevi` child of `mcp_servers:` from a YAML config (line-based; keeps the rest)."""
+    import yaml
+
+    try:
+        expected = yaml.safe_load(text) or {}
+    except yaml.YAMLError:
+        # Some old adapters emitted an invalid, unescaped Windows path in this block.
+        # Only accept the repair if the remaining document is valid.
+        expected = None
+    if expected is not None:
+        servers = expected.get("mcp_servers") if isinstance(expected, dict) else None
+        if not isinstance(servers, dict) or "bemtevi" not in servers:
+            return None, "config.yaml sem mcp_servers.bemtevi. Nada a migrar."
+        del servers["bemtevi"]
+        if not servers:
+            del expected["mcp_servers"]
     lines = text.splitlines(keepends=True)
     mcp_idx = None
     for i, ln in enumerate(lines):
@@ -645,53 +755,79 @@ def _remove_hermes_mcp_entry(text: str) -> tuple[str | None, str]:
             if not has_child:
                 del new_lines[i]
             break
-    return "".join(new_lines), "entrada mcp_servers.bemtevi removida do config.yaml (o plugin nativo não usa MCP)"
+    candidate = "".join(new_lines)
+    if expected is not None and (yaml.safe_load(candidate) or {}) != expected:
+        raise ValueError("migração alteraria outras configurações do Hermes")
+    return candidate, "entrada direta mcp_servers.bemtevi removida. O plugin inicia seu próprio servidor MCP."
 
 
 def _drop_hermes_enabled_plugin(text: str, name: str = "bemtevi-popup") -> tuple[str, bool]:
-    """Remove a legacy plugin name from `plugins.enabled` in Hermes' `config.yaml` (line-based)."""
-    lines = text.splitlines(keepends=True)
-    out: list[str] = []
-    in_plugins = False
-    in_enabled = False
-    plugins_indent = 0
-    enabled_indent = 0
-    removed = False
-    item_re = re.compile(
-        r"^[ \t]*-[ \t]*['\"]?" + re.escape(name) + r"['\"]?[ \t]*(#.*)?\r?\n?$"
-    )
-    for ln in lines:
-        raw = ln.rstrip("\r\n")
-        stripped = raw.strip()
-        indent = len(raw) - len(raw.lstrip(" \t"))
-        if in_plugins and indent <= plugins_indent and stripped and not stripped.startswith("#"):
-            in_plugins = False
-            in_enabled = False
-        if not in_plugins:
-            if re.match(r"^plugins:\s*(#.*)?$", raw):
-                in_plugins = True
-                plugins_indent = indent
-                in_enabled = False
-            out.append(ln)
-            continue
-        if in_enabled:
-            if stripped and not stripped.startswith("#") and indent <= enabled_indent:
-                in_enabled = False
-            elif item_re.match(ln):
-                removed = True
-                continue
-        if not in_enabled and re.match(r"^[ \t]+enabled:\s*(#.*)?$", raw):
-            in_enabled = True
-            enabled_indent = indent
-        out.append(ln)
-    return "".join(out), removed
+    """Edit only plugins.enabled, preserving unrelated YAML and comments."""
+    import yaml
+
+    if not _hermes_plugin_enabled_in_config(text, name):
+        return text, False
+    node = yaml.compose(text, Loader=yaml.SafeLoader)
+    for key in ("plugins", "enabled"):
+        if not isinstance(node, yaml.MappingNode):
+            raise ValueError("plugins.enabled precisa ser uma lista explícita")
+        node = next((val for k, val in node.value if k.value == key), None)
+    if not isinstance(node, yaml.SequenceNode):
+        raise ValueError("plugins.enabled precisa ser uma lista explícita")
+    expected = yaml.safe_load(text)
+    items = [x for x in expected["plugins"]["enabled"] if x != name]
+    expected["plugins"]["enabled"] = items
+    if node.flow_style or not items:
+        replacement = json.dumps(items, ensure_ascii=False)
+        start, end = node.start_mark.index, node.end_mark.index
+        # Block collections include the whitespace up to the next key.
+        if not node.flow_style:
+            end = node.value[-1].end_mark.index
+            replacement = "  " + replacement
+        candidate = text[:start] + replacement + text[end:]
+    else:
+        lines = text.splitlines(keepends=True)
+        for item in reversed(node.value):
+            if item.value == name:
+                del lines[item.start_mark.line : item.end_mark.line + 1]
+        candidate = "".join(lines)
+    if yaml.safe_load(candidate) != expected:
+        raise ValueError("não foi possível mudar plugins.enabled sem alterar outras opções")
+    return candidate, True
+
+
+def _save_hermes_config(path: Path, original: str, updated: str) -> None:
+    """Guard against concurrent profile edits and partial YAML writes."""
+    import yaml
+
+    if not isinstance(yaml.safe_load(updated) if updated.strip() else {}, dict):
+        raise ValueError("config.yaml resultante inválido")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        staging = Path(tmp.name)
+    try:
+        staging.write_text(updated, encoding="utf-8")
+        if path.exists():
+            if path.read_text(encoding="utf-8") != original:
+                raise ValueError("config.yaml mudou durante a instalação")
+            shutil.copy2(path, path.with_suffix(".yaml.bak"))
+            shutil.copymode(path, staging)
+        elif original:
+            raise ValueError("config.yaml removido durante a instalação")
+        staging.replace(path)
+    finally:
+        staging.unlink(missing_ok=True)
 
 
 def setup_hermes(*, write: bool = False, mcp: bool = False) -> dict[str, Any]:
+    import yaml
+
     home = hermes_home()
     skill_path = _write_skill(home / "skills" / "desktop" / "bemtevi")
     cfg_path = home / "config.yaml"
     snippet = hermes_snippet()
+    config_ok = True
+    plugin_note = "plugin instalado; rode `bemtevi setup hermes --write` para habilitar"
 
     if mcp:
         # Legacy MCP mode: tiny /bemtevi-popup plugin + mcp_servers.bemtevi block in config.yaml.
@@ -703,34 +839,40 @@ def setup_hermes(*, write: bool = False, mcp: bool = False) -> dict[str, Any]:
                 if cfg_path.exists():
                     original = cfg_path.read_text(encoding="utf-8")
                     new_text, msg = _merge_hermes_yaml(original)
-                    if new_text is not None:
-                        backup = cfg_path.with_suffix(".yaml.bak")
-                        backup.write_text(original, encoding="utf-8")
-                        cfg_path.write_text(new_text, encoding="utf-8")
+                    candidate = new_text if new_text is not None else original
+                    data = yaml.safe_load(candidate) or {}
+                    servers = data.get("mcp_servers") if isinstance(data, dict) else None
+                    config_ok = isinstance(servers, dict) and "bemtevi" in servers
+                    if config_ok:
+                        candidate, _ = _drop_hermes_enabled_plugin(candidate, "bemtevi")
+                        candidate, plugin_note = _activate_hermes(home, "bemtevi-popup", candidate)
+                    if config_ok and candidate != original:
+                        _save_hermes_config(cfg_path, original, candidate)
                         wrote_config = True
-                        note = f"entrada bemtevi adicionada a {cfg_path} (backup em {backup.name})"
+                        note = f"entrada bemtevi adicionada ou atualizada em {cfg_path} (backup em config.yaml.bak)"
                     else:
                         note = msg
                 else:
-                    cfg_path.parent.mkdir(parents=True, exist_ok=True)
-                    cfg_path.write_text(snippet, encoding="utf-8")
+                    candidate, plugin_note = _activate_hermes(home, "bemtevi-popup", snippet)
+                    _save_hermes_config(cfg_path, "", candidate)
                     wrote_config = True
                     note = f"config.yaml criado em {cfg_path}"
             except Exception as exc:
-                note = f"não consegui escrever config.yaml ({exc}); adicione manualmente"
-        plugin_note = _enable_hermes_plugin(home, "bemtevi-popup") if write else (
-            "plugin /bemtevi-popup instalado; rode `hermes plugins enable bemtevi-popup` (ou use --write)"
-        )
+                config_ok = False
+                note = f"não consegui escrever config.yaml ({type(exc).__name__}). Adicione manualmente."
+        if not write:
+            plugin_note = "plugin /bemtevi-popup instalado; rode `bemtevi setup hermes --mcp --write` para habilitar"
+        if not config_ok:
+            plugin_note = "Ativação suspensa até corrigir config.yaml."
         return {
             "skill": str(skill_path), "config": str(cfg_path), "snippet": snippet, "wrote_config": wrote_config,
             "note": note, "plugin": str(plugin_dir), "plugin_note": plugin_note, "native": False, "mcp": True,
+            "config_ok": config_ok,
         }
 
     # Native plugin mode (default): Hermes ganha as ferramentas bemtevi_* no registro nativo (toolset bemtevi).
     plugin_dir = install_native_plugin("hermes", home / "plugins" / "bemtevi")
     legacy = home / "plugins" / "bemtevi-popup"
-    if legacy.exists():
-        shutil.rmtree(legacy, ignore_errors=True)
     # Hermes Desktop button: copy desktop/plugin.js into <root>/desktop-plugins/bemtevi/ and the profile copy.
     desktop_dest: list[str] = []
     try:
@@ -768,25 +910,42 @@ def setup_hermes(*, write: bool = False, mcp: bool = False) -> dict[str, Any]:
                 if stale:
                     candidate = cleaned
                     notes.append("plugin legado bemtevi-popup removido de plugins.enabled")
+                data = yaml.safe_load(candidate) or {}
+                if not isinstance(data, dict) or "bemtevi" in (data.get("mcp_servers") or {}):
+                    raise ValueError("mcp_servers.bemtevi permanece ativo")
+                candidate, plugin_note = _activate_hermes(home, "bemtevi", candidate)
                 if candidate != original:
-                    backup = cfg_path.with_suffix(".yaml.bak")
-                    backup.write_text(original, encoding="utf-8")
-                    cfg_path.write_text(candidate, encoding="utf-8")
+                    _save_hermes_config(cfg_path, original, candidate)
                     wrote_config = True
                     note = "; ".join(notes) or msg
                 else:
                     note = msg
             else:
                 note = "config.yaml não existe; o plugin nativo não precisa de mcp_servers (nada a migrar)"
+                candidate, plugin_note = _activate_hermes(home, "bemtevi", "")
+                if candidate:
+                    _save_hermes_config(cfg_path, "", candidate)
+                    wrote_config = True
+                    note = f"config.yaml criado em {cfg_path}"
         except Exception as exc:
-            note = f"não consegui migrar config.yaml ({exc}); remova a entrada mcp_servers.bemtevi manualmente"
-    plugin_note = _enable_hermes_plugin(home, "bemtevi") if write else (
-        "plugin nativo instalado; rode `hermes plugins enable bemtevi` (ou use --write) e abra uma nova conversa"
-    )
+            config_ok = False
+            note = f"não consegui migrar config.yaml ({type(exc).__name__}). Confira mcp_servers.bemtevi manualmente."
+        if config_ok and legacy.is_dir():
+            # Migration is committed. Cleanup is optional and must not follow a junction.
+            try:
+                _plugin_snapshot(legacy)
+                for name in hermes_plugin_files():
+                    (legacy / name).unlink(missing_ok=True)
+                if not any(legacy.iterdir()):
+                    legacy.rmdir()
+            except (OSError, ValueError):
+                note += " Não foi possível remover o plugin legado desativado."
+    if not config_ok:
+        plugin_note = "Ativação suspensa para evitar o registro duplicado das ferramentas."
     return {
         "skill": str(skill_path), "config": str(cfg_path), "snippet": "", "wrote_config": wrote_config,
         "note": note, "plugin": str(plugin_dir), "plugin_note": plugin_note, "native": True, "mcp": False,
-        "desktop": desktop_dest,
+        "desktop": desktop_dest, "config_ok": config_ok,
     }
 
 
@@ -1179,7 +1338,7 @@ def integration_status() -> dict[str, Any]:
     c_skill_ok = (cdir / "skills" / "bemtevi" / "SKILL.md").exists()
     c_cfg_ok = _json_mcp_has_bemtevi(claude_config_file())
     # Native plugins replaced the legacy MCP entries for OpenCode/Hermes: both installation styles count.
-    hermes_ready = bool(h_skill_ok and (h_cfg_ok or (hermes_native and hermes_enabled)))
+    hermes_ready = bool(h_skill_ok and (h_cfg_ok != hermes_enabled))
     opencode_ready = bool((gskill_ok or lskill_ok) and (oc_cfg_ok or oc_native))
     claude_ready = bool(c_skill_ok and c_cfg_ok)
     return {

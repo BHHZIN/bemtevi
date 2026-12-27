@@ -1,36 +1,64 @@
-name: ci
+name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: windows-latest
+            python-version: "3.12"
+            extras: "--extra dev --extra voice"
+          - os: macos-latest
+            python-version: "3.12"
+            extras: "--extra dev --extra macos"
+          - os: ubuntu-latest
+            python-version: "3.12"
+            extras: "--extra dev"
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
       - name: Install
-        run: uv sync --extra dev
+        run: uv sync --locked ${{ matrix.extras }}
       - name: Rust toolchain (Windows native core)
         if: runner.os == 'Windows'
         uses: dtolnay/rust-toolchain@stable
       - name: Build native core (Windows)
         if: runner.os == 'Windows'
-        working-directory: native/bemtevi-core
-        run: |
-          cargo test --release
-          cargo build --release --bin bemtevi-core
+        run: ./scripts/build-native.ps1
       - name: Lint
-        run: uv run ruff check src tests
-      - name: Test (offline)
-        run: uv run pytest
-        env:
-          BEMTEVI_CI: "1"
+        run: uv run --no-sync ruff check src tests evals scripts
+      - name: Test
+        run: uv run --no-sync pytest
+      - name: Verify the paired pilot without controlling a desktop
+        run: uv run --no-sync python evals/windows_pilot.py --simulate --suite variants --out out/pilot.json
+      - name: Build and test the wheel outside the project environment
+        if: runner.os == 'Windows'
+        run: |
+          uv build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $wheel = (Get-ChildItem dist -Filter '*.whl' -File -ErrorAction Stop).FullName
+          $clean = Join-Path $env:RUNNER_TEMP 'bemtevi check'
+          uv venv --python 3.12 $clean
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $python = Join-Path $clean 'Scripts/python.exe'
+          uv pip install --python $python $wheel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv pip check --python $python
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $python scripts/verify_install.py (Join-Path $clean 'Scripts/bemtevi.exe')

@@ -1,0 +1,121 @@
+{
+  "starting_canvas": "transparent JS Paint",
+  "reference": [
+    343,
+    400
+  ],
+  "resolution": [
+    2058,
+    2400
+  ],
+  "stages": [
+    {
+      "stage": "replica",
+      "model": "gpt-6.1-terra",
+      "effort": "xhigh",
+      "actions": 340,
+      "types": {
+        "shape": 119,
+        "pen": 203,
+        "undo": 1,
+        "dot": 11,
+        "oval": 6
+      },
+      "points": 4496,
+      "calls": {
+        "bemtevi_observe": 3,
+        "bemtevi_act": 22
+      },
+      "batch_errors": 3,
+      "seconds": 483.35,
+      "size": [
+        2058,
+        2400
+      ],
+      "sha256": "c960e07887f6c613db3b8441e02877e6372fa099a71dfa578cff241ffc0f111a"
+    },
+    {
+      "stage": "revision",
+      "model": "gpt-6.1-terra",
+      "effort": "xhigh",
+      "actions": 136,
+      "types": {
+        "shape": 23,
+        "pen": 107,
+        "dot": 1,
+        "oval": 1,
+        "erase": 4
+      },
+      "points": 1300,
+      "calls": {
+        "bemtevi_observe": 11,
+        "bemtevi_act": 8
+      },
+      "batch_errors": 0,
+      "seconds": 263.12,
+      "size": [
+        2058,
+        2400
+      ],
+      "sha256": "81df04fe882e6c9e12b8382a16c5166893d0472641ad25bf678c074c5354a196"
+    },
+    {
+      "stage": "contours",
+      "model": "gpt-6.1-terra",
+      "effort": "xhigh",
+      "actions": 65,
+      "types": {
+        "erase": 13,
+        "shape": 21,
+        "pen": 19,
+        "undo": 12
+      },
+      "points": 1045,
+      "calls": {
+        "bemtevi_observe": 9,
+        "bemtevi_act": 6
+      },
+      "batch_errors": 0,
+      "seconds": 180.5,
+      "size": [
+        2058,
+        2400
+      ],
+      "sha256": "75c4e17ab1570a04e768bc9fe118a73f346483d2ddd29556590f1590d102c2f1"
+    }
+  ],
+  "actions": 541,
+  "seconds": 926.97,
+  "initial_separate_portrait": {
+    "stage": "terra",
+    "model": "gpt-6.1-terra",
+    "effort": "xhigh",
+    "actions": 267,
+    "types": {
+      "fill": 1,
+      "shape": 217,
+      "oval": 23,
+      "dot": 12,
+      "pen": 14
+    },
+    "points": 4617,
+    "calls": {
+      "bemtevi_observe": 1,
+      "bemtevi_act": 17
+    },
+    "batch_errors": 1,
+    "seconds": 332.23,
+    "size": [
+      2400,
+      1520
+    ],
+    "sha256": "ba22955801174be3f95002a5df85b1fe70070f2a87503f6575771796f87b52e2"
+  },
+  "silhouette": {
+    "method": "alpha >= 128 at native reference resolution, averaging alpha per 6x6 output block",
+    "initial_iou": 0.7024493359680162,
+    "final_iou": 0.7317562149157979,
+    "final_intersection": 31025,
+    "final_union": 42398
+  }
+}

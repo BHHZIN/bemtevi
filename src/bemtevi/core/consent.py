@@ -47,6 +47,7 @@ def provider_host(spec: str, config=None) -> str:
             "lmstudio": "http://127.0.0.1:1234/v1",
             "vllm": "http://127.0.0.1:8000/v1",
             "openai": "https://api.openai.com/v1",
+            "anthropic": "https://api.anthropic.com/v1",
             "openrouter": "https://openrouter.ai/api/v1",
             "deepseek": "https://api.deepseek.com/v1",
         }.get(pid, "")
@@ -94,7 +95,7 @@ def ensure_consent(
     ]:
         lines.append(f"  - {item}")
     lines.append(f"  para: {pid} ({host}) — modelo {model}")
-    lines.append("  Nada é gravado em disco pelo bemtevi. Você pode revogar em: bemtevi consent --revoke")
+    lines.append("  O histórico local pode incluir o objetivo. Revogue com bemtevi consent --revoke.")
     lines.append("")
     print("\n".join(lines))
     if quiet:
@@ -113,6 +114,21 @@ def ensure_consent(
 
 def revoke_consents() -> None:
     save_consents({"accepted": []})
+
+
+def client_consent(client: str, *, grant: bool = False) -> bool:
+    """Permission for the signed-in MCP client is separate from any API key."""
+    if client not in ("codex", "claude-code"):
+        raise ValueError("cliente MCP desconhecido")
+    data = load_consents()
+    key = f"{client}@mcp"
+    if key in data.get("accepted", []):
+        return True
+    if grant:
+        data.setdefault("accepted", []).append(key)
+        save_consents(data)
+        return True
+    return False
 
 
 __all__ = ["ensure_consent", "revoke_consents", "load_consents", "provider_host", "normalize_provider_id"]

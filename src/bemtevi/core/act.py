@@ -8,14 +8,18 @@ from __future__ import annotations
 
 import ctypes
 import time
-from ctypes import wintypes
 
 from . import speed as speed_mod
 from .winapi import IS_WINDOWS, get_cursor_pos
 
 if IS_WINDOWS:
+    from ctypes import wintypes
+
     user32 = ctypes.WinDLL("user32", use_last_error=True)
-else:  # pragma: no cover
+else:  # pragma: no cover - the Win32 INPUT structs are only sent on Windows
+    from types import SimpleNamespace
+
+    wintypes = SimpleNamespace(LONG=ctypes.c_long, DWORD=ctypes.c_uint32, WORD=ctypes.c_uint16)
     user32 = None
 
 ULONG_PTR = ctypes.c_size_t
@@ -79,7 +83,10 @@ def _send(*inputs: INPUT) -> int:
     if not IS_WINDOWS:
         raise RuntimeError("SendInput requer Windows")
     arr = (INPUT * len(inputs))(*inputs)
-    return int(user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT)))
+    sent = int(user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT)))
+    if sent != len(inputs):
+        raise OSError("SendInput não entregou todos os eventos")
+    return sent
 
 
 def _mouse_input(flags: int, dx: int = 0, dy: int = 0, data: int = 0) -> INPUT:
@@ -167,6 +174,8 @@ def smooth_move(
     sx, sy = get_cursor_pos()
     dx, dy = x - sx, y - sy
     if duration_ms <= 0 or (dx == 0 and dy == 0):
+        if abort_check is not None and abort_check():
+            return False
         mouse_move_abs(x, y)
         return True
     _begin_1ms()
@@ -185,10 +194,11 @@ def smooth_move(
             t = i / frames
             if i < frames:
                 _wait_until(t0 + dur_s * t)
+                if abort_check is not None and abort_check():
+                    return False
             e = _ease_in_out(t)
             k = bend * math.sin(math.pi * e)
             mouse_move_abs(int(round(sx + dx * e + px * k)), int(round(sy + dy * e + py * k)))
-        mouse_move_abs(x, y)
         return True
     finally:
         _end_1ms()
@@ -220,8 +230,12 @@ def click_at(
         # A real press interval (12 ms in fast) reads as a human click to apps that ignore zero-hold
         # batches; normal/slow profiles stretch it for a more deliberate feel.
         _send(_mouse_input(down))
-        time.sleep(max(0.001, prof.click_hold_ms / 1000.0))
-        _send(_mouse_input(up))
+        try:
+            time.sleep(max(0.001, prof.click_hold_ms / 1000.0))
+        finally:
+            _send(_mouse_input(up))
+        if abort_check is not None and abort_check():
+            return False
         if i + 1 < count:
             time.sleep(max(0.0, prof.click_gap_ms / 1000.0))
     return True
@@ -255,9 +269,11 @@ def drag_at(
         try:
             for i in range(1, frames + 1):
                 if abort_check is not None and abort_check():
-                    break
+                    return False
                 t = i / frames
                 _wait_until(t0 + dur_s * t)
+                if abort_check is not None and abort_check():
+                    return False
                 e = _ease_in_out(t)
                 mouse_move_abs(int(round(x1 + (x2 - x1) * e)), int(round(y1 + (y2 - y1) * e)))
         finally:
@@ -265,20 +281,28 @@ def drag_at(
         time.sleep(pause_s)
     finally:
         _send(_mouse_input(up))
-    return True
+    return not (abort_check is not None and abort_check())
 
 
-def scroll_at(x: int, y: int, dx: int = 0, dy: int = 0) -> None:
+def _check_input(abort_check) -> None:
+    if abort_check is not None and abort_check():
+        raise InterruptedError("entrada interrompida")
+
+
+def scroll_at(x: int, y: int, dx: int = 0, dy: int = 0, *, abort_check=None) -> None:
     """Scroll at a point. Positive dy = down, positive dx = right; units are wheel notches."""
     prof = speed_mod.active()
+    _check_input(abort_check)
     mouse_move_abs(int(x), int(y))
     time.sleep(max(0.0, prof.scroll_start_ms / 1000.0))
     step_s = max(0.001, prof.scroll_step_ms / 1000.0)
     for _ in range(abs(int(dy))):
+        _check_input(abort_check)
         delta = -WHEEL_DELTA if dy > 0 else WHEEL_DELTA
         _send(_mouse_input(MOUSEEVENTF_WHEEL, 0, 0, delta))
         time.sleep(step_s)
     for _ in range(abs(int(dx))):
+        _check_input(abort_check)
         delta = WHEEL_DELTA if dx > 0 else -WHEEL_DELTA
         _send(_mouse_input(MOUSEEVENTF_HWHEEL, 0, 0, delta))
         time.sleep(step_s)
@@ -365,71 +389,61 @@ def parse_key_combo(combo: str) -> list[str]:
     return tokens
 
 
-def press_combo(combo: str, hold_ms: float | None = None) -> None:
+def press_combo(combo: str, hold_ms: float | None = None, *, abort_check=None) -> None:
     tokens = parse_key_combo(combo)
     prof = speed_mod.active()
     hold = float(prof.key_hold_ms if hold_ms is None else hold_ms)
     gap = max(0.0, prof.key_gap_ms / 1000.0)
-    mods = {"ctrl", "control", "alt", "shift", "win", "windows", "cmd", "super"}
-    downs: list[int] = []
-    ups: list[int] = []
-    shift_extra = False
+    modifiers = [_vk_and_shift(tok)[0] for tok in tokens[:-1]]
+    key_vk, need_shift = _vk_and_shift(tokens[-1])
+    if need_shift and 0x10 not in modifiers:
+        modifiers.insert(0, 0x10)
+    pressed: list[tuple[int, int]] = []
     try:
-        # Modifiers press in order.
-        for tok in tokens[:-1]:
-            vk, _ = _vk_and_shift(tok)
-            downs.append(vk)
-        key_vk, need_shift = _vk_and_shift(tokens[-1])
-        if need_shift and not any(_vk_and_shift(m)[0] == 0x10 for m in tokens[:-1]):
-            downs.insert(0, 0x10)
-            shift_extra = True
-        ups = list(reversed(downs))  # key_vk is released right below; only modifiers remain here
-        _ = shift_extra, mods
-        for vk in downs:
+        for vk in [*modifiers, key_vk]:
+            _check_input(abort_check)
             flags = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
-            _send(_key_input(vk, flags | 0))
-            time.sleep(gap)
-        kflags = KEYEVENTF_EXTENDEDKEY if key_vk in EXTENDED_VKS else 0
-        _send(_key_input(key_vk, kflags))
-        time.sleep(max(0.001, hold / 1000.0))
-        _send(_key_input(key_vk, kflags | KEYEVENTF_KEYUP))
-        for vk in ups:
-            flags = KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
-            _send(_key_input(vk, flags | KEYEVENTF_KEYUP))
-            time.sleep(gap)
-    except Exception:
-        # Best effort release of anything pressed.
-        for vk in ups:
+            _send(_key_input(vk, flags))
+            pressed.append((vk, flags))
+            time.sleep(max(0.001, hold / 1000.0) if vk == key_vk else gap)
+    finally:
+        release_error = None
+        for vk, flags in reversed(pressed):
             try:
-                _send(_key_input(vk, KEYEVENTF_KEYUP | (KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0)))
-            except Exception:
-                pass
-        raise
+                _send(_key_input(vk, flags | KEYEVENTF_KEYUP))
+            except Exception as exc:
+                release_error = exc
+        if release_error:
+            raise release_error
 
 
-def type_text(text: str, interval_s: float | None = None, abort_check=None) -> None:
+def type_text(text: str, interval_s: float | None = None, abort_check=None) -> int:
     """Type arbitrary unicode text via KEYEVENTF_UNICODE (accents, emoji, CJK OK).
 
     Default gap is 12 ms/char (~83 cps, Skydive-like fast but reliable). Some apps (e.g. Windows 11
     Notepad / RichEdit) drop characters below ~10 ms (4 ms → dropped digits was observed), so keep
     the configurable ``safety.type_interval_ms`` at 12 unless an app proves it needs more.
+    Returns the number of characters actually sent (callers can report partial typing honestly).
     """
     if not text:
-        return
+        return 0
     if interval_s is None:
         gap = max(0.001, speed_mod.active().type_scale * 0.012)
     else:
         gap = max(0.001, float(interval_s))
+    sent = 0
     for ch in text:
         if abort_check is not None and abort_check():
-            return
+            break
         if ch == "\r":
             continue
         if ch == "\n":
             press_combo("enter")
+            sent += 1
             continue
         if ch == "\t":
             press_combo("tab")
+            sent += 1
             continue
         units = ch.encode("utf-16-le")
         for i in range(0, len(units), 2):
@@ -437,3 +451,5 @@ def type_text(text: str, interval_s: float | None = None, abort_check=None) -> N
             _send(_key_input(0, KEYEVENTF_UNICODE, unit))
             _send(_key_input(0, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, unit))
             time.sleep(gap)
+        sent += 1
+    return sent

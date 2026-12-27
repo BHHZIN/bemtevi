@@ -126,6 +126,10 @@ class Observation:
     uia_ms: int = 0
     private: bool = False
     notes: list[str] = field(default_factory=list)
+    # Monitor affinity: when pinned, `foreground` is the agent's target window (and capture is its
+    # monitor) even if the human's real foreground is on another monitor (`human_foreground`).
+    human_foreground: WindowInfo | None = None
+    pinned: bool = False
 
     @property
     def scale(self) -> float:
@@ -164,7 +168,7 @@ class Observation:
                     best = el
         return best
 
-    def text_summary(self, max_elements: int = 80, include_image_dims: bool = True) -> str:
+    def text_summary(self, max_elements: int = 80, include_image_dims: bool = True, *, delta: bool = False) -> str:
         lines: list[str] = []
         cl, ct, cw, ch = self.capture
         iw, ih = self.image_size
@@ -175,14 +179,25 @@ class Observation:
             )
         fg = self.foreground
         if fg:
-            lines.append(f"foreground: {fg.title!r} [{fg.process}] class={fg.class_name} hwnd={fg.hwnd}")
-        if self.windows:
+            suffix = " (pinned)" if self.pinned else ""
+            lines.append(
+                f"foreground: {fg.title!r} [{fg.process}] class={fg.class_name} hwnd={fg.hwnd}{suffix}"
+            )
+        human = self.human_foreground
+        if not self.private and self.pinned and human is not None and fg is not None and int(human.hwnd) != int(fg.hwnd):
+            ml, mt, mw, mh = self.monitor
+            hl, ht, hr, hb = human.rect
+            hx, hy = (hl + hr) // 2, (ht + hb) // 2
+            elsewhere = not (ml <= hx < ml + mw and mt <= hy < mt + mh)
+            where = "outro monitor — ignorado" if elsewhere else "mesmo monitor"
+            lines.append(f"humano: {human.title!r} [{human.process}] hwnd={human.hwnd} ({where})")
+        if self.windows and not self.private:
             lines.append("windows:")
             for w in self.windows[:14]:
                 mark = "*" if w.foreground else " "
                 lines.append(f" {mark} {w.process}: {w.title[:70]!r}")
         if self.elements:
-            lines.append("elements (use #N in commands):")
+            lines.append("elements (changed or new):" if delta else "elements (use #N in commands):")
             for el in self.elements[:max_elements]:
                 l, t, r, b = el.rect
                 ix, iy = self.map_to_image(l, t)
@@ -194,12 +209,12 @@ class Observation:
                     flags += " PASSWORD"
                 if not el.enabled:
                     flags += " disabled"
-                name = el.name[:70]
+                name = "[protected]" if el.password else el.name[:70]
                 lines.append(
                     f" #{el.id} {el.role.replace('Control', '')} {name!r} img=({ix},{iy})-({ix2},{iy2}){flags}"
                 )
         else:
-            lines.append("elements: (none captured)")
+            lines.append("elements: (no additions or changes)" if delta else "elements: (none captured)")
         if self.notes:
             lines.extend(f"note: {n}" for n in self.notes)
         return "\n".join(lines)
@@ -240,6 +255,9 @@ def format_command(cmd: Command) -> str:
     if k == "move":
         return f"move {a.get('x')} {a.get('y')}"
     if k == "drag":
+        if "via" in a:
+            middle = " ".join(f"{x} {y}" for x, y in a["via"])
+            return f"stroke {a['x1']} {a['y1']} {middle} {a['x2']} {a['y2']}".replace("  ", " ")
         return f"drag {a.get('x1')} {a.get('y1')} {a.get('x2')} {a.get('y2')}"
     if k == "scroll":
         return f"scroll {a.get('x')} {a.get('y')} {a.get('dx', 0)} {a.get('dy', 0)}"

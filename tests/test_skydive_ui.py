@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from bemtevi import bar_ui
 from bemtevi.config import Config
 from bemtevi.core import act
@@ -132,11 +134,14 @@ def test_type_text_honors_interval_and_aborts(monkeypatch):
 def test_press_combo_has_short_hold(monkeypatch):
     sends: list[tuple] = []
     sleeps: list[float] = []
+    monkeypatch.setattr(act, "user32", SimpleNamespace(VkKeyScanW=lambda code: {ord("s"): 0x53}[code]))
     monkeypatch.setattr(act, "_key_input", lambda *args: ("key", args))
     monkeypatch.setattr(act, "_send", lambda *inputs: sends.extend(inputs))
     monkeypatch.setattr(act.time, "sleep", lambda s: sleeps.append(s))
     act.press_combo("ctrl+s")
-    assert len(sends) == 4
+    assert [args for _, args in sends] == [
+        (0x11, 0), (0x53, 0), (0x53, act.KEYEVENTF_KEYUP), (0x11, act.KEYEVENTF_KEYUP),
+    ]
     assert 0.018 in sleeps
 
 
@@ -166,10 +171,10 @@ class _OrderDesk(FakeDesktop):
         return super().type_text(text, interval_s, abort_check)
 
 
-def test_pre_action_huds_are_emitted_before_actions_and_cursor_has_verb_label():
+def test_no_automatic_pre_action_huds_before_actions():
     log: list = []
     cfg = Config()
-    cfg.set("desktop.own_cursor", False)  # HUD precedes the classic foreground calls
+    cfg.set("desktop.own_cursor", False)  # classic foreground lane
     desk = _OrderDesk(log)
     hud = _OrderHUD(log)
     ex = Executor(desk, PolicyEngine(cfg), cfg, hud, NullMonitor())
@@ -177,20 +182,16 @@ def test_pre_action_huds_are_emitted_before_actions_and_cursor_has_verb_label():
     log.clear()
     res = ex.execute(parse_line("click #3"), obs, Mode.AUTO)[1]
     assert res.ok
-    kinds = [e[1] for e in log if e[0] == "annotate"]
-    assert kinds and kinds[0] == ("halo",)
-    assert log.index(("annotate", ("halo",))) < next(i for i, e in enumerate(log) if e[0] == "desktop.click")
+    assert [e for e in log if e[0] == "annotate"] == []  # no pre-action halo/ring/wave
+    assert any(e[0] == "desktop.click" for e in log)
     log.clear()
     res = ex.execute(parse_line('type #2 "oi"'), obs, Mode.AUTO)[1]
     assert res.ok
-    ann = [e for e in log if e[0] == "annotate"]
-    assert ("annotate", ("type",)) in ann and ("annotate", ("halo",)) in ann
-    type_pos = log.index(("desktop.type_text", "oi"))
-    assert log.index(("annotate", ("halo",))) < type_pos
-    assert log.index(("annotate", ("type",))) < type_pos
+    assert [e for e in log if e[0] == "annotate"] == []  # no halo or live typing HUD
+    assert any(e[0] == "desktop.type_text" for e in log)
 
 
-def test_cursor_verb_label_in_background():
+def test_background_cursor_has_no_label_or_auto_feedback():
     class CaptureHUD(NullHUD):
         def __init__(self):
             super().__init__()
@@ -207,11 +208,13 @@ def test_cursor_verb_label_in_background():
     obs = desk.observe(include_image=False)
     assert ex.execute(parse_line("click #3"), obs, Mode.AUTO)[1].ok
     cur = [it for it in hud.items if it.get("kind") == "cursor"]
-    assert cur and cur[0]["label"] == "clique em Salvar"
+    assert cur and all("label" not in it for it in cur)
+    assert {it.get("kind") for it in hud.items} == {"cursor"}
     hud.items.clear()
     assert ex.execute(parse_line('type #2 "oi"'), obs, Mode.AUTO)[1].ok
     cur = [it for it in hud.items if it.get("kind") == "cursor"]
-    assert cur and cur[0]["label"] == "digitando"
+    assert cur and all("label" not in it for it in cur)
+    assert {it.get("kind") for it in hud.items} == {"cursor"}
 
 
 def test_add_stream_keeps_turn_text_across_tool_chips():
@@ -241,6 +244,98 @@ def test_mini_mode_defaults_and_no_auto_expand():
     assert p._should_expand_on_send() is False
     p.mini = False
     assert p._should_expand_on_send() is True
+
+
+def test_fit_caption_layout_spreads_big_text_across_screen():
+    from bemtevi.core.skydive_ui import fit_caption_layout
+
+    def measure_at(font: int, s: str) -> float:
+        return len(s) * font * 0.55
+
+    def line_h_at(font: int) -> int:
+        return int(round(font * 1.34))
+
+    kw = dict(
+        measure_at=measure_at, line_h_at=line_h_at, base_font_px=26, base_width=545, base_max_lines=4,
+        avail_w=1896, avail_h=984,
+    )
+    short = fit_caption_layout("Oi, tudo bem?", **kw)
+    assert short.big is False and short.font_px == 26 and short.width == 545 and not short.clipped
+
+    medium = ("Mensagem média para caber melhor na tela. " * 10).strip()
+    mid = fit_caption_layout(medium, **kw)
+    assert mid.big is True and mid.font_px == 26 and mid.width > 545 and mid.width <= 1896
+    assert len(mid.lines) <= 4 and " ".join(mid.lines) == medium
+
+    long_text = ("Resumo do que importa para o script. " * 120).strip()
+    big = fit_caption_layout(long_text, **kw)
+    assert big.big is True and not big.clipped and big.width <= 1896
+    assert big.font_px < 26 and big.font_px >= 11
+    assert len(big.lines) * big.line_h + 2 * 11 <= 984
+    assert " ".join(big.lines) == long_text  # whole answer preserved, only wrapped
+
+    # Explicit short lines aren't stretched to the whole monitor just because there are 5 of them.
+    bullets = "um\ndois\ntres\nquatro\ncinco"
+    b = fit_caption_layout(bullets, measure_at=measure_at, line_h_at=line_h_at, base_font_px=15,
+                           base_width=460, base_max_lines=4, avail_w=1896, avail_h=984)
+    assert b.big is True and len(b.lines) == 5 and b.width < 1000
+
+    # Pathological length: smallest font at full width and clipped=True (caller shows the newest lines).
+    huge = fit_caption_layout(("palavra " * 6000).strip(), **kw)
+    assert huge.big is True and huge.clipped is True and huge.font_px == 11 and huge.width == 1896
+
+
+def test_caption_overlay_autofit_shows_whole_big_answer_without_truncating():
+    import tkinter as tk
+
+    import pytest
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except Exception:
+        pytest.skip("Tk sem display")
+    cap = None
+    try:
+        from bemtevi.core.skydive_ui import CaptionOverlay
+
+        cfg = Config({
+            "popup": {
+                "caption_width": 545, "caption_font_px": 26, "caption_max_lines": 4, "caption_autofit": True,
+            }
+        })
+        cap = CaptionOverlay(
+            root, tk, cfg=cfg, bounds_fn=lambda: (0, 0, 1920, 1040), anchor_fn=lambda: (900, 700),
+        )
+        bullets = [
+            f"Ponto {i}: o jogo rende cerca de 13 a 17 mil por hora e o custo de cura consome quase tudo."
+            for i in range(1, 31)
+        ]
+        text = "Resumo simples do jogo:\n\n" + "\n".join(f"- {b}" for b in bullets) + "\n\nPróximo passo: vender o excedente."
+        assert len(text) > 2000 and "\n" in text
+        # Streamed answer (OpenCode engine path): line breaks stay intact while it grows.
+        cap.append_stream(text)
+        for _ in range(400):
+            cap._buf.advance(0.25)
+        cap._redraw()
+        root.update_idletasks()
+        assert cap._fit is not None and cap._fit.big is True
+        assert cap._fit.width >= 545 and cap._fit.width <= 1896
+        shown = cap.cv.itemcget(cap._text_item, "text")
+        assert shown == text  # the whole answer is on screen (no tail truncation, bullets kept)
+        # The window geometry matches the chosen fit and stays inside the monitor.
+        assert int(cap.win.winfo_width()) == cap._fit.width
+        assert int(cap.win.winfo_height()) == len(cap._fit.lines) * cap._fit.line_h + 2 * 11
+        assert int(cap.win.winfo_width()) <= 1920 and int(cap.win.winfo_height()) <= 1040
+        x0, y0 = int(cap.win.winfo_x()), int(cap.win.winfo_y())
+        assert x0 >= 0 and y0 >= 0 and x0 + int(cap.win.winfo_width()) <= 1920
+        assert y0 + int(cap.win.winfo_height()) <= 1040
+        # Big captions go top-center (ignore the low mini anchor) so the whole answer fits on screen.
+        assert y0 == 74
+    finally:
+        if cap is not None:
+            cap.destroy()
+        root.destroy()
 
 
 def test_caption_style_helpers_and_idle_orb():
@@ -442,10 +537,12 @@ def test_orb_badge_frame_flattens_edges_on_key():
     for xy in ((0, 0), (39, 0), (0, 39), (39, 39)):
         assert img.getpixel(xy) == (4, 6, 10)   # exact transparent key, no dark fringe
     assert img.getpixel((20, 20)) != (4, 6, 10)
-    # same silhouette as the taskbar app icon: amber rim ring, dark band, glossy orb (no gray badge rings)
+    # The new taskbar mark has a dark wing against the sun, with a separate state ring.
     row = [img.getpixel((x, 20)) for x in range(40)]
     assert any(r > 180 and g > 110 and b < 60 for r, g, b in row[:8])   # amber rim near the outer edge
-    assert any(r > 220 and g > 180 and b > 60 for r, g, b in row[14:26])  # lit orb inside
+    assert any(r > 220 and g > 180 and b > 60 for r, g, b in (img.getpixel((x, 12)) for x in range(14, 26)))
+    assert max(img.getpixel((20, 21))) < 85
+    assert orb_badge_frame(40, palette("midnight"), state="error", bg=key).tobytes() != img.tobytes()
 
 
 def test_mini_collapses_to_orb_and_reveals_on_hover_or_click():

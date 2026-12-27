@@ -32,6 +32,10 @@ flutuante é aberto por um **botão no Hermes Desktop**, não por um comando `/`
 
 ## Instalação automática
 
+Se instalou pelo executável Windows, selecione **Hermes** na etapa **Integrações** do assistente.
+O instalador não altera o PATH. Para usar o comando abaixo, entre na pasta do aplicativo ou use
+`& "$env:LOCALAPPDATA\Programs\bemtevi\app\bemtevi.exe" setup hermes --write`.
+
 ```powershell
 bemtevi setup hermes --write
 ```
@@ -43,7 +47,17 @@ bemtevi setup hermes --write
 - remove o plugin legado `bemtevi-popup/` e a entrada `bemtevi-popup` de `plugins.enabled`;
 - remove a entrada antiga `mcp_servers.bemtevi` do `$HERMES_HOME/config.yaml` (backup `.yaml.bak`; mantém os
   outros servidores MCP e o restante do arquivo; se `mcp_servers` ficar vazio, remove o bloco);
-- roda `hermes plugins enable bemtevi` para habilitar o plugin.
+- verifica a ativação com `hermes plugins enable bemtevi` em perfil temporário antes de gravar a
+  configuração original. Se a CLI falhar, a configuração anterior continua valendo.
+
+Valide a instalação com `hermes plugins show bemtevi`. As nove ferramentas são declaradas em
+`provides_tools`. Uma chamada que ultrapassa o prazo envia um pedido de parada ao mesmo servidor.
+Confira a janela antes de qualquer nova tentativa, pois o comando anterior pode já ter tido efeito.
+
+No Hermes 1.1.0, a sessão pode apresentar só `tool_search`, `tool_describe` e `tool_call` ao modelo.
+O catálogo ainda contém as nove ferramentas do bemtevi. Use `tool_describe` para consultar o esquema e
+uma entrada por vez em `tool_call`. Para verificar o fluxo em perfil descartável com um planejador
+local e tela simulada, execute `uv run --no-sync python evals/verify_hosts.py hermes`.
 
 > **Reinicie o Hermes Desktop / o gateway** se ele já estava aberto antes do setup: o processo em execução pode
 > manter o módulo antigo em memória e não recarrega sozinho (é ele que causa `RuntimeError: bemtevi mcp encerrou`

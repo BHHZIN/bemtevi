@@ -1,0 +1,67 @@
+{
+  "monitor": [
+    0,
+    0,
+    1920,
+    1080
+  ],
+  "model_free": true,
+  "gdi": {
+    "backend_reported": "gdi",
+    "roundtrip_ms": {
+      "n": 25,
+      "p50": 23.98,
+      "p95": 27.49,
+      "min": 22.84,
+      "mean": 24.46
+    },
+    "capture_ms": {
+      "n": 25,
+      "p50": 19.19,
+      "p95": 20.39,
+      "min": 17.47,
+      "mean": 19.16
+    },
+    "encode_ms": {
+      "n": 25,
+      "p50": 4.55,
+      "p95": 6.82,
+      "min": 4.36,
+      "mean": 4.84
+    },
+    "jpeg_bytes": 76446,
+    "image": [
+      1280,
+      720
+    ]
+  },
+  "wgc": {
+    "backend_reported": "wgc",
+    "roundtrip_ms": {
+      "n": 25,
+      "p50": 13.25,
+      "p95": 16.31,
+      "min": 11.4,
+      "mean": 13.12
+    },
+    "capture_ms": {
+      "n": 25,
+      "p50": 8.37,
+      "p95": 9.04,
+      "min": 6.65,
+      "mean": 8.05
+    },
+    "encode_ms": {
+      "n": 25,
+      "p50": 4.48,
+      "p95": 5.49,
+      "min": 4.39,
+      "mean": 4.66
+    },
+    "jpeg_bytes": 76427,
+    "image": [
+      1280,
+      720
+    ]
+  }
+}

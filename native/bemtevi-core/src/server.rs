@@ -8,6 +8,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use crate::capture::{self, diff_thumbs, jpeg_diff_score, thumb_bgr, RectI};
+use crate::input;
 use crate::protocol::Out;
 use crate::stream::{self, StreamHandle, StreamParams};
 use crate::uia::Uia;
@@ -128,10 +129,11 @@ pub fn serve() {
                 let max_width = req.get("max_width").and_then(|v| v.as_u64()).unwrap_or(1280) as u32;
                 let cursor = req.get("cursor").and_then(|v| v.as_bool()).unwrap_or(true);
                 let quality = req.get("quality").and_then(|v| v.as_u64()).unwrap_or(72) as u8;
+                let backend = req.get("backend").and_then(|v| v.as_str()).unwrap_or("gdi").to_string();
                 let set_baseline = req.get("set_baseline").and_then(|v| v.as_bool()).unwrap_or(false);
                 let diff_baseline = req.get("diff_baseline").and_then(|v| v.as_bool()).unwrap_or(false);
                 let t_all = Instant::now();
-                match capture::capture(mon, crop, max_width, cursor, quality) {
+                match capture::capture_with(mon, crop, max_width, cursor, quality, &backend) {
                     Ok(c) => {
                         let mut header = capture::capture_header(&c);
                         if let Some(obj) = header.as_object_mut() {
@@ -158,6 +160,33 @@ pub fn serve() {
                     }
                     Err(e) => out.json(json!({"id": id, "ok": false, "error": e})),
                 }
+            }
+            "input_move" => {
+                let x = req.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let y = req.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                out.json(json!({"id": id, "ok": input::move_to(x, y), "x": x, "y": y}));
+            }
+            "input_click" => {
+                let x = req.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let y = req.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let button = req.get("button").and_then(|v| v.as_str()).unwrap_or("left");
+                let count = req.get("count").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+                out.json(json!({"id": id, "ok": input::click(x, y, button, count)}));
+            }
+            "input_scroll" => {
+                let x = req.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let y = req.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let dx = req.get("dx").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let dy = req.get("dy").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                out.json(json!({"id": id, "ok": input::scroll(x, y, dx, dy)}));
+            }
+            "input_key" => {
+                let keys = req.get("keys").and_then(|v| v.as_str()).unwrap_or("");
+                out.json(json!({"id": id, "ok": input::press(keys), "keys": keys}));
+            }
+            "input_type" => {
+                let text = req.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                out.json(json!({"id": id, "ok": input::type_text(text), "chars": text.chars().count()}));
             }
             "baseline_clear" => {
                 st.baseline = None;

@@ -1,0 +1,138 @@
+"""The plugin runs under Hermes' interpreter without importing bemtevi or its dependencies."""
+
+import importlib.util
+import io
+import json
+import threading
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+import yaml
+
+from bemtevi import integrations
+from bemtevi.integrations import native_plugin_source
+
+
+@pytest.fixture()
+def plugin():
+    path = native_plugin_source("hermes") / "__init__.py"
+    spec = importlib.util.spec_from_file_location("hermes_bridge_test", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_manifest_matches_registered_capabilities(plugin):
+    manifest = yaml.safe_load((native_plugin_source("hermes") / "plugin.yaml").read_text(encoding="utf-8"))
+    registrations = []
+    plugin.register(SimpleNamespace(register_tool=lambda **kw: registrations.append(kw)))
+    names = [r["name"] for r in registrations]
+    assert len(names) == len(set(names)) == 9
+    assert sorted(manifest["provides_tools"]) == sorted(names)
+    for reg in registrations:
+        if reg["name"] in ("bemtevi_act", "bemtevi_observe"):
+            assert reg["schema"]["parameters"]["properties"]["rebind"]["type"] == "boolean"
+
+
+def test_old_process_cannot_consume_replies_or_fail_reconnected_session(plugin):
+    bridge = plugin._Bridge()
+    bridge._proc = Mock()
+    bridge._ready = True
+    event = threading.Event()
+    bridge._pending[7] = (event, {})
+    old_proc = Mock(stdout=io.StringIO('{"id": 7, "result": {"old": true}}\n'))
+    bridge._reader(old_proc)
+    assert bridge._ready and 7 in bridge._pending and not event.is_set()
+
+
+def test_reader_reports_bad_reply_and_unblocks_every_call_on_eof(plugin):
+    bridge = plugin._Bridge()
+    first, second = threading.Event(), threading.Event()
+    bridge._pending = {1: (first, {}), 2: (second, {})}
+    pending = bridge._pending.copy()
+    proc = Mock(stdout=io.StringIO('{"id": 1}\n'))
+    proc.poll.return_value = 2
+    bridge._proc = proc
+    bridge._ready = True
+    bridge._reader(proc)
+    assert first.is_set() and second.is_set() and not bridge._pending
+    assert "inválida" in pending[1][1]["error"]
+    assert "encerrou" in pending[2][1]["error"]
+    assert not bridge._ready and bridge._proc is None
+
+
+def test_timeout_never_replays_an_action(plugin):
+    bridge = plugin._Bridge()
+    proc = Mock()
+    proc.poll.return_value = None
+    bridge._proc, bridge._ready = proc, True
+    with pytest.raises(TimeoutError):
+        bridge.call_tool("bemtevi_act", {"commands": "click #2"}, timeout_s=0)
+    assert not bridge._pending
+    requests = [json.loads(c.args[0]) for c in proc.stdin.write.call_args_list]
+    assert [r["params"]["name"] for r in requests] == ["bemtevi_act", "bemtevi_stop"]
+    bridge.close()
+    proc.stdin.close.assert_called_once()
+    proc.terminate.assert_not_called()
+
+
+def test_handshake_failure_closes_child(plugin, monkeypatch):
+    bridge = plugin._Bridge()
+    proc = Mock()
+    proc.poll.return_value = None
+    bridge._proc = proc
+    monkeypatch.setattr(bridge, "_request", Mock(side_effect=RuntimeError("no handshake")))
+    with pytest.raises(RuntimeError, match="handshake"):
+        bridge.ensure()
+    assert bridge._proc is None and not bridge._ready
+    proc.stdin.close.assert_called_once()
+
+
+def test_error_is_not_forwarded_as_visual_success(plugin):
+    result = {"isError": True, "content": [{"type": "image", "data": "abc"}]}
+    assert plugin._convert(result).startswith("erro")
+
+
+@pytest.mark.parametrize("items", ["[other, bemtevi]", "\n  - bemtevi", "\n    - bemtevi\n    - other"])
+def test_switch_to_direct_mcp_disables_native_tools_only_once(monkeypatch, tmp_path, items):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    integrations.setup_hermes()
+    path = tmp_path / "config.yaml"
+    original = f"# stays\nplugins:\n  enabled: {items}\nmodel: test\n"
+    path.write_text(original, encoding="utf-8")
+    result = integrations.setup_hermes(write=True, mcp=True)
+    assert result["config_ok"] and result["wrote_config"]
+    assert path.with_suffix(".yaml.bak").read_text(encoding="utf-8") == original
+    updated = path.read_text(encoding="utf-8")
+    assert "# stays" in updated
+    data = yaml.safe_load(updated)
+    assert data["plugins"]["enabled"] == (["other"] if "other" in items else [])
+    assert "bemtevi" in data["mcp_servers"] and data["model"] == "test"
+    status = integrations.integration_status()
+    assert status["hermes_ready"] and not status["hermes_enabled"]
+    assert not integrations.setup_hermes(write=True, mcp=True)["wrote_config"]
+
+
+def test_migration_leaves_ambiguous_configuration_intact(monkeypatch, tmp_path):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    enable = Mock()
+    monkeypatch.setattr(integrations, "_enable_hermes_plugin", enable)
+    path = tmp_path / "config.yaml"
+    original = "mcp_servers: {bemtevi: {command: existing}}\nplugins: {enabled: [bemtevi]}\n"
+    path.write_text(original, encoding="utf-8")
+    result = integrations.setup_hermes(write=True)
+    assert not result["config_ok"] and not result["wrote_config"]
+    assert path.read_text(encoding="utf-8") == original
+    assert not integrations.integration_status()["hermes_ready"]
+    enable.assert_not_called()
+
+
+def test_native_setup_does_not_delete_nested_server_keys(monkeypatch, tmp_path):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    path = tmp_path / "config.yaml"
+    original = "mcp_servers:\n  other:\n    env:\n      bemtevi:\n        custom: true\n"
+    path.write_text(original, encoding="utf-8")
+    result = integrations.setup_hermes(write=True)
+    assert result["config_ok"] and not result["wrote_config"]
+    assert path.read_text(encoding="utf-8") == original

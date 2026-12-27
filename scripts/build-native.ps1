@@ -8,9 +8,9 @@ New-Item -ItemType Directory -Force -Path $dest | Out-Null
 
 Push-Location $crate
 try {
-    cargo build --release --bin bemtevi-core
+    cargo build --release --locked --bin bemtevi-core
     if ($LASTEXITCODE -ne 0) { throw "cargo build falhou" }
-    cargo test --release
+    cargo test --release --locked
     if ($LASTEXITCODE -ne 0) { throw "cargo test falhou" }
 } finally {
     Pop-Location

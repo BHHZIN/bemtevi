@@ -26,6 +26,17 @@ def _env(tmp_path):
     return {"LOCALAPPDATA": str(local), "APPDATA": str(roaming)}, root, roaming
 
 
+def test_popup_displays_foreign_profile_names_without_rewriting_workspace():
+    p = object.__new__(PopupChat)
+    p.engine = "hermes"
+    p.hermes_session = None
+    for path in ("C:\\work\\profiles\\qa\\", "/home/example/profiles/qa/"):
+        p.cwd = p.hermes_home = path
+        assert hermes_profile.profile_name_for_home(path) == "qa"
+        assert p._context_detail().startswith("qa · qa · ")
+        assert p._context_detail(full=True).startswith(f"{path} · qa · ")
+
+
 def test_detect_hermes_profile_priority_from_desktop_env_and_sticky(tmp_path):
     env, root, roaming = _env(tmp_path)
     op = _mk_profile(root, "operator")

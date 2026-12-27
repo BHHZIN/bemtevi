@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import sys
 import time
 
 from . import act, windows
-from .screen import DEFAULT_MAX_WIDTH, capture_screen, list_monitors, monitor_for_rect
+from .documents import calc_location, check_location, is_calc
+from .screen import (
+    DEFAULT_JPEG_QUALITY,
+    DEFAULT_MAX_WIDTH,
+    capture_geometry,
+    capture_screen,
+    list_monitors,
+    observation_region,
+)
 from .types import ElementInfo, Observation, WindowInfo
-from .uia import enumerate_window_elements, validate_element
+from .uia import enumerate_bound_elements, enumerate_window_elements, validate_element
 from .winapi import (
     IS_WINDOWS,
     enable_dpi_awareness,
+    foreground_hwnd,
     get_cursor_pos,
     process_elevated,
     self_elevated,
@@ -19,6 +29,10 @@ from .winapi import (
 
 
 class BaseDesktop:
+    # True only for the real Windows backend: the executor uses this to hide the OS cursor
+    # while borrowing the physical pointer for bemtevi's own cursor overlay (no-op in fakes).
+    real_pointer = False
+
     def observe(
         self,
         *,
@@ -27,8 +41,13 @@ class BaseDesktop:
         include_elements: bool = True,
         max_width: int = DEFAULT_MAX_WIDTH,
         max_elements: int = 120,
+        target_hwnd: int | None = None,
     ) -> Observation:  # pragma: no cover - interface
         raise NotImplementedError
+
+    def restore_foreground(self, hwnd: int) -> bool:  # pragma: no cover - interface
+        """Best-effort restore of the human's foreground window after a short focus steal."""
+        return False
 
     def cursor_pos(self) -> tuple[int, int]:  # pragma: no cover
         return (0, 0)
@@ -96,6 +115,9 @@ class BaseDesktop:
 
 
 class WindowsDesktop(BaseDesktop):
+    real_pointer = True
+    mcp_pointer = None
+
     def __init__(self, *, max_width: int = DEFAULT_MAX_WIDTH, max_elements: int = 120, quality: int = 72, cursor: bool = True):
         if not IS_WINDOWS:
             raise RuntimeError("WindowsDesktop requer Windows")
@@ -104,6 +126,38 @@ class WindowsDesktop(BaseDesktop):
         self.max_elements = max_elements
         self.quality = quality
         self.cursor = cursor
+
+    @staticmethod
+    def has_foreground(hwnd: int) -> bool:
+        return bool(hwnd) and foreground_hwnd() == hwnd
+
+    @staticmethod
+    def check_typing_focus(hwnd: int, expected: ElementInfo | None) -> None:
+        from .background import _focused_hwnd
+        from .uia import check_typing_focus
+
+        check_typing_focus(hwnd, _focused_hwnd(hwnd), expected)
+
+    @staticmethod
+    def matches_target(target: WindowInfo) -> bool:
+        live = windows.window_info(target.hwnd)
+        return bool(
+            live and live.rect == target.rect and live.class_name == target.class_name
+            and live.process.casefold() == target.process.casefold()
+            and (live.class_name != "SALFRAME" or live.title == target.title)
+        )
+
+    def check_document(self, target: WindowInfo) -> None:
+        if not self.matches_target(target):
+            raise RuntimeError("O documento mudou. Observe novamente.")
+        if is_calc(target):
+            check_location(None, calc_location(enumerate_bound_elements(target.hwnd, max_elements=180)))
+
+    @staticmethod
+    def point_on_target(hwnd: int, x: int, y: int) -> bool:
+        from .background import _point_on_window
+
+        return _point_on_window(hwnd, x, y)
 
     # -- observation ---------------------------------------------------------
     def observe(
@@ -114,26 +168,42 @@ class WindowsDesktop(BaseDesktop):
         include_elements: bool = True,
         max_width: int | None = None,
         max_elements: int | None = None,
+        target_hwnd: int | None = None,
     ) -> Observation:
         enable_dpi_awareness()
         mw = int(max_width or self.max_width)
         me = int(max_elements or self.max_elements)
         try:
-            fg = windows.app_foreground_window()
+            real_fg = windows.app_foreground_window()
         except Exception:
-            fg = windows.foreground_window()
-        monitors = list_monitors()
-        mon = monitor_for_rect(fg.rect if fg and fg.rect[2] - fg.rect[0] >= 80 else None, monitors)
-        notes: list[str] = []
-
-        crop = None
-        if private and fg is not None:
-            l, t, r, b = fg.rect
-            if r - l >= 80 and b - t >= 60:
-                crop = (l, t, r - l, b - t)
-                notes.append("private mode: só a janela em foco é capturada")
+            real_fg = None
+        if real_fg is None and not private:
+            try:
+                real_fg = windows.foreground_window()
+            except Exception:
+                real_fg = None
+        fg = real_fg
+        pinned = False
+        pin_missing = False
+        if target_hwnd:
+            try:
+                target = windows.window_info(int(target_hwnd))
+            except Exception:
+                target = None
+            if target is not None:
+                fg = target
+                pinned = True
             else:
-                notes.append("private mode: janela em foco sem retângulo válido; capturando o monitor")
+                pin_missing = True
+        monitors = list_monitors()
+        mon, crop = observation_region(
+            None if private and pin_missing else fg, monitors, private=private, target_hwnd=target_hwnd
+        )
+        notes: list[str] = []
+        if pin_missing:
+            notes.append("janela fixada indisponível; usando o foreground atual")
+        if private:
+            notes.append("private mode: captura limitada ao retângulo visível da janela alvo")
 
         t0 = time.perf_counter()
         if include_image:
@@ -141,18 +211,15 @@ class WindowsDesktop(BaseDesktop):
                 mon, crop, max_width=mw, cursor=self.cursor, quality=self.quality
             )
         else:
-            ml, mt, mwid, mhei = mon["left"], mon["top"], mon["width"], mon["height"]
-            exists = crop is not None and abs(crop[2] - mwid) < 4 and abs(crop[3] - mhei) < 4
-            cw, ch = (crop[2], crop[3]) if exists and crop else (mwid, mhei)
-            cl, ct = (crop[0], crop[1]) if exists and crop else (ml, mt)
-            scale = min(1.0, mw / cw) if cw else 1.0
-            jpeg, size, cap = None, (max(1, round(cw * scale)), max(1, round(ch * scale))), (cl, ct, cw, ch)
+            jpeg = None
+            size, cap = capture_geometry(mon, crop, mw)
         capture_ms = int((time.perf_counter() - t0) * 1000)
 
         t0 = time.perf_counter()
         elements: list[ElementInfo] = []
         if include_elements and fg is not None:
-            elements = enumerate_window_elements(fg.hwnd, max_elements=me)
+            reader = enumerate_bound_elements if is_calc(fg) else enumerate_window_elements
+            elements = reader(fg.hwnd, max_elements=me)
             if private:
                 cl, ct, cw, ch = cap
                 cr, cb = cl + cw, ct + ch
@@ -193,6 +260,8 @@ class WindowsDesktop(BaseDesktop):
             uia_ms=uia_ms,
             private=private and crop is not None,
             notes=notes,
+            human_foreground=real_fg,
+            pinned=pinned,
         )
 
     def cursor_pos(self) -> tuple[int, int]:
@@ -257,14 +326,28 @@ class WindowsDesktop(BaseDesktop):
     def scroll(self, x: int, y: int, dx: int = 0, dy: int = 0) -> None:
         return self._with_passthrough(lambda: act.scroll_at(int(x), int(y), int(dx), int(dy)))
 
-    def type_text(self, text: str, interval_s: float | None = None, abort_check=None) -> None:
+    def type_text(self, text: str, interval_s: float | None = None, abort_check=None) -> int:
         return self._with_passthrough(lambda: act.type_text(text, interval_s=interval_s, abort_check=abort_check))
 
     def press(self, keys: str) -> None:
         return self._with_passthrough(lambda: act.press_combo(keys))
 
+    def press_guarded(self, keys: str, abort_check) -> None:
+        self._with_passthrough(lambda: act.press_combo(keys, abort_check=abort_check))
+
+    def scroll_guarded(self, x: int, y: int, dx: int, dy: int, abort_check) -> None:
+        self._with_passthrough(lambda: act.scroll_at(x, y, dx, dy, abort_check=abort_check))
+
+    def scroll_background_guarded(self, hwnd: int, x: int, y: int, dx: int, dy: int, abort_check):
+        from . import background
+
+        return background.scroll_background(hwnd, x, y, dx, dy, abort_check=abort_check)
+
     def focus_hwnd(self, hwnd: int) -> bool:
         return windows.bring_to_front(int(hwnd))
+
+    def restore_foreground(self, hwnd: int) -> bool:
+        return windows.restore_foreground(int(hwnd))
 
     # -- background mode: UIA patterns + window messages, cursor stays where the human left it -----
     def click_background(self, hwnd: int, x: int, y: int, button: str = "left", count: int = 1, element=None, abort_check=None) -> tuple[bool, str]:
@@ -275,7 +358,10 @@ class WindowsDesktop(BaseDesktop):
     def drag_background(self, hwnd: int, x1: int, y1: int, x2: int, y2: int, abort_check=None) -> tuple[bool, str]:
         from . import background
 
-        return background.drag_background(hwnd, x1, y1, x2, y2, abort_check)
+        return background.drag_background(
+            hwnd, x1, y1, x2, y2, abort_check,
+            on_sample=self.mcp_pointer.show if self.mcp_pointer else None,
+        )
 
     def scroll_background(self, hwnd: int, x: int, y: int, dx: int, dy: int) -> tuple[bool, str]:
         from . import background
@@ -300,3 +386,38 @@ class WindowsDesktop(BaseDesktop):
 
     def foreground(self) -> WindowInfo | None:
         return windows.foreground_window()
+
+
+def create_desktop(
+    *,
+    fake: bool = False,
+    max_width: int = DEFAULT_MAX_WIDTH,
+    max_elements: int = 120,
+    quality: int = DEFAULT_JPEG_QUALITY,
+    cursor: bool = True,
+    platform: str | None = None,
+) -> BaseDesktop:
+    """Pick the desktop backend for the running platform.
+
+    win32 -> WindowsDesktop, darwin -> DarwinDesktop, linux/linux2 -> LinuxDesktop (both
+    lazy imports: pyobjc/X11 are only needed there), anything else -> FakeDesktop.
+    ``platform`` is a test seam; it defaults to ``sys.platform`` at call time.
+    """
+    if fake:
+        from .fake import FakeDesktop
+
+        return FakeDesktop()
+    plat = sys.platform if platform is None else str(platform)
+    if plat == "win32":
+        return WindowsDesktop(max_width=max_width, max_elements=max_elements, quality=quality, cursor=cursor)
+    if plat == "darwin":
+        from .macos import DarwinDesktop
+
+        return DarwinDesktop(max_width=max_width, max_elements=max_elements, quality=quality, cursor=cursor)
+    if plat in ("linux", "linux2"):
+        from .linux import LinuxDesktop
+
+        return LinuxDesktop(max_width=max_width, max_elements=max_elements, quality=quality, cursor=cursor)
+    from .fake import FakeDesktop
+
+    return FakeDesktop()

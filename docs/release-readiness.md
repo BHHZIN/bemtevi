@@ -1,5 +1,9 @@
 # Checklist de release e plano para 1k estrelas (dez/2026)
 
+> Documento histórico de planejamento de 21/12/2026. O estado da candidata atual e os comandos de
+> validação estão no [guia de distribuição Windows](windows-release.md). Números e pendências abaixo
+> correspondem à data do plano original.
+
 > **Resumo honesto:** requisitos de release deixam o projeto *elegível*; estrelas vêm de **vitrine + distribuição**.
 > Hoje o bemtevi tem um núcleo forte (MCP + skill + OpenCode/Hermes + overlay na tela + segurança + testes/CI),
 > mas ainda **não tem release público instalável em 1 comando, nem vitrine (vídeo/GIF/landing), nem lançamento**.
@@ -19,7 +23,7 @@
 
 - **Não dá para "bater" o Freefall em estrelas no curto prazo** (líder, macOS, efeito first mover). Use-o como escola de lançamento.
 - **Concorrente direto a ultrapassar primeiro:** iCode Dive (577★) e DeskDive (4.897★) em *instalação, confiança e presença*.
-- **Cunha (wedge) do bemtevi:** *Windows-first + mora dentro do OpenCode/Hermes (MCP/skill) + qualquer modelo (OpenCode Go, Ollama local, OpenAI-compatible) + balões verdes na tela + confirmação física de risco + PT-BR/EN + leve (sem Electron)*.
+- **Cunha (wedge) do bemtevi:** *Windows-first + mora dentro do OpenCode/Hermes (MCP/skill) + qualquer modelo (OpenCode Go, Ollama local, OpenAI-compatible) + anotações na tela + confirmação física de risco + PT-BR/EN + leve (sem Electron)*.
 - O momento é favorável: a categoria "alternativa open-source ao Skydive" está em alta e traz busca orgânica (tópicos `skydive-alternative`, `computer-use`).
 
 ## 2. P0 — Bloqueadores de release (não lançar sem)
@@ -53,7 +57,7 @@
 - [ ] **README com vitrine em inglês como padrão** (hoje `README.md` é PT e `README.en.md` é secundário). Primeira dobra precisa ter:
       **banner/logo + GIF ou vídeo de 30–60 s + frase de posicionamento + comando de instalação + 3 bullets do diferencial**.
       Hoje o README **não tem nenhuma imagem** (`grep '!\[' README.md` → vazio).
-- [ ] **Vídeo demo de 45–90 s** mostrando a experiência "Skydive": `/bemtevi-guia` no OpenCode desenhando balões verdes numerados com seta;
+- [ ] **Vídeo demo de 45–90 s** mostrando a experiência "Skydive": `/bemtevi-guia` no OpenCode desenhando callouts numerados com seta;
       depois uma tarefa real (`/bemtevi abra o Bloco de Notas e escreva ...`), a confirmação física (Enter/Esc) e o multi-monitor.
       Publicar no YouTube + arquivo leve/GIF no README. (Vídeo nativo no X foi o que viralizou o Freefall: 330k views.)
 - [ ] **Landing page** (GitHub Pages) com vídeo, instalação, tabela comparativa honesta, benchmark, segurança, link "Star on GitHub". Preencher `homepage` do repositório (hoje `null`).
@@ -83,7 +87,7 @@ Freefall fez 330k views no X → 1.200★ no 1º dia; isso é exceção. Plano-b
 **Depois do launch (30 dias)**
 - responder issues em <24 h; transformar bugs em fixes + release notes;
 - 1 post de progresso por semana com números reais (downloads, tarefas concluídas, latência, correções);
-- 1 vídeo novo a cada 1–2 semanas (ex.: "ele explica a tela em balões verdes", "100% local sem API", "quanto custa por tarefa");
+- 1 vídeo novo a cada 1–2 semanas (ex.: "ele explica a tela em callouts", "100% local sem API", "quanto custa por tarefa");
 - transformar usuários em contribuidores: issues `good first issue`, agradecer PRs, creditar no changelog.
 
 **Métricas para acompanhar** (semanais): estrelas, clones/visitas (GitHub traffic), downloads PyPI, instalação→primeira tarefa, issues abertas/resolvidas, views do vídeo, taxa visitante→estrela.

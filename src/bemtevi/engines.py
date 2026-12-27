@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -15,16 +16,44 @@ from typing import Any
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 
+def _unwrap_windows_shim(path: str | None) -> str | None:
+    """Resolve npm ``.cmd``/``.bat`` shims to the real ``.exe`` when their target is discoverable.
+
+    Batch shims re-parse ``%*`` through ``cmd.exe``: quotes, ``&`` or ``%`` in long arguments
+    (e.g. a prompt with an attached observation of window titles) can break argument passing and
+    even run text as a command. Calling the target exe directly also skips a cmd.exe hop.
+    """
+    if not path or sys.platform != "win32":
+        return path
+    from pathlib import Path
+
+    p = Path(path)
+    if p.suffix.lower() not in (".cmd", ".bat"):
+        return path
+    try:
+        text = p.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return path
+    import re
+
+    for m in re.finditer(r'"%(?:~dp0|dp0%)\\([^"\r\n]+?\.exe)"', text, re.IGNORECASE):
+        try:
+            cand = p.parent / m.group(1)
+            if cand.is_file():
+                return str(cand)
+        except Exception:
+            continue
+    return path
+
+
 def find_exe(name: str) -> str | None:
     exe = shutil.which(name)
-    if exe:
-        return exe
-    if sys.platform == "win32":
-        for ext in (".cmd", ".exe", ".bat"):
-            cand = shutil.which(name + ext)
-            if cand:
-                return cand
-    return None
+    if not exe and sys.platform == "win32":
+        for ext in (".exe", ".cmd", ".bat"):
+            exe = shutil.which(name + ext)
+            if exe:
+                break
+    return _unwrap_windows_shim(exe)
 
 
 # ---------------------------------------------------------------------------
@@ -34,24 +63,48 @@ def find_exe(name: str) -> str | None:
 BEMTEVI_MODE_PREFIX = """[MODO BEMTEVI ATIVADO] Você é um agente de computer use estilo Skydive: enxerga a tela e opera o PC como uma pessoa de verdade — cliques, digitação, atalhos, abas, rolagem. Siga estas regras em TODOS os turnos:
 - Suas ferramentas são `bemtevi_observe` e `bemtevi_act` (e `bemtevi_run_task` se pedido). webfetch, websearch, skills, terminal, leitura/edição de arquivos, open-computer-use, computer_use e cua-driver estão DESATIVADOS — não tente usá-los nem substitua a ação na tela por respostas de memória ou explicações.
 - Fluxo obrigatório: `bemtevi_observe` → `bemtevi_act` → continuar até concluir. Não pare no primeiro observe; se o pedido envolve abrir, clicar, navegar, pesquisar, jogar ou mexer em app/site/arquivo, FAÇA no PC.
+- REFLEXO RÁPIDO: cada volta ao modelo leva vários segundos. Num só `bemtevi_act`, encadeie 2–6 comandos previsíveis da mesma tela (ex.: `click A\\nwait 250\\nclick B\\nwait 250\\npress esc`). Use `wait` curto (200–500 ms; 900–1200 ms só quando a página/app realmente carrega) e não gaste uma chamada inteira com um único clique quando o próximo passo já é previsível. Se um comando falhar, adapte; não repita o mesmo clique.
 - Pesquisar/consultar na internet = como uma pessoa: `press ctrl+t` (nova aba; se preciso antes `open "brave"`/`open "msedge"`/`focus "Brave"`), `press ctrl+l`, `type "termo"`, `press enter`, `wait 900`; depois observe os resultados, clique/role/leia a página (use `press ctrl+f` se precisar achar texto) e só então responda. Nunca pesquise de memória.
 - Abrir site/app: `press ctrl+l`, `type "url"`, `press enter`; ou `open "notepad"`/`open "brave"`; para apps use `open`, Iniciar (`press ctrl+esc` e digite) ou a barra de tarefas. Formulários: clique no campo, `type` e `press enter`/`click` no botão; confirme pelo que aparece na tela.
-- Prefira `click #N` (ou `double #N`, `right #N`, `type #N "texto"`) da última observação; use coordenadas quando não houver #N. Se um clique falhar por interrupção, tente mais uma vez; se persistir, use teclado (Tab, setas, Enter, Esc).
-- Seja rápido: agrupe 2–6 comandos por `bemtevi_act` (ex.: `press ctrl+t\npress ctrl+l\ntype "clima hoje"\npress enter\nwait 900`). Use waits curtos (200–900 ms conforme carregar) e não repita observe sem motivo — cada `bemtevi_act` já devolve observação nova com screenshot e elementos.
+- Prefira `click #N` (ou `double #N`, `right #N`, `type #N "texto"`) da última observação. Se o humano interromper, pare e aguarde. Após erro, confira o efeito na tela antes de replanejar. Nunca repita uma ação negada ou de efeito incerto.
 - Mostre na tela: `say "frase curta"` e/ou `callout #N "frase"` curtos; o usuário vê o orbe/chat, a legenda e o cursor, não o seu chat interno.
+- FALE SIMPLES (estilo ELI5) em `say`, `callout`, `done` e na resposta final: comece com a resposta em 1 frase; use palavras do dia a dia e frases curtas; sem jargão (se precisar, explique entre parênteses); organize em 3–6 bullets ou parágrafos curtos (nunca um textão); termine com o próximo passo. Preserve números e limites importantes.
 - Ações de risco pedem confirmação física do humano (Enter = sim, Esc = não). Nunca tente burlar a política.
 """
 
 
-def bemtevi_mode_prompt(text: str) -> str:
+BEMTEVI_INITIAL_OBS_BLOCK = (
+    "[TELA INICIAL JÁ ANEXADA] A imagem anexada e a observação abaixo são a tela atual. "
+    "Comece direto com bemtevi_act usando coordenadas em pixels da imagem anexada "
+    "(ou #N da observação se tiver certeza); NÃO chame bemtevi_observe primeiro. "
+    "OBSERVAÇÃO INICIAL: "
+)
+_BEMTEVI_INITIAL_OBS_MAX_CHARS = 12000
+
+
+def bemtevi_mode_prompt(text: str, *, initial_obs: str = "") -> str:
     """Prefix a user request with the bemtevi-mode contract used by the harness engines.
 
     Single line on purpose: OpenCode's CLI argument parser on Windows truncates multi-line
     positional messages at the first newline (the model only saw the first paragraph).
+    When ``initial_obs`` is given (the prompt-time pre-observation), an eager-action block is
+    appended so the model acts on the attached initial screenshot instead of calling
+    ``bemtevi_observe`` first (saves a whole model round trip on the first action).
     """
     prefix = " ".join(BEMTEVI_MODE_PREFIX.split())
     request = " ".join(str(text or "").split())
-    return prefix + " Pedido do usuário: " + request
+    prompt = prefix + " Pedido do usuário: " + request
+    obs = " ".join(str(initial_obs or "").split())
+    if obs:
+        if len(obs) > _BEMTEVI_INITIAL_OBS_MAX_CHARS:
+            obs = obs[: _BEMTEVI_INITIAL_OBS_MAX_CHARS - 1].rstrip() + "…"
+        prompt += " " + BEMTEVI_INITIAL_OBS_BLOCK + obs
+    return prompt
+
+
+def bemtevi_mode_prompt_with_observation(text: str, obs_text: str) -> str:
+    """Bemtevi-mode prompt for a pre-observed screen (single line, see ``bemtevi_mode_prompt``)."""
+    return bemtevi_mode_prompt(text, initial_obs=obs_text)
 
 
 def opencode_engine_base() -> Path:
@@ -77,8 +130,8 @@ def opencode_engine_model(cfg: Any, planner: str | None = None) -> str:
 def _bemtevi_skill_source() -> Path | None:
     here = Path(__file__).resolve()
     for cand in (
-        here.parents[1] / "resources" / "SKILL.md",  # wheel: bemtevi/resources/SKILL.md
-        here.parents[3] / "skills" / "bemtevi" / "SKILL.md",  # source checkout
+        here.parent / "resources" / "SKILL.md",  # wheel: site-packages/bemtevi/resources/SKILL.md
+        here.parents[2] / "skills" / "bemtevi" / "SKILL.md",  # source checkout: <repo>/skills/bemtevi/SKILL.md
         Path.home() / ".config" / "opencode" / "skills" / "bemtevi" / "SKILL.md",
     ):
         if cand.exists():
@@ -159,9 +212,10 @@ def prepare_opencode_engine(cfg: Any, *, planner: str | None = None) -> dict[str
         except Exception:
             pass
 
+    model_id = opencode_engine_model(cfg, planner)
     payload = {
         "$schema": "https://opencode.ai/config.json",
-        "model": opencode_engine_model(cfg, planner),
+        "model": model_id,
         "plugin": ["./plugins/bemtevi"],
         "mcp": {},
         # Skydive-style computer use only: built-in coding/web/skill tools are denied so the model
@@ -183,6 +237,23 @@ def prepare_opencode_engine(cfg: Any, *, planner: str | None = None) -> dict[str
         },
         "experimental": {"mcp_apps": False},
     }
+    # Default reasoning effort for the engine agents (e.g. "low"): DeepSeek V4.1 Flash spends
+    # seconds thinking before each tool call by default; low cuts the pause for computer use.
+    variant = "low"
+    if cfg is not None:
+        try:
+            variant = str(cfg.get("popup.opencode_variant", "low") or "").strip()
+        except Exception:
+            variant = "low"
+    if variant:
+        names = {"build"}
+        try:
+            extra_agent = str(cfg.get("popup.opencode_agent", "") or "").strip() if cfg is not None else ""
+        except Exception:
+            extra_agent = ""
+        if extra_agent:
+            names.add(extra_agent)
+        payload["agent"] = {name: {"model": model_id, "variant": variant} for name in sorted(names)}
     config_path = root / "opencode.json"
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     try:
@@ -224,10 +295,16 @@ def build_opencode_command(
     cwd: str | None = None,
     agent: str | None = None,
     pure: bool = True,
+    variant: str | None = None,
+    files: list[str] | None = None,
 ) -> list[str]:
     # `--pure` skips external OpenCode plugins (a broken goal plugin used to abort every prompt with
     # "Unexpected server error"); MCP servers from opencode.json(c) still load.
+    # `--variant` picks the provider reasoning effort (e.g. "low"): DeepSeek V4.1 Flash thinks for
+    # seconds before every tool call by default; low cuts that pause a lot for computer use.
     cmd = [exe, "run"] + (["--pure"] if pure else []) + ["--format", "json"]
+    if variant:
+        cmd += ["--variant", str(variant)]
     if session_id:
         cmd += ["--session", session_id]
     elif continue_last:
@@ -236,7 +313,16 @@ def build_opencode_command(
         cmd += ["--dir", cwd]
     if agent:
         cmd += ["--agent", agent]
-    if text.startswith("-"):
+    file_args: list[str] = []
+    for path in files or []:
+        p = str(path or "").strip()
+        if p:
+            file_args += ["-f", p]
+    cmd += file_args
+    # yargs treats `-f a b` as an array of files and would swallow the positional message as another
+    # attachment; `--` ends option parsing so the message stays positional. Without files the command
+    # is unchanged (only messages starting with "-" need the old separator).
+    if file_args or text.startswith("-"):
         cmd.append("--")
     cmd.append(text)
     return cmd
@@ -435,12 +521,14 @@ class EngineRun:
         cwd: str | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
         env_extra: dict[str, str] | None = None,
+        prompt_stdin: str | None = None,
     ):
         self.cmd = cmd
         self.parser = parser
         self.cwd = cwd
         self.on_event = on_event or (lambda _ev: None)
         self.env_extra = dict(env_extra or {})
+        self.prompt_stdin = prompt_stdin
         self.proc: subprocess.Popen | None = None
         self._cancelled = threading.Event()
         self._thread: threading.Thread | None = None
@@ -448,6 +536,12 @@ class EngineRun:
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, name="bemtevi-engine", daemon=True)
         self._thread.start()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        if self._thread is None:
+            raise RuntimeError("Motor ainda não iniciado.")
+        self._thread.join(timeout)
+        return not self._thread.is_alive()
 
     @staticmethod
     def _kill_proc(p: subprocess.Popen) -> None:
@@ -480,8 +574,15 @@ class EngineRun:
     def _run(self) -> None:
         tail: list[str] = []
         code = -1
+        work = None
         try:
-            env = dict(os.environ)
+            if self.prompt_stdin is not None:
+                from .mcp_clients import client_environment
+
+                work = tempfile.TemporaryDirectory(prefix="bemtevi-client-", ignore_cleanup_errors=True)
+                env = client_environment()
+            else:
+                env = dict(os.environ)
             env.setdefault("NO_COLOR", "1")
             if self.env_extra:
                 env.update({str(k): str(v) for k, v in self.env_extra.items()})
@@ -492,8 +593,8 @@ class EngineRun:
                 popen_kw["start_new_session"] = True
             self.proc = subprocess.Popen(
                 self.cmd,
-                cwd=self.cwd if self.cwd and os.path.isdir(self.cwd) else None,
-                stdin=subprocess.DEVNULL,
+                cwd=work.name if work else self.cwd if self.cwd and os.path.isdir(self.cwd) else None,
+                stdin=subprocess.PIPE if self.prompt_stdin is not None else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -506,12 +607,19 @@ class EngineRun:
             if self._cancelled.is_set():
                 # stop() ran between spawn and proc publication: kill right away.
                 self._kill_proc(self.proc)
+            elif self.prompt_stdin is not None:
+                assert self.proc.stdin is not None
+                with self.proc.stdin:
+                    try:
+                        self.proc.stdin.write(self.prompt_stdin)
+                    except BrokenPipeError:
+                        pass
             assert self.proc.stdout is not None
             for line in self.proc.stdout:
                 if self._cancelled.is_set():
                     break
                 s = line.strip()
-                if s and not s.startswith("{"):
+                if self.prompt_stdin is None and s and not s.startswith("{"):
                     tail.append(s)
                     tail = tail[-6:]
                 for ev in self.parser.feed(line):
@@ -519,10 +627,13 @@ class EngineRun:
             code = self.proc.wait()
         except FileNotFoundError as exc:
             self._emit({"type": "error", "text": f"executável não encontrado: {exc}"})
-            return
         except Exception as exc:
+            if self.proc is not None and self.proc.poll() is None:
+                self._kill_proc(self.proc)
             self._emit({"type": "error", "text": f"falha ao rodar motor: {type(exc).__name__}: {exc}"})
-            return
+        finally:
+            if work:
+                work.cleanup()
         self._emit(
             {
                 "type": "exit",

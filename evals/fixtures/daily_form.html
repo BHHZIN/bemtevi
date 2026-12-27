@@ -1,0 +1,28 @@
+<!DOCTYPE html><html lang="pt-BR" translate="no" class="notranslate"><meta charset="utf-8">
+<meta name="google" content="notranslate"><title>Bemtevi QA</title>
+<style>body{margin:0;font:16px Segoe UI;background:#f6f8fa;color:#1b3144}*{box-sizing:border-box}
+button,input{font:inherit;border:1px solid #b9c8d2;border-radius:5px;background:#fff;padding:7px 12px;height:38px}
+.row{display:flex;align-items:center;gap:15px;margin:0}
+main{margin:26px 40px}section{height:145px;border-top:1px solid #d7e4ed}
+button{background:#136765;color:white}h2{font-size:18px;margin:14px 0}#reset{position:absolute;right:40px;top:20px}
+h1{font-size:24px;margin:0 0 16px}#pending.on,.chosen{background:#1f5780}
+#answer{color:#166144;font-weight:600}
+#grid {display:flex;gap:0}#grid button{width:33px;height:30px;padding:0;border-radius:0}#grid .chosen{background:#9c4029}
+</style>
+<main>
+<h1>Organização da semana</h1><button id="reset">Reiniciar</button>
+<section><h2>Incluir contato</h2><form id="contact" class="row" autocomplete="off"><input aria-label="Nome" placeholder="Nome" id="nome" style="width:220px"><input aria-label="Cidade" placeholder="Cidade" id="cidade" style="width:220px"><button>Salvar contato</button></form></section>
+<section><h2>Pedidos para conferir</h2><div class="row"><button id="pending">Pendentes</button><button id="order" disabled>Pedido 72</button><button id="confirm" disabled>Marcar como conferido</button></div></section>
+<section><h2>Agendar atendimento em janeiro</h2><div id="grid"></div><div style="margin-top:9px"><button id="schedule" disabled>Confirmar data</button></div></section>
+<div id="answer"></div></main>
+<script>
+let chosen=0;const $=s=>document.getElementById(s)
+function result(ok,msg){document.title=ok;$('answer').textContent=msg}
+for (let i=1;i<=28;i++) {let el=document.createElement('button');el.textContent=i;el.onclick=()=>{[...$('grid').children].forEach(b=>b.className='');el.className='chosen';chosen=i;$('schedule').disabled=false};$('grid').appendChild(el)}
+$('schedule').onclick=()=>result('Agendado '+chosen,'Atendimento marcado para '+chosen+' de janeiro')
+$('contact').onsubmit=e=>{e.preventDefault();result('Contato '+$('nome').value+'/'+$('cidade').value, 'Contato salvo na página')}
+$('pending').onclick=()=>{$('pending').className='on';$('order').disabled=false}
+$('order').onclick=()=>{$('order').className='chosen';$('confirm').disabled=false}
+$('confirm').onclick=()=>result('Conferido 72','Pedido 72 conferido')
+$('reset').onclick=()=>{chosen=0; $('order').disabled=$('confirm').disabled=$('schedule').disabled=true; $('pending').className=$('order').className='';[...$('grid').children].forEach(b=>b.className=''); $('contact').reset();result('Bemtevi QA','')}
+</script></html>

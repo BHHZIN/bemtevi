@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from . import speed as speed_mod
@@ -34,6 +35,11 @@ CAPTION_MAX_FONT_PX = 28
 CAPTION_LINE_H = 21
 CAPTION_RADIUS = 14
 CAPTION_TOP_OFFSET = 74
+CAPTION_AUTOFIT_MARGIN_X = 12
+CAPTION_AUTOFIT_MARGIN_BOTTOM = 12
+CAPTION_GRIP_ROOM = 30
+CAPTION_CARET_ROOM = 12
+CAPTION_LINE_FACTOR = 1.34
 ORB_SIZE = 46
 ORB_LABEL_H = 24
 
@@ -101,6 +107,116 @@ def tail_lines(lines: list[str], max_lines: int) -> list[str]:
     if max_lines <= 0:
         return list(lines)
     return list(lines[-max_lines:]) if len(lines) > max_lines else list(lines)
+
+
+@dataclass(frozen=True)
+class CaptionLayout:
+    """How a caption should be laid out for the current text and free screen area."""
+
+    font_px: int
+    width: int
+    wrap_w: float
+    lines: tuple[str, ...]
+    line_h: int
+    big: bool = False
+    clipped: bool = False
+
+
+def fit_caption_layout(
+    text: str,
+    measure_at: Callable[[int, str], float],
+    line_h_at: Callable[[int], int],
+    *,
+    base_font_px: int,
+    base_width: int,
+    base_max_lines: int,
+    avail_w: int,
+    avail_h: int,
+    min_font_px: int = CAPTION_MIN_FONT_PX,
+    max_font_px: int = CAPTION_MAX_FONT_PX,
+    pad_x: int = CAPTION_PAD_X,
+    pad_y: int = CAPTION_PAD_Y,
+    pad_right: int = CAPTION_GRIP_ROOM,
+    caret_room: int = CAPTION_CARET_ROOM,
+    wrap_fn: Callable[[int, str, float], list[str]] | None = None,
+) -> CaptionLayout:
+    """Fit a caption on screen without cutting big answers to a few lines.
+
+    - Short texts keep the user's style (same width/font/line budget).
+    - Bigger texts first spread wider (up to ``avail_w``) keeping the font, then grow taller up
+      to ``avail_h``, and only shrink the font if still too tall. Multi-line lists keep a snug
+      width instead of stretching a short line across the whole monitor.
+    - If even the smallest readable font doesn't fit, ``clipped`` is True and the caller shows
+      the tail that fits.
+    """
+    room = float(pad_x + pad_right + caret_room)
+    font0 = max(int(min_font_px), min(int(max_font_px), int(base_font_px)))
+    avail_w = max(160, int(avail_w))
+    avail_h = max(40, int(avail_h))
+    base_w = max(120, min(int(base_width), avail_w))
+    min_font = int(min_font_px)
+
+    def wrap(font: int, outer_w: int) -> list[str]:
+        limit = max(48.0, float(outer_w) - room)
+        if wrap_fn is not None:
+            return wrap_fn(font, text, limit)
+        return wrap_lines(text, lambda s: measure_at(font, s), limit)
+
+    def make(font: int, outer_w: int, lines: list[str], *, big: bool, clipped: bool = False) -> CaptionLayout:
+        return CaptionLayout(
+            font_px=int(font),
+            width=int(outer_w),
+            wrap_w=max(48.0, float(outer_w) - room),
+            lines=tuple(lines),
+            line_h=int(line_h_at(font)),
+            big=big,
+            clipped=clipped,
+        )
+
+    def height(lines: list[str], font: int) -> int:
+        return len(lines) * int(line_h_at(font)) + 2 * pad_y
+
+    def content_width(font: int, lines: list[str]) -> int:
+        widest = max((measure_at(font, ln) for ln in lines), default=0.0)
+        return int(max(120, min(avail_w, max(base_w, int(widest + room + 0.999)))))
+
+    base_lines = wrap(font0, base_w)
+    if base_max_lines <= 0 or len(base_lines) <= base_max_lines:
+        return make(font0, base_w, base_lines, big=False)
+
+    # 1) Same font, spread wider until the text fits the preferred line count.
+    wide_lines = wrap(font0, avail_w)
+    if len(wide_lines) <= base_max_lines:
+        lo, hi = base_w, avail_w
+        best = wide_lines
+        while lo < hi:
+            mid = (lo + hi) // 2
+            candidate = wrap(font0, mid)
+            if len(candidate) <= base_max_lines:
+                hi, best = mid, candidate
+            else:
+                lo = mid + 1
+        return make(font0, hi, best, big=True)
+
+    # 2) Use the full available width and let the bubble grow taller.
+    if height(wide_lines, font0) <= avail_h:
+        width = content_width(font0, wide_lines)
+        lines = wide_lines if width >= avail_w else wrap(font0, width)
+        if height(lines, font0) <= avail_h:
+            return make(font0, width, lines, big=True)
+
+    # 3) Shrink the font (at full width) until the whole text fits the screen height.
+    for font in range(font0 - 1, min_font - 1, -1):
+        lines = wrap(font, avail_w)
+        if height(lines, font) <= avail_h:
+            width = content_width(font, lines)
+            snug = lines if width >= avail_w else wrap(font, width)
+            if height(snug, font) > avail_h:
+                width, snug = avail_w, lines
+            return make(font, width, snug, big=True)
+
+    # 4) Even the smallest readable font is too tall: show the newest lines that fit.
+    return make(min_font, avail_w, wrap(min_font, avail_w), big=True, clipped=True)
 
 
 class TypewriterBuffer:
@@ -195,7 +311,7 @@ def bubble_surface(width: int, height: int, *, fill: str = CAPTION_BG, outline: 
     from PIL import Image, ImageDraw
 
     w, h = max(16, int(width)), max(16, int(height))
-    ss = 3
+    ss = 3 if max(w, h) <= 900 else 2
     W, H = w * ss, h * ss
     img = Image.new("RGB", (W, H), KEY)
     d = ImageDraw.Draw(img)
@@ -281,81 +397,28 @@ def orb_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "
 
 
 def orb_badge_frame(size: int, pal: dict[str, str], phase: float = 0.0, state: str = "working", bg: str = "#04060a") -> Any:
-    """Floating orb badge identical to the taskbar icon (`bar_ui.app_icon`): dark disc + amber rim + glossy orb,
-    flattened on the transparent key ``bg`` (pixels outside the disc are exactly ``bg`` for Tk -transparentcolor)."""
+    """The same bird as the taskbar, with a subtle state ring on the transparent key."""
     import math
 
     from PIL import Image, ImageDraw
 
+    from ..bar_ui import app_icon, mix
+
     s = max(24, int(size))
-    ss = 4
-    S = s * ss
-
-    def _rgb(c: str) -> tuple[int, int, int]:
-        h = str(c or "").strip().lstrip("#")
-        if len(h) == 3:
-            h = "".join(ch * 2 for ch in h)
-        try:
-            return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-        except Exception:
-            return 17, 21, 31
-
-    def _mixc(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
-        t = max(0.0, min(1.0, t))
-        return round(a[0] + (b[0] - a[0]) * t), round(a[1] + (b[1] - a[1]) * t), round(a[2] + (b[2] - a[2]) * t)
-
-    bar = _rgb(str(pal.get("BAR", "#11151f") or "#11151f"))
-    accent_hex = str(pal.get("ACCENT", "#ffb000") or "#ffb000")
-    if state == "confirm":
-        accent_hex = "#ffffff"
-    elif state == "paused":
-        accent_hex = str(pal.get("MUTED", "#6d788e") or "#6d788e")
-    elif state == "listening":
-        accent_hex = "#ff7a45"
-    elif state == "ok":
-        accent_hex = str(pal.get("OK", "#5ad67d") or "#5ad67d")
-    elif state == "error":
-        accent_hex = str(pal.get("ERR", "#ff6b6b") or "#ff6b6b")
-    accent = _rgb(accent_hex)
-    try:
-        pulse = 0.5 - 0.5 * math.cos(2.0 * math.pi * float(phase))
-    except Exception:
-        pulse = 0.0
-    if state in ("idle", "working", "ok", "listening", "confirm"):
-        # gentle breathing while keeping the taskbar-icon silhouette/colors
-        accent = _mixc(accent, (255, 250, 235), 0.04 * pulse)
-
-    img = Image.new("RGB", (S, S), bar)
-    d = ImageDraw.Draw(img)
-    m = S * 0.06
-    rim = max(ss, int(S * 0.045))
-    d.ellipse((m, m, S - m, S - m), fill=bar, outline=accent, width=rim)
-    # orb: radial glossy layers (same geometry as bar_ui.app_icon)
-    c = S / 2.0
-    r_orb = S * 0.31 * (1.0 + 0.025 * pulse)
-    for i in range(14):
-        t = i / 13.0
-        rr = r_orb * (1.0 - 0.78 * t)
-        cx = c - S * 0.05 * t
-        cy = c - S * 0.05 * t
-        col = _mixc(accent, (255, 250, 235), 0.08 + 0.62 * t)
-        d.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=col)
-    hr = S * 0.06
-    hx, hy = c - S * 0.125, c - S * 0.135
-    d.ellipse((hx - hr, hy - hr * 0.8, hx + hr, hy + hr * 0.8), fill=(255, 253, 245))
-    out = img.resize((s, s), Image.Resampling.LANCZOS)
-    # binary alpha disc: outside the circle = exact transparent key (clean edges on any background, no fringe)
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, S - 1, S - 1), fill=255)
-    mask = mask.resize((s, s), Image.Resampling.LANCZOS)
-    b_rgb = _rgb(bg)
-    px = out.load()
-    mp = mask.load()
-    for y in range(s):
-        for x in range(s):
-            if mp[x, y] < 110:
-                px[x, y] = b_rgb
-    return out
+    rim = {
+        "confirm": pal["WARN"], "paused": pal["MUTED"], "listening": "#ff7a45",
+        "ok": pal["OK"], "error": pal["ERR"],
+    }.get(state, pal["ACCENT"])
+    pulse = 0.5 - 0.5 * math.cos(2 * math.pi * float(phase))
+    side = s * 3
+    img = Image.new("RGB", (side, side), bg)
+    pen = ImageDraw.Draw(img)
+    pen.ellipse((3, 3, side-4, side-4), fill=pal["BAR"],
+                outline=mix(rim, pal["BAR"], 0.03 + 0.24 * pulse), width=4 + round(2 * pulse))
+    mark = app_icon(round(side * 0.86), pal)
+    margin = (side - mark.width) // 2
+    img.paste(mark, (margin, margin), mark)
+    return img.resize((s, s), Image.Resampling.LANCZOS)
 
 
 def _exclude_capture_only(win) -> None:
@@ -435,14 +498,132 @@ class CaptionOverlay:
         self._dirty = True
         self._top_offset = int(self._cfg_float("popup.caption_top", CAPTION_TOP_OFFSET))
         self._font = self._make_font()
+        self._fonts: dict[int, Any] = {int(self._font_px): self._font}
+        self._word_cache: dict[tuple[int, str], float] = {}
+        self._space_cache: dict[int, float] = {}
+        self._fit: CaptionLayout | None = None
+        self._fit_key: tuple[Any, ...] | None = None
+        self._layout_wrap_w = float(self._width)
+        self._layout_line_h = CAPTION_LINE_H
+        self._layout_font = self._font
 
-    def _make_font(self):
+    def _make_font(self, px: int | None = None):
         try:
             from tkinter import font as tkfont
 
-            return tkfont.Font(root=self.root, family="Segoe UI", size=-int(self._font_px), weight="bold")
+            size = -int(self._font_px if px is None else px)
+            return tkfont.Font(root=self.root, family="Segoe UI", size=size, weight="bold")
         except Exception:
             return None
+
+    def _font_for(self, px: int):
+        """Cached Tk font for a pixel size (autofit shrinks the font for very long answers)."""
+        px = int(px)
+        fonts = getattr(self, "_fonts", None)
+        if fonts is None:
+            fonts = self._fonts = {}
+        if px in fonts:
+            return fonts[px]
+        if px == int(getattr(self, "_font_px", px)):
+            font = getattr(self, "_font", None) or self._make_font(px)
+        else:
+            font = self._make_font(px)
+        fonts[px] = font
+        return font
+
+    def _measure_at(self, px: int, text: str) -> float:
+        font = self._font_for(px)
+        if font is not None:
+            try:
+                return float(font.measure(text))
+            except Exception:
+                pass
+        return len(text) * float(px) * 0.56
+
+    def _line_h_at(self, px: int) -> int:
+        font = self._font_for(px)
+        if font is not None:
+            try:
+                return int(font.metrics("linespace"))
+            except Exception:
+                pass
+        return int(round(float(px) * CAPTION_LINE_FACTOR))
+
+    def _word_w(self, px: int, word: str) -> float:
+        key = (int(px), word)
+        cache = getattr(self, "_word_cache", None)
+        if cache is None:
+            cache = self._word_cache = {}
+        w = cache.get(key)
+        if w is None:
+            w = self._measure_at(px, word)
+            if len(cache) >= 24000:
+                cache.clear()
+            cache[key] = w
+        return w
+
+    def _wrap_cached(self, px: int, text: str, wrap_w: float) -> list[str]:
+        """Word-wrap with cached per-word widths: one Tk measure per unique word, so redraws stay fast."""
+        px = int(px)
+        max_w = max(40.0, float(wrap_w))
+        spaces = getattr(self, "_space_cache", None)
+        if spaces is None:
+            spaces = self._space_cache = {}
+        space = spaces.get(px)
+        if space is None:
+            space = self._measure_at(px, " ")
+            spaces[px] = space
+        out: list[str] = []
+        src = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+        for para in src.split("\n"):
+            cur = ""
+            cur_w = 0.0
+            for word in para.split(" "):
+                if not word:
+                    continue
+                ww = self._word_w(px, word)
+                if cur:
+                    cand_w = cur_w + space + ww
+                    if cand_w <= max_w:
+                        cur += " " + word
+                        cur_w = cand_w
+                        continue
+                    out.append(cur)
+                    cur, cur_w = "", 0.0
+                if ww <= max_w:
+                    cur, cur_w = word, ww
+                    continue
+                # A single word longer than the line: hard-split with exact prefix widths.
+                rest = word
+                while len(rest) > 1 and self._measure_at(px, rest) > max_w:
+                    lo, hi = 1, len(rest)
+                    while lo < hi:
+                        mid = (lo + hi + 1) // 2
+                        if self._measure_at(px, rest[:mid]) <= max_w:
+                            lo = mid
+                        else:
+                            hi = mid - 1
+                    out.append(rest[:lo])
+                    rest = rest[lo:]
+                if rest:
+                    cur, cur_w = rest, self._measure_at(px, rest)
+            out.append(cur)
+        return out or [""]
+
+    def _reset_fit(self) -> None:
+        self._fit = None
+        self._fit_key = None
+
+    def _cfg_bool(self, path: str, default: bool) -> bool:
+        try:
+            if self.cfg is None:
+                return default
+            val = self.cfg.get(path, default)
+            if isinstance(val, str):
+                return val.strip().lower() not in ("0", "false", "no", "off", "")
+            return bool(val)
+        except Exception:
+            return default
 
     def reload_speed(self) -> None:
         """Apply the current speed profile to the typewriter without recreating the bubble."""
@@ -539,6 +720,8 @@ class CaptionOverlay:
             self._full_width = True
             if new_px != getattr(self, "_last_font_px", self._font_px):
                 self._font = self._make_font()
+            self._fonts[int(self._font_px)] = self._font
+            self._reset_fit()
             self._dirty = True
             try:
                 self._redraw()
@@ -559,7 +742,9 @@ class CaptionOverlay:
         if new_px != self._font_px:
             self._font_px = new_px
             self._font = self._make_font()
+            self._fonts[int(self._font_px)] = self._font
             self._last_font_px = new_px
+            self._reset_fit()
             self._dirty = True
             try:
                 self._redraw()
@@ -663,10 +848,10 @@ class CaptionOverlay:
         self._bg_key = key
         return photo
 
-    def _place(self, w: int, h: int) -> tuple[int, int]:
+    def _place(self, w: int, h: int, *, big: bool = False) -> tuple[int, int]:
         ml, mt, mw, mh = self._bounds()
         anchor = None
-        if self.anchor_fn is not None:
+        if not big and self.anchor_fn is not None:
             try:
                 anchor = self.anchor_fn()
             except Exception:
@@ -700,6 +885,7 @@ class CaptionOverlay:
         self._target_for_size = ""
         self._finished = True
         self._shown_lines = [""]
+        self._reset_fit()
         self._dirty = True
         self.fade_out()
 
@@ -717,8 +903,15 @@ class CaptionOverlay:
         self._schedule_tick()
 
     def say(self, text: str, *, ttl_s: float | None = None) -> None:
-        """Show a complete/standalone line (bemtevi ``say``); appends to the current bubble when fresh."""
-        t = " ".join(str(text or "").split())
+        """Show a complete/standalone line (bemtevi ``say``); appends to the current bubble when fresh.
+
+        Line breaks are preserved (normalizing extra spaces per line) so longer standalone answers
+        with short bullets/paragraphs keep their shape when the caption spreads them on screen.
+        """
+        raw = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+        t = "\n".join(" ".join(ln.split()) for ln in raw.split("\n")).strip()
+        while "\n\n\n" in t:
+            t = t.replace("\n\n\n", "\n\n")
         if not t:
             return
         now = time.monotonic()
@@ -729,6 +922,7 @@ class CaptionOverlay:
         else:
             self._buf.set_text(t)
             self._finished = False
+            self._reset_fit()
         self._last_change = now
         self.show()
         self._dirty = True
@@ -741,6 +935,7 @@ class CaptionOverlay:
             cur = self._buf.target.strip()
             if t and not cur:
                 self._buf.set_text(t)
+                self._reset_fit()
                 self._dirty = True
                 self.show()
         self._finished = True
@@ -880,44 +1075,92 @@ class CaptionOverlay:
         except Exception:
             return
         revealed = self._buf.revealed
-        caret_room = 12
-        pad_right = 30  # room for the resize grip dots
-        if getattr(self, "_full_width", False):
-            # User-sized bubble: fixed width, wrap inside the padding.
-            wrap_w = max(120.0, float(self._width - CAPTION_PAD_X - pad_right - caret_room))
-            w = int(self._width)
+        target = self._buf.target
+        caret_room = CAPTION_CARET_ROOM
+        pad_right = CAPTION_GRIP_ROOM  # room for the resize grip dots
+        ml, mt, mw, mh = self._bounds()
+        avail_w = max(200, int(mw) - 2 * CAPTION_AUTOFIT_MARGIN_X)
+        avail_h = max(80, int(mh) - int(self._top_offset) - CAPTION_AUTOFIT_MARGIN_BOTTOM)
+        autofit = self._cfg_bool("popup.caption_autofit", True)
+        layout: CaptionLayout | None = None
+        if autofit:
+            key = (int(self._font_px), int(self._width), int(self._max_lines), avail_w, avail_h)
+            if getattr(self, "_fit_key", None) != key:
+                self._fit = None
+                self._fit_key = key
+            layout = getattr(self, "_fit", None)
+            need_fit = layout is None and bool(target)
+            if layout is not None and target:
+                if layout.big:
+                    probe = self._wrap_cached(layout.font_px, target, layout.wrap_w)
+                    if not layout.clipped and len(probe) * layout.line_h + 2 * CAPTION_PAD_Y > avail_h:
+                        need_fit = True
+                else:
+                    probe = self._wrap_cached(layout.font_px, target, layout.wrap_w)
+                    if self._max_lines > 0 and len(probe) > self._max_lines:
+                        need_fit = True
+            if need_fit:
+                layout = fit_caption_layout(
+                    target, self._measure_at, self._line_h_at,
+                    base_font_px=self._font_px, base_width=self._width, base_max_lines=self._max_lines,
+                    avail_w=avail_w, avail_h=avail_h, pad_right=pad_right, caret_room=caret_room,
+                    wrap_fn=self._wrap_cached,
+                )
+                self._fit = layout
+        big = bool(layout is not None and layout.big)
+        if big:
+            fpx = int(layout.font_px)
+            active_font = self._font_for(fpx)
+            wrap_w = float(layout.wrap_w)
+            w = max(120, min(int(layout.width), avail_w))
+
+            def measure(s: str, _px: int = fpx) -> float:
+                return self._measure_at(_px, s)
+
+            shown_lines_all = self._wrap_cached(fpx, revealed, wrap_w)
+            max_fit_lines = max(1, (avail_h - 2 * CAPTION_PAD_Y) // max(1, int(layout.line_h)))
+            shown = tail_lines(shown_lines_all, max_fit_lines)
+            full_lines_all = self._wrap_cached(fpx, target, wrap_w)
+            lh = int(layout.line_h)
         else:
-            wrap_w = float(self._max_width)
-            w = 0
-        shown_lines_all = wrap_lines(revealed, self._measure, wrap_w)
-        shown = tail_lines(shown_lines_all, self._max_lines)
-        full_lines_all = wrap_lines(self._buf.target, self._measure, wrap_w)
-        if not w:
-            # Shrink-wrap: width follows the full target's wrapped lines so it stays stable while typing.
-            widest = max((self._measure(ln) for ln in full_lines_all), default=0.0)
-            content_w = min(float(self._max_width), max(40.0, widest))
-            w = int(round(content_w + CAPTION_PAD_X + pad_right + caret_room))
-        lh = self._line_h()
+            active_font = self._font
+            if getattr(self, "_full_width", False):
+                # User-sized bubble: fixed width, wrap inside the padding.
+                wrap_w = max(120.0, float(self._width - CAPTION_PAD_X - pad_right - caret_room))
+                w = int(self._width)
+            else:
+                wrap_w = float(self._max_width)
+                w = 0
+            shown_lines_all = wrap_lines(revealed, self._measure, wrap_w)
+            shown = tail_lines(shown_lines_all, self._max_lines)
+            full_lines_all = wrap_lines(target, self._measure, wrap_w)
+            if not w:
+                # Shrink-wrap: width follows the full target's wrapped lines so it stays stable while typing.
+                widest = max((self._measure(ln) for ln in full_lines_all), default=0.0)
+                content_w = min(float(self._max_width), max(40.0, widest))
+                w = int(round(content_w + CAPTION_PAD_X + pad_right + caret_room))
+            lh = self._line_h()
+            measure = self._measure
         h = int(len(shown) * lh + CAPTION_PAD_Y * 2)
         pal = getattr(self.root, "_bemtevi_pal", None)
         photo = self._surface(w, h, pal)
-        x, y = self._place(w, h)
+        x, y = self._place(w, h, big=big)
         try:
             if self._bg_item is None or self.cv is None:
                 self.cv.delete("all")
                 self._bg_item = self.cv.create_image(0, 0, anchor="nw", image=photo)
                 self._text_item = self.cv.create_text(
-                    CAPTION_PAD_X, CAPTION_PAD_Y, anchor="nw", text="", font=self._font, fill=CAPTION_FG, justify="left",
+                    CAPTION_PAD_X, CAPTION_PAD_Y, anchor="nw", text="", font=active_font, fill=CAPTION_FG, justify="left",
                 )
                 self._caret_item = self.cv.create_oval(0, 0, 0, 0, fill="#ffffff", outline="#ffffff", state="hidden")
             else:
                 self.cv.itemconfigure(self._bg_item, image=photo)
             txt = "\n".join(shown)
-            self.cv.itemconfigure(self._text_item, text=txt, font=self._font)
+            self.cv.itemconfigure(self._text_item, text=txt, font=active_font)
             self.cv.coords(self._text_item, CAPTION_PAD_X, CAPTION_PAD_Y)
             if self._caret_on and shown:
                 last = shown[-1]
-                cx = CAPTION_PAD_X + self._measure(last) + 6
+                cx = CAPTION_PAD_X + measure(last) + 6
                 cy = CAPTION_PAD_Y + (len(shown) - 1) * lh + lh / 2.0
                 self.cv.coords(self._caret_item, cx - 3, cy - 3, cx + 3, cy + 3)
                 self.cv.itemconfigure(self._caret_item, state="normal")

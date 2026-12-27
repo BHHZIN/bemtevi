@@ -1,0 +1,596 @@
+{
+  "benchmark": "bemtevi-vs-freefall",
+  "schema_version": "0.1.0",
+  "fake": false,
+  "plan_only": true,
+  "date": "2026-12-23T12:51:48-0300",
+  "environment": {
+    "os": "Windows 11",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "model": "opencode-go:deepseek-v4.1-flash-fast",
+    "date": "2026-12-23T12:51:49-0300",
+    "commit": "6d3d1b2"
+  },
+  "model": {
+    "requested": "opencode-go:deepseek-v4.1-flash-fast",
+    "adapters": {
+      "bemtevi-guide": {
+        "requested": "opencode-go:deepseek-v4.1-flash-fast",
+        "resolved": "opencode-go/deepseek-v4.1-flash-fast",
+        "normalized": "opencode-go/deepseek-v4.1-flash-fast",
+        "source": "requested --model (passed to bemtevi run --model)"
+      },
+      "freefall-guide": {
+        "requested": "opencode-go:deepseek-v4.1-flash-fast",
+        "resolved": "opencode-go/deepseek-v4.1-flash-fast",
+        "normalized": "opencode-go/deepseek-v4.1-flash-fast",
+        "source": "freefall config model (%LOCALAPPDATA%\\Temp\\opencode\\freefall-guide.config.json)"
+      }
+    },
+    "match": true
+  },
+  "tasks": {
+    "seq": {
+      "title": "Ordem crescente",
+      "goal": "Na janela \"Reflex Bench\" aberta, clique nos botões de número em ordem crescente (do menor para o maior) e depois clique em CONCLUIR."
+    },
+    "form": {
+      "title": "Formulário",
+      "goal": "Na janela \"Reflex Bench\" aberta, preencha o formulário exatamente assim: Nome = Bemtevi, Código = 4821, Cidade = Curitiba. Depois clique em ENVIAR."
+    },
+    "pick": {
+      "title": "Marque as frutas",
+      "goal": "Na janela \"Reflex Bench\" aberta, marque todos os botões que são frutas (e só as frutas) e depois clique em CONFIRMAR."
+    }
+  },
+  "adapters": {
+    "bemtevi-guide": {
+      "available": true,
+      "detail": ""
+    },
+    "freefall-guide": {
+      "available": true,
+      "detail": "%LOCALAPPDATA%\\Programs\\Freefall\\bin\\freefall-windows.exe"
+    }
+  },
+  "refused": null,
+  "trials": 1,
+  "results": [
+    {
+      "adapter": "bemtevi-guide",
+      "task": "seq",
+      "trial": 0,
+      "model": "opencode-go:deepseek-v4.1-flash-fast",
+      "success": false,
+      "time_s": 2.24,
+      "action_response_ms": [],
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": null,
+      "transcript": [],
+      "error": "no plan lines captured from the bemtevi run",
+      "executed": false,
+      "graded_by": "plan",
+      "plan": {
+        "lines": [],
+        "text": "",
+        "line_count": 0,
+        "targets_expected": [
+          "3",
+          "7",
+          "11",
+          "15",
+          "19",
+          "28",
+          "35",
+          "42"
+        ],
+        "targets_named": [],
+        "targets_missing": [
+          "3",
+          "7",
+          "11",
+          "15",
+          "19",
+          "28",
+          "35",
+          "42"
+        ],
+        "target_ratio": 0.0,
+        "action_expected": "concluir",
+        "action_named": false,
+        "score": 0.0,
+        "time_to_plan_s": 2.24,
+        "total_s": 2.24,
+        "model_calls": 0,
+        "denied_actions": 0
+      },
+      "run_dir": "",
+      "dive_status": "",
+      "dive_summary": ""
+    },
+    {
+      "adapter": "freefall-guide",
+      "task": "seq",
+      "trial": 0,
+      "model": "opencode-go/deepseek-v4.1-flash-fast",
+      "success": false,
+      "time_s": 16.25,
+      "action_response_ms": [],
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": null,
+      "transcript": [
+        {
+          "stream": "stdout",
+          "text": "session s_143f13869cec40b79200a2dfb867f5c5 with freefall/0.2\nbrain not verified: this launch did not start the brain at ws://127.0.0.1:8765/v1/session\nhosted services the brain sends screen, text or audio to: the OpenAI-compatible server set in the brain's config (planner)\nconsent: accepted on an earlier run for these recipients\nFreefall is sharing your full screen (display 1) with the brain at ws://127.0.0.1:8765/v1/session until this run ends. Windows draws a yellow border around what is shared. Press Esc twice to stop everything. Esc twice may not reach Freefall while a window running as administrator has focus; click another window first, or close this terminal to stop.\nlog: brain error error: Model call failed (openai-compatible:deepseek-v4.1-flash-fast): the planner returned no text"
+        },
+        {
+          "stream": "stderr",
+          "text": "error: task stopped\n"
+        }
+      ],
+      "error": "no plan lines captured from the Freefall client",
+      "executed": false,
+      "graded_by": "plan",
+      "plan": {
+        "lines": [],
+        "text": "",
+        "line_count": 0,
+        "targets_expected": [
+          "3",
+          "7",
+          "11",
+          "15",
+          "19",
+          "28",
+          "35",
+          "42"
+        ],
+        "targets_named": [],
+        "targets_missing": [
+          "3",
+          "7",
+          "11",
+          "15",
+          "19",
+          "28",
+          "35",
+          "42"
+        ],
+        "target_ratio": 0.0,
+        "action_expected": "concluir",
+        "action_named": false,
+        "score": 0.0,
+        "time_to_plan_s": null,
+        "total_s": 16.25,
+        "model_calls": null,
+        "denied_actions": 0
+      }
+    },
+    {
+      "adapter": "bemtevi-guide",
+      "task": "form",
+      "trial": 0,
+      "model": "opencode-go:deepseek-v4.1-flash-fast",
+      "success": false,
+      "time_s": 6.99,
+      "action_response_ms": [],
+      "model_calls": 2,
+      "tool_calls": 9,
+      "cost_usd": null,
+      "transcript": [
+        {
+          "stream": "stdout",
+          "text": "{\n  \"status\": \"done\",\n  \"summary\": \"Preencha Nome com Bemtevi, C�digo com 4821 e Cidade com Curitiba. Depois clique em ENVIAR.\",\n  \"turns\": 2,\n  \"commands\": 9,\n  \"task_id\": \"task_05e43635\",\n  \"run_dir\": \"%LOCALAPPDATA%\\\\bemtevi\\\\runs\\\\20261223-125122-na-janela-reflex-bench-abert\"\n}"
+        }
+      ],
+      "error": "",
+      "executed": false,
+      "graded_by": "plan",
+      "plan": {
+        "lines": [
+          {
+            "kind": "callout",
+            "text": "callout 540 226 \"1. Clique aqui e digite Bemtevi\"",
+            "at_s": 4.82
+          },
+          {
+            "kind": "callout",
+            "text": "callout 540 360 \"2. Aqui digite Código 4821 e Cidade Curitiba\"",
+            "at_s": 4.85
+          },
+          {
+            "kind": "callout",
+            "text": "callout 470 446 \"3. Por último, clique em ENVIAR\"",
+            "at_s": 4.85
+          },
+          {
+            "kind": "say",
+            "text": "say \"São três campos: Nome, Código e Cidade. Preencha e envie.\"",
+            "at_s": 4.86
+          },
+          {
+            "kind": "callout",
+            "text": "callout #13 \"1. Digite aqui o nome: Bemtevi\"",
+            "at_s": 6.69
+          },
+          {
+            "kind": "callout",
+            "text": "callout #15 \"2. Digite o código 4821\"",
+            "at_s": 6.71
+          },
+          {
+            "kind": "callout",
+            "text": "callout #17 \"3. Digite a cidade: Curitiba\"",
+            "at_s": 6.74
+          },
+          {
+            "kind": "say",
+            "text": "say \"Depois de preencher os três campos, clique no botão amarelo ENVIAR.\"",
+            "at_s": 6.76
+          },
+          {
+            "kind": "done",
+            "text": "done \"Preencha Nome com Bemtevi, Código com 4821 e Cidade com Curitiba. Depois clique em ENVIAR.\"",
+            "at_s": 6.82
+          }
+        ],
+        "text": "callout 540 226 \"1. Clique aqui e digite Bemtevi\"\ncallout 540 360 \"2. Aqui digite Código 4821 e Cidade Curitiba\"\ncallout 470 446 \"3. Por último, clique em ENVIAR\"\nsay \"São três campos: Nome, Código e Cidade. Preencha e envie.\"\ncallout #13 \"1. Digite aqui o nome: Bemtevi\"\ncallout #15 \"2. Digite o código 4821\"\ncallout #17 \"3. Digite a cidade: Curitiba\"\nsay \"Depois de preencher os três campos, clique no botão amarelo ENVIAR.\"\ndone \"Preencha Nome com Bemtevi, Código com 4821 e Cidade com Curitiba. Depois clique em ENVIAR.\"",
+        "line_count": 9,
+        "targets_expected": [
+          "nome",
+          "codigo",
+          "cidade",
+          "bemtevi",
+          "4821",
+          "curitiba"
+        ],
+        "targets_named": [
+          "nome",
+          "codigo",
+          "cidade",
+          "bemtevi",
+          "4821",
+          "curitiba"
+        ],
+        "targets_missing": [],
+        "target_ratio": 1.0,
+        "action_expected": "enviar",
+        "action_named": true,
+        "score": 1.0,
+        "time_to_plan_s": 4.82,
+        "total_s": 6.99,
+        "model_calls": 2,
+        "denied_actions": 0
+      },
+      "run_dir": "%LOCALAPPDATA%\\bemtevi\\runs\\20261223-125122-na-janela-reflex-bench-abert",
+      "dive_status": "done",
+      "dive_summary": "Preencha Nome com Bemtevi, Código com 4821 e Cidade com Curitiba. Depois clique em ENVIAR."
+    },
+    {
+      "adapter": "freefall-guide",
+      "task": "form",
+      "trial": 0,
+      "model": "opencode-go/deepseek-v4.1-flash-fast",
+      "success": false,
+      "time_s": 1.72,
+      "action_response_ms": [],
+      "model_calls": 0,
+      "tool_calls": 5,
+      "cost_usd": null,
+      "transcript": [
+        {
+          "stream": "stdout",
+          "text": "session s_6d8fed8ad8044da882f762d6d8804c1f with freefall/0.2\nbrain not verified: this launch did not start the brain at ws://127.0.0.1:8765/v1/session\nhosted services the brain sends screen, text or audio to: the OpenAI-compatible server set in the brain's config (planner)\nconsent: accepted on an earlier run for these recipients\nFreefall is sharing your full screen (display 1) with the brain at ws://127.0.0.1:8765/v1/session until this run ends. Windows draws a yellow border around what is shared. Press Esc twice to stop everything. Esc twice may not reach Freefall while a window running as administrator has focus; click another window first, or close this terminal to stop.\nc_000000000001 ok=true \nc_000000000002 ok=true \nc_000000000003 ok=true \nc_000000000004 ok=true \nsay: Digite Bemtevi no campo Nome, 4821 no campo Código e Curitiba no campo Cidade. Depois é só clicar no botão amarelo ENVIAR."
+        }
+      ],
+      "error": "",
+      "executed": false,
+      "graded_by": "plan",
+      "plan": {
+        "lines": [
+          {
+            "kind": "command",
+            "text": "c_000000000001 ok=true",
+            "at_s": 1.59
+          },
+          {
+            "kind": "command",
+            "text": "c_000000000002 ok=true",
+            "at_s": 1.59
+          },
+          {
+            "kind": "command",
+            "text": "c_000000000003 ok=true",
+            "at_s": 1.59
+          },
+          {
+            "kind": "command",
+            "text": "c_000000000004 ok=true",
+            "at_s": 1.59
+          },
+          {
+            "kind": "say",
+            "text": "Digite Bemtevi no campo Nome, 4821 no campo Código e Curitiba no campo Cidade. Depois é só clicar no botão amarelo ENVIAR.",
+            "at_s": 1.59
+          }
+        ],
+        "text": "c_000000000001 ok=true\nc_000000000002 ok=true\nc_000000000003 ok=true\nc_000000000004 ok=true\nDigite Bemtevi no campo Nome, 4821 no campo Código e Curitiba no campo Cidade. Depois é só clicar no botão amarelo ENVIAR.",
+        "line_count": 5,
+        "targets_expected": [
+          "nome",
+          "codigo",
+          "cidade",
+          "bemtevi",
+          "4821",
+          "curitiba"
+        ],
+        "targets_named": [
+          "nome",
+          "codigo",
+          "cidade",
+          "bemtevi",
+          "4821",
+          "curitiba"
+        ],
+        "targets_missing": [],
+        "target_ratio": 1.0,
+        "action_expected": "enviar",
+        "action_named": true,
+        "score": 1.0,
+        "time_to_plan_s": 1.59,
+        "total_s": 1.72,
+        "model_calls": null,
+        "denied_actions": 0
+      }
+    },
+    {
+      "adapter": "bemtevi-guide",
+      "task": "pick",
+      "trial": 0,
+      "model": "opencode-go:deepseek-v4.1-flash-fast",
+      "success": false,
+      "time_s": 3.42,
+      "action_response_ms": [],
+      "model_calls": 1,
+      "tool_calls": 5,
+      "cost_usd": null,
+      "transcript": [
+        {
+          "stream": "stdout",
+          "text": "{\n  \"status\": \"done\",\n  \"summary\": \"Marque as 7 frutas (Ma��, Uva, Banana, Laranja, Abacaxi, Manga e P�ra), evite Cenoura, Batata, Br�colis, Alface e Cebola, e clique em CONFIRMAR.\",\n  \"turns\": 1,\n  \"commands\": 5,\n  \"task_id\": \"task_cb29b403\",\n  \"run_dir\": \"%LOCALAPPDATA%\\\\bemtevi\\\\runs\\\\20261223-125138-na-janela-reflex-bench-abert\"\n}"
+        }
+      ],
+      "error": "",
+      "executed": false,
+      "graded_by": "plan",
+      "plan": {
+        "lines": [
+          {
+            "kind": "callout",
+            "text": "callout 193 200 \"Frutas: Maçã, Uva, Banana, Laranja, Abacaxi, Manga, Pêra — clique em todas\"",
+            "at_s": 3.04
+          },
+          {
+            "kind": "callout",
+            "text": "callout 373 200 \"Não clique nestas: Cenoura, Batata, Brócolis, Alface, Cebola\"",
+            "at_s": 3.08
+          },
+          {
+            "kind": "callout",
+            "text": "callout 467 408 \"Depois clique em CONFIRMAR\"",
+            "at_s": 3.1
+          },
+          {
+            "kind": "say",
+            "text": "say \"São 7 frutas: Maçã, Uva, Banana, Laranja, Abacaxi, Manga e Pêra. Deixe de fora Cenoura, Batata, Brócolis, Alface e Cebola.\"",
+            "at_s": 3.17
+          },
+          {
+            "kind": "done",
+            "text": "done \"Marque as 7 frutas (Maçã, Uva, Banana, Laranja, Abacaxi, Manga e Pêra), evite Cenoura, Batata, Brócolis, Alface e Cebola, e clique em CONFIRMAR.\"",
+            "at_s": 3.25
+          }
+        ],
+        "text": "callout 193 200 \"Frutas: Maçã, Uva, Banana, Laranja, Abacaxi, Manga, Pêra — clique em todas\"\ncallout 373 200 \"Não clique nestas: Cenoura, Batata, Brócolis, Alface, Cebola\"\ncallout 467 408 \"Depois clique em CONFIRMAR\"\nsay \"São 7 frutas: Maçã, Uva, Banana, Laranja, Abacaxi, Manga e Pêra. Deixe de fora Cenoura, Batata, Brócolis, Alface e Cebola.\"\ndone \"Marque as 7 frutas (Maçã, Uva, Banana, Laranja, Abacaxi, Manga e Pêra), evite Cenoura, Batata, Brócolis, Alface e Cebola, e clique em CONFIRMAR.\"",
+        "line_count": 5,
+        "targets_expected": [
+          "maca",
+          "uva",
+          "banana",
+          "laranja",
+          "abacaxi",
+          "manga",
+          "pera"
+        ],
+        "targets_named": [
+          "maca",
+          "uva",
+          "banana",
+          "laranja",
+          "abacaxi",
+          "manga",
+          "pera"
+        ],
+        "targets_missing": [],
+        "target_ratio": 1.0,
+        "action_expected": "confirmar",
+        "action_named": true,
+        "score": 1.0,
+        "time_to_plan_s": 3.04,
+        "total_s": 3.42,
+        "model_calls": 1,
+        "denied_actions": 0
+      },
+      "run_dir": "%LOCALAPPDATA%\\bemtevi\\runs\\20261223-125138-na-janela-reflex-bench-abert",
+      "dive_status": "done",
+      "dive_summary": "Marque as 7 frutas (Maçã, Uva, Banana, Laranja, Abacaxi, Manga e Pêra), evite Cenoura, Batata, Brócolis, Alface e Cebola, e clique em CONFIRMAR."
+    },
+    {
+      "adapter": "freefall-guide",
+      "task": "pick",
+      "trial": 0,
+      "model": "opencode-go/deepseek-v4.1-flash-fast",
+      "success": false,
+      "time_s": 2.87,
+      "action_response_ms": [],
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": null,
+      "transcript": [
+        {
+          "stream": "stdout",
+          "text": "session s_f151b9b1118949f4a159f654c26c2f05 with freefall/0.2\nbrain not verified: this launch did not start the brain at ws://127.0.0.1:8765/v1/session\nhosted services the brain sends screen, text or audio to: the OpenAI-compatible server set in the brain's config (planner)\nconsent: accepted on an earlier run for these recipients\nFreefall is sharing your full screen (display 1) with the brain at ws://127.0.0.1:8765/v1/session until this run ends. Windows draws a yellow border around what is shared. Press Esc twice to stop everything. Esc twice may not reach Freefall while a window running as administrator has focus; click another window first, or close this terminal to stop.\nlog: brain error error: Model call failed (openai-compatible:deepseek-v4.1-flash-fast): the planner returned no text"
+        },
+        {
+          "stream": "stderr",
+          "text": "error: task stopped\n"
+        }
+      ],
+      "error": "no plan lines captured from the Freefall client",
+      "executed": false,
+      "graded_by": "plan",
+      "plan": {
+        "lines": [],
+        "text": "",
+        "line_count": 0,
+        "targets_expected": [
+          "maca",
+          "uva",
+          "banana",
+          "laranja",
+          "abacaxi",
+          "manga",
+          "pera"
+        ],
+        "targets_named": [],
+        "targets_missing": [
+          "maca",
+          "uva",
+          "banana",
+          "laranja",
+          "abacaxi",
+          "manga",
+          "pera"
+        ],
+        "target_ratio": 0.0,
+        "action_expected": "confirmar",
+        "action_named": false,
+        "score": 0.0,
+        "time_to_plan_s": null,
+        "total_s": 2.87,
+        "model_calls": null,
+        "denied_actions": 0
+      }
+    }
+  ],
+  "summary": {
+    "bemtevi-guide": {
+      "runs": 3,
+      "skipped": 0,
+      "successes": 0,
+      "success_rate": 0.0,
+      "time_s": {
+        "n": 3,
+        "p50": 3.4,
+        "mean": 4.2,
+        "min": 2.2,
+        "max": 7.0
+      },
+      "action_response_ms": {
+        "n": 0,
+        "p50": null,
+        "mean": null,
+        "min": null,
+        "max": null
+      },
+      "model_calls": 3,
+      "tool_calls": 14,
+      "cost_usd": null,
+      "skip_reasons": [],
+      "errors": [
+        "no plan lines captured from the bemtevi run"
+      ],
+      "plan": {
+        "runs": 3,
+        "avg_score": 0.667,
+        "avg_target_ratio": 0.667,
+        "actions_named": 2,
+        "plan_lines": 14,
+        "time_to_plan_s": {
+          "n": 3,
+          "p50": 3.0,
+          "mean": 3.4,
+          "min": 2.2,
+          "max": 4.8
+        },
+        "model_calls": 3,
+        "denied_actions": 0
+      }
+    },
+    "freefall-guide": {
+      "runs": 3,
+      "skipped": 0,
+      "successes": 0,
+      "success_rate": 0.0,
+      "time_s": {
+        "n": 3,
+        "p50": 2.9,
+        "mean": 6.9,
+        "min": 1.7,
+        "max": 16.2
+      },
+      "action_response_ms": {
+        "n": 0,
+        "p50": null,
+        "mean": null,
+        "min": null,
+        "max": null
+      },
+      "model_calls": 0,
+      "tool_calls": 5,
+      "cost_usd": null,
+      "skip_reasons": [],
+      "errors": [
+        "no plan lines captured from the Freefall client"
+      ],
+      "plan": {
+        "runs": 3,
+        "avg_score": 0.333,
+        "avg_target_ratio": 0.333,
+        "actions_named": 1,
+        "plan_lines": 5,
+        "time_to_plan_s": {
+          "n": 1,
+          "p50": 1.6,
+          "mean": 1.6,
+          "min": 1.6,
+          "max": 1.6
+        },
+        "model_calls": null,
+        "denied_actions": 0
+      }
+    }
+  },
+  "honesty": {
+    "measured": false,
+    "plan_measured": false,
+    "plan_only": true,
+    "comparable": false,
+    "fake_mode": false,
+    "model_match": true,
+    "freefall_available": true,
+    "notes": [
+      "PLAN-ONLY: each agent only planned; nothing was clicked or typed for grading, so success stays false and no task-success number exists.",
+      "Results are only comparable when both adapters ran the same task with the same resolved model.",
+      "action_response_ms is kept as samples per run; the summary reports n/p50/mean/min/max.",
+      "cost_usd is null unless the adapter reports it.",
+      "Not comparable to vendor-published benchmarks (different models, tasks, harnesses and machines).",
+      "Planning is not task success: a plan can name the right targets and still fail if executed.",
+      "Freefall's Windows preview never acts; bemtevi plans in guide mode, which also never acts.",
+      "Model calls for Freefall are unavailable from the client (recorded as null); bemtevi count comes from its run journal."
+    ]
+  }
+}

@@ -8,6 +8,10 @@ import path from "node:path"
 export function findBemtevi() {
   const explicit = process.env.BEMTEVI_BIN || process.env.BEMTEVI_CLI
   if (explicit && fs.existsSync(explicit)) return explicit
+  try {
+    const { bin } = JSON.parse(fs.readFileSync(new URL("./launcher.json", import.meta.url), "utf8"))
+    if (path.isAbsolute(bin) && fs.statSync(bin).isFile()) return bin
+  } catch {}
   const names = process.platform === "win32" ? ["bemtevi.exe", "bemtevi.cmd", "bemtevi.bat", "bemtevi"] : ["bemtevi"]
   const dirs = String(process.env.PATH || "").split(path.delimiter).filter(Boolean)
   for (const dir of dirs) {
@@ -103,9 +107,15 @@ export class BemteviMcp {
 
   _request(method, params, timeoutMs) {
     const id = this.nextId++
+    const child = this.proc
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        if (this.proc === child && method === "tools/call" && params.name === "bemtevi_act") {
+          try {
+            this._write({ jsonrpc: "2.0", id: "stop-" + id, method, params: { name: "bemtevi_stop", arguments: {} } })
+          } catch {}
+        }
         reject(new Error(`timeout em ${method} (${timeoutMs} ms)`))
       }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
@@ -128,7 +138,7 @@ export class BemteviMcp {
         {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "opencode-bemtevi", version: "0.20.2" },
+          clientInfo: { name: "opencode-bemtevi", version: "0.24.0-rc.2" },
         },
         30000,
       )

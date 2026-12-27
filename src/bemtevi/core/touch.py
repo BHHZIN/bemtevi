@@ -1,0 +1,504 @@
+"""Two-contact Windows touch input for one explicitly selected secondary window.
+
+The primary touch starts on a small, non-activating Bemtevi window that consumes
+WM_POINTER itself. The target receives only a secondary contact. Never substitute
+SendInput, SetCursorPos or foreground activation. Not an OS security boundary.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import threading
+import time
+import uuid
+from collections.abc import Callable, Sequence
+from ctypes import wintypes
+from typing import NamedTuple
+
+Point = tuple[int, int]
+Rect = tuple[int, int, int, int]
+DOWN = 0x10000 | 0x2 | 0x4
+UPDATE = 0x20000 | 0x2 | 0x4
+UP = 0x40000
+CANCELED = 0x8000
+PRIMARY = 0x2000
+WM_POINTERUPDATE, WM_POINTERDOWN, WM_POINTERUP = 0x245, 0x246, 0x247
+WM_POINTERACTIVATE, WM_POINTERCAPTURECHANGED = 0x24B, 0x24C
+PA_NOACTIVATE = 3
+CURSOR_SUPPRESSED = 2
+
+
+class Contact(NamedTuple):
+    id: int
+    point: Point
+    flags: int
+
+
+class TouchInterrupted(RuntimeError):
+    """The gesture was refused or only partially executed. Do not replay it."""
+
+
+def send_gesture(
+    points: Sequence[Point],
+    anchor: Point,
+    *,
+    emit: Callable[..., None],
+    acquired: threading.Event,
+    check: Callable[[Point], None],
+    pause: Callable[[float], None] = time.sleep,
+    delay: float = 0.009,
+) -> None:
+    """Acknowledge contact zero before allowing any other touch, including taps."""
+    if not points or len(points) > 4096:
+        raise ValueError("Traço vazio ou longo demais")
+    for point in points:
+        check(point)
+
+    def first(flags):
+        return Contact(0, anchor, flags)
+
+    def validate(point):
+        if not acquired.is_set():
+            raise TouchInterrupted("O contato de apoio foi perdido")
+        check(point)
+
+    acquired.clear()
+    last = None
+    emit(first(DOWN))
+    try:
+        # Windows may not deliver DOWN until the first keep-alive frame.
+        for _ in range(10):
+            if acquired.wait(0.012):
+                break
+            check(points[0])
+            emit(first(UPDATE))
+        if not acquired.is_set():
+            raise TouchInterrupted("O Windows não confirmou o toque de apoio do bemtevi")
+        pause(0.006)
+        for point in points:
+            validate(point)
+            emit(first(UPDATE), Contact(1, point, DOWN if last is None else UPDATE))
+            last = point
+            pause(delay)
+        # UP must use the exact coordinates of the preceding UPDATE.
+        validate(last)
+        emit(first(UPDATE), Contact(1, last, UPDATE))
+        pause(0.012)
+        validate(last)
+        emit(first(UPDATE), Contact(1, last, UP))
+        last = None
+        pause(0.009)
+    finally:
+        try:
+            if last is not None:
+                emit(first(UPDATE), Contact(1, last, UP | CANCELED))
+        finally:
+            emit(first(UP))
+
+
+class _PointerInfo(ctypes.Structure):
+    _fields_ = [
+        ("pointerType", wintypes.UINT),
+        ("pointerId", wintypes.UINT),
+        ("frameId", wintypes.UINT),
+        ("pointerFlags", wintypes.UINT),
+        ("sourceDevice", wintypes.HANDLE),
+        ("hwndTarget", wintypes.HWND),
+        ("ptPixelLocation", wintypes.POINT),
+        ("ptHimetricLocation", wintypes.POINT),
+        ("ptPixelLocationRaw", wintypes.POINT),
+        ("ptHimetricLocationRaw", wintypes.POINT),
+        ("dwTime", wintypes.DWORD),
+        ("historyCount", wintypes.UINT),
+        ("InputData", ctypes.c_int32),
+        ("dwKeyStates", wintypes.DWORD),
+        ("PerformanceCount", ctypes.c_ulonglong),
+        ("ButtonChangeType", wintypes.UINT),
+    ]
+
+
+class _TouchInfo(ctypes.Structure):
+    _fields_ = [
+        ("pointerInfo", _PointerInfo),
+        ("touchFlags", wintypes.UINT),
+        ("touchMask", wintypes.UINT),
+        ("rcContact", wintypes.RECT),
+        ("rcContactRaw", wintypes.RECT),
+        ("orientation", wintypes.UINT),
+        ("pressure", wintypes.UINT),
+    ]
+
+
+def _packet(contact: Contact) -> _TouchInfo:
+    x, y = contact.point
+    data = _TouchInfo()
+    data.pointerInfo.pointerType = 2  # PT_TOUCH
+    data.pointerInfo.pointerId = contact.id
+    data.pointerInfo.pointerFlags = contact.flags
+    data.pointerInfo.ptPixelLocation = wintypes.POINT(x, y)
+    data.touchMask = 7
+    data.rcContact = wintypes.RECT(x - 1, y - 1, x + 1, y + 1)
+    data.orientation = 90
+    data.pressure = 512
+    return data
+
+
+class _Device:
+    def __init__(self):
+        if os.name != "nt":
+            raise RuntimeError("O toque independente requer Windows")
+        api = ctypes.WinDLL("user32", use_last_error=True)
+        api.InitializeTouchInjection.argtypes = [wintypes.UINT, wintypes.DWORD]
+        api.InjectTouchInput.argtypes = [wintypes.UINT, ctypes.POINTER(_TouchInfo)]
+        api.GetPointerInfo.argtypes = [wintypes.UINT, ctypes.POINTER(_PointerInfo)]
+        if not api.InitializeTouchInjection(4, 3):  # no OS contact visualization
+            raise ctypes.WinError(ctypes.get_last_error())
+        self.api = api
+
+    def emit(self, *contacts):
+        data = (_TouchInfo * len(contacts))(*map(_packet, contacts))
+        for _ in range(3):
+            if self.api.InjectTouchInput(len(data), data):
+                return
+            error = ctypes.get_last_error()
+            if error != 21:  # ERROR_NOT_READY, two frames in one clock tick
+                raise ctypes.WinError(error)
+            time.sleep(0.002)
+        raise TouchInterrupted("Dispositivo de toque ocupado")
+
+
+def anchor_rect(work: Rect, target: Rect, points: Sequence[Point]) -> Rect:
+    """Prefer space outside the window. Never put the pad on the gesture."""
+    l, t, r, b = work
+    if r - l < 350 or b - t < 160:
+        raise TouchInterrupted("Área de trabalho muito pequena")
+    choices = []
+    for y in (t + 14, (t + b) // 2 - 17, b - 48):
+        for x in (r - 182, l + 14):
+            rect = (x, y, x + 168, y + 34)
+            if any(x - 12 <= a < rect[2] + 12 and y - 12 <= v < rect[3] + 12 for a, v in points):
+                continue
+            overlap = max(0, min(rect[2], target[2]) - max(x, target[0])) * max(
+                0, min(rect[3], target[3]) - max(y, target[1])
+            )
+            choices.append((overlap, rect))
+    if not choices:
+        raise TouchInterrupted("Não há espaço livre para o indicador do bemtevi")
+    return min(choices, key=lambda pair: pair[0])[1]
+
+
+class _Indicator:
+    """Message pump for the primary contact and a click-through cursor witness.
+
+    Windows can temporarily hide the otherwise stationary system cursor on touch.
+    In that case show its current icon at its real position, without changing
+    any system cursors or moving the mouse. Hide it as soon as the OS resumes.
+    """
+
+    def __init__(self, rect, api):
+        self.rect = rect
+        self.api = api
+        self.hwnd = 0
+        self.acquired = threading.Event()
+        self.released = threading.Event()
+        self.released.set()
+        self.ready = threading.Event()
+        self.shutdown = threading.Event()
+        self.error = None
+        self._contact = None
+        self._cursor = None
+        self._icon_pos = None
+        self._last_icon = None
+        self.primary_count = 0
+        self.unexpected_mouse = False
+        self.mirror_count = 0
+        self.last_frame = time.monotonic()
+        self.in_use = threading.Event()
+        self.thread = threading.Thread(target=self._pump, name="bemtevi-touch", daemon=True)
+        self.thread.start()
+        if not self.ready.wait(3) or self.error:
+            self.close()
+            raise TouchInterrupted("Não foi possível abrir o indicador de toque") from self.error
+
+    @property
+    def center(self):
+        l, t, r, b = self.rect
+        return (l + r) // 2, (t + b) // 2
+
+    def _wndproc(self, hwnd, msg, wp, lp):
+        import win32api
+        import win32con as con
+        import win32gui as gui
+
+        if msg == con.WM_MOUSEACTIVATE:
+            return con.MA_NOACTIVATEANDEAT
+        if msg == WM_POINTERACTIVATE:
+            return PA_NOACTIVATE
+        if msg == con.WM_NCHITTEST and hwnd == self._cursor:
+            return con.HTTRANSPARENT
+        if msg in (WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_POINTERCAPTURECHANGED):
+            pointer_id = wp & 0xFFFF
+            if msg == WM_POINTERDOWN:
+                info = _PointerInfo()
+                if (
+                    self.api.GetPointerInfo(pointer_id, ctypes.byref(info))
+                    and info.pointerType == 2
+                    and info.pointerFlags & PRIMARY
+                    and info.pointerFlags & 4
+                    and (info.ptPixelLocation.x, info.ptPixelLocation.y) == self.center
+                ):
+                    self._contact = pointer_id
+                    self.primary_count += 1
+                    self.released.clear()
+                    self.acquired.set()
+            elif pointer_id == self._contact and msg in (WM_POINTERUP, WM_POINTERCAPTURECHANGED):
+                self._contact = None
+                self.acquired.clear()
+                self.released.set()
+            return 0
+        if msg in (0x249, 0x24A, 0x24D, 0x24E, 0x24F):
+            return 0  # consume pointer messages before DefWindowProc can promote them
+        if msg in (con.WM_LBUTTONDOWN, con.WM_LBUTTONUP):
+            self.unexpected_mouse = True
+            self.acquired.clear()
+            return 0
+        if msg == con.WM_PAINT:
+            dc, ps = gui.BeginPaint(hwnd)
+            try:
+                rect = gui.GetClientRect(hwnd)
+                if hwnd == self._cursor:
+                    gui.FillRect(dc, rect, self.key_brush)
+                    if self._icon_pos:
+                        icon = self._icon_pos[0]
+                        gui.DrawIconEx(dc, 0, 0, icon, 0, 0, 0, None, con.DI_NORMAL)
+                else:
+                    gui.FillRect(dc, rect, self.brush)
+                    gui.SetTextColor(dc, win32api.RGB(249, 216, 105))
+                    gui.SetBkMode(dc, con.TRANSPARENT)
+                    gui.DrawText(
+                        dc,
+                        "bemtevi   ·   toque",
+                        -1,
+                        rect,
+                        con.DT_CENTER | con.DT_VCENTER | con.DT_SINGLELINE,
+                    )
+            finally:
+                gui.EndPaint(hwnd, ps)
+            return 0
+        return gui.DefWindowProc(hwnd, msg, wp, lp)
+
+    def _mirror(self):
+        import win32con as con
+        import win32gui as gui
+
+        flags, icon, point = gui.GetCursorInfo()
+        if not flags & CURSOR_SUPPRESSED:
+            if icon:
+                self._last_icon = icon
+            if self._icon_pos:
+                gui.ShowWindow(self._cursor, con.SW_HIDE)
+                self._icon_pos = None
+            return
+        # Windows can report a null HCURSOR while touch suppresses the pointer.
+        icon = icon or self._last_icon or gui.LoadCursor(0, con.IDC_ARROW)
+        if self._icon_pos == (icon, point):
+            return
+        _, xhot, yhot, mask, color = gui.GetIconInfo(icon)
+        try:
+            self._icon_pos = (icon, point)
+            gui.SetWindowPos(
+                self._cursor,
+                con.HWND_TOPMOST,
+                point[0] - xhot,
+                point[1] - yhot,
+                96,
+                96,
+                con.SWP_NOACTIVATE | con.SWP_SHOWWINDOW,
+            )
+            gui.InvalidateRect(self._cursor, None, False)
+            gui.UpdateWindow(self._cursor)
+            self.mirror_count += 1
+        finally:
+            for bitmap in (mask, color):
+                if bitmap:
+                    gui.DeleteObject(bitmap)
+
+    def _pump(self):
+        import win32api
+        import win32con as con
+        import win32gui as gui
+
+        from .winapi import enable_dpi_awareness
+
+        enable_dpi_awareness()
+        cl = gui.WNDCLASS()
+        cl.hInstance = win32api.GetModuleHandle(None)
+        cl.lpszClassName = "BemteviTouch" + uuid.uuid4().hex
+        cl.lpfnWndProc = self._wndproc
+        key = win32api.RGB(1, 2, 3)
+        self.brush = gui.CreateSolidBrush(win32api.RGB(23, 48, 65))
+        self.key_brush = gui.CreateSolidBrush(key)
+        try:
+            gui.RegisterClass(cl)
+            x, y, r, b = self.rect
+            flags = con.WS_EX_NOACTIVATE | con.WS_EX_TOOLWINDOW | con.WS_EX_TOPMOST
+            self.hwnd = gui.CreateWindowEx(
+                flags, cl.lpszClassName, "bemtevi", con.WS_POPUP, x, y, r - x, b - y, 0, 0, cl.hInstance, None
+            )
+            self._cursor = gui.CreateWindowEx(
+                flags | con.WS_EX_LAYERED | con.WS_EX_TRANSPARENT,
+                cl.lpszClassName,
+                "",
+                con.WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                0,
+                0,
+                cl.hInstance,
+                None,
+            )
+            gui.SetLayeredWindowAttributes(self._cursor, key, 255, con.LWA_COLORKEY)
+            gui.ShowWindow(self.hwnd, con.SW_SHOWNOACTIVATE)
+            gui.UpdateWindow(self.hwnd)
+            self.ready.set()
+            while not self.shutdown.is_set():
+                gui.PumpWaitingMessages()
+                self._mirror()
+                if (
+                    not self.in_use.is_set()
+                    and self.released.is_set()
+                    and time.monotonic() - self.last_frame > 2.5
+                ):
+                    gui.ShowWindow(self.hwnd, con.SW_HIDE)
+                    # No hover/click interception while the agent is idle. A
+                    # new gesture creates its own indicator on demand.
+                    while not self.shutdown.wait(0.04) and self._icon_pos:
+                        gui.PumpWaitingMessages()
+                        self._mirror()
+                    break
+                self.shutdown.wait(0.008)
+        except Exception as exc:
+            self.error = exc
+        finally:
+            self.acquired.clear()
+            self.ready.set()
+            for window in (self._cursor, self.hwnd):
+                if window and gui.IsWindow(window):
+                    gui.DestroyWindow(window)
+            gui.DeleteObject(self.brush)
+            gui.DeleteObject(self.key_brush)
+            gui.UnregisterClass(cl.lpszClassName, cl.hInstance)
+
+    def close(self):
+        self.shutdown.set()
+        self.thread.join(2)
+
+
+_lock = threading.Lock()
+_device = None
+
+
+class WindowsTouch:
+    """Single producer. Call only after the executor has approved a gesture."""
+
+    def __init__(self):
+        self.pad = None
+        self._closed = threading.Event()
+        self.contacts = 0
+        self.points = 0
+
+    def perform(
+        self,
+        points: Sequence[Point],
+        *,
+        work: Rect,
+        target: Rect,
+        check: Callable[[Point], None],
+        delay=0.009,
+        on_sample=None,
+    ):
+        import win32event
+        import win32gui
+
+        global _device
+        if not points or len(points) > 4096:
+            raise TouchInterrupted("Traço inválido")
+        if not _lock.acquire(blocking=False):
+            raise TouchInterrupted("Já há um gesto em andamento")
+        mutex = None
+        owned = False
+        try:
+            mutex = win32event.CreateMutex(None, False, r"Local\BemteviTouch")
+            result = win32event.WaitForSingleObject(mutex, 0)
+            if result not in (win32event.WAIT_OBJECT_0, win32event.WAIT_ABANDONED):
+                raise TouchInterrupted("Outro processo está usando o toque do bemtevi")
+            owned = True
+            if self._closed.is_set():
+                raise TouchInterrupted("Sessão encerrada")
+            check(points[0])
+            if _device is None:
+                _device = _Device()
+            place = anchor_rect(work, target, points)
+            if self.pad and (self.pad.rect != place or not win32gui.IsWindowVisible(self.pad.hwnd)):
+                self.pad.close()
+                self.pad = None
+            if self.pad is None:
+                self.pad = _Indicator(place, _device.api)
+            pad = self.pad
+            pad.last_frame = time.monotonic()
+            pad.in_use.set()
+            if not pad.released.wait(0.3):
+                pad.close()
+                self.pad = None
+                raise TouchInterrupted("O gesto anterior ainda não terminou")
+
+            def validate(point):
+                if (
+                    self._closed.is_set()
+                    or pad.error
+                    or pad.unexpected_mouse
+                    or win32gui.WindowFromPoint(pad.center) != pad.hwnd
+                ):
+                    raise TouchInterrupted("Indicador do bemtevi indisponível")
+                check(point)
+
+            def emit(*contacts):
+                pad.last_frame = time.monotonic()
+                if contacts[0].flags == DOWN:
+                    validate(points[0])
+                if on_sample and len(contacts) == 2 and contacts[1].flags in (DOWN, UPDATE):
+                    on_sample(contacts[1].point)
+                _device.emit(*contacts)
+
+            try:
+                send_gesture(
+                    points, pad.center, emit=emit, acquired=pad.acquired, check=validate, delay=delay
+                )
+                if not pad.released.wait(0.3):
+                    raise TouchInterrupted("Fim do contato não confirmado")
+                self.contacts += 1
+                self.points += len(points)
+            except BaseException:
+                pad.close()
+                self.pad = None
+                raise
+            finally:
+                pad.in_use.clear()
+        finally:
+            try:
+                if owned:
+                    win32event.ReleaseMutex(mutex)
+                if mutex is not None:
+                    mutex.Close()
+            finally:
+                _lock.release()
+
+    def close(self):
+        self._closed.set()
+        with _lock:
+            if self.pad:
+                self.pad.close()
+                self.pad = None

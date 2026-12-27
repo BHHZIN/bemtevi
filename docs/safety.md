@@ -47,8 +47,13 @@
 - **`Esc` duas vezes em 1 s** (físico) para tudo: para a tarefa ativa, cancela gravação de voz, mostra “Parado”.
 - **Entrada física vence**: durante `click/drag/type/move`, o `Executor` verifica
   `InputMonitor.physical_activity_since(start)`; qualquer mouse/tecla **não injetado** aborta a ação
-  (“ação interrompida”). O agente não consegue se sobrepor ao seu input porque tudo que ele injeta leva a flag
-  `LLMHF_INJECTED`/`LLKHF_INJECTED`.
+  (“ação interrompida”). No cursor próprio o *movimento* do mouse não pausa, mas **cliques/arrasto/roda físicos
+  no monitor do agente contam como takeover** (pausam Dive/Live e abortam a ação em voo; no outro monitor são
+  ignorados pelo escopo de monitor). Antes de agir há uma janela de silêncio (`safety.human_quiet_ms=250`); se a
+  entrada continuar além de `safety.human_guard_max_wait_ms=800`, a ação é adiada (“ação adiada para não
+  conflitar”) e o lote `bemtevi_act` cancela os comandos restantes. O cursor próprio não usa entrada física automaticamente.
+  Se o usuário habilitar empréstimo local, o executor também verifica movimento global do mouse
+  durante o gesto. Um evento humano o interrompe. O MCP não pode ativar uso físico por chamada.
 - **Guardas de loop**: `max_turns` (12), `max_lines_per_turn` (14), repetição do mesmo `click X Y`/`#N` limitada
   a 3 (`safety.repeat_click_limit`) com aviso no histórico; `max_actions`/`max_runtime_s` disponíveis na config.
 - **Revalidação de elemento**: antes de clicar/digitar em `#N`, o UIA é reconsultado; se o elemento sumiu ou
@@ -58,10 +63,21 @@
 
 ## Privacidade
 
-- **`--private` / `private=true`**: captura só o retângulo da janela em foco (recortado do monitor; o resto não
-  aparece na imagem) e filtra os elementos UIA para os que intersectam a janela.
-- **Nada de imagem em disco**: `runs/<id>/events.jsonl` guarda só metadados (ação, decisão, tempos, uso de
-  tokens); o JPEG existe apenas em memória e no retorno MCP para o agente.
+- **`--private` / `private=true`** limita a captura ao retângulo visível da janela alvo e omite a lista
+  de outras janelas do resumo. Se a janela ou o recorte não puderem ser validados, a captura falha.
+  Uma janela sobreposta dentro desse retângulo ainda pode aparecer na imagem. Feche conteúdo sensível.
+  No Live privado, o envio contínuo de vídeo fica desligado e a observação textual continua disponível.
+- O OpenCode pode usar uma prévia JPEG no início do turno. A opção `popup.opencode_preobserve`
+  permite desativá-la. Em modo privado, a barra não grava esse anexo. Em modo normal, o cache local
+  pode manter até quatro prévias. Provedores e agentes externos podem reter dados conforme sua configuração.
+- O histórico local do Dive pode incluir objetivos, títulos de janelas, ações, tempos e respostas. Revise
+  esses dados antes de compartilhar um log. O texto das ações `type` é omitido. Cada lote MCP validado
+  registra apenas os tipos de comando, referências numéricas, estado e tempos, sem imagens nem argumentos livres.
+  Um lote MCP isolado não cria um objetivo para retomada.
+- Imagens do Dive ficam fora do histórico por padrão. Com `console.store_frames=true` o Console pode
+  guardar prévias locais, exceto nas execuções privadas. O aplicativo que recebe o MCP ainda pode manter
+  seu próprio histórico. O modo incremental mantém em memória os resumos digitais da última resposta
+  para comparação por até 30 s. A política e o executor recebem a observação integral atualizada.
 - **Consentimento por provedor**: antes do primeiro frame ao planejador, `ensure_consent` mostra o que sai e
   para quem; aceito uma vez por `provedor@host` em `%APPDATA%\bemtevi\consent.json`
   (`bemtevi consent --show | --yes | --revoke`). Tarefas em background via MCP exigem consentimento prévio.
@@ -82,7 +98,7 @@
   `voice.early_start = true`, iniciam uma tarefa provisória no planejador — a fala final chega em seguida como
   atualização (nunca é enviada ao planejador antes de existir fala transcrita de verdade; os parciais são descartados
   em silêncio se não houver palavra de ativação/janela de continuação).
-- **Callouts** (`callout #N "texto"`): balões verdes numerados ancorados no alvo (até ~14 s), desenhados em janelas
+- **Callouts** (`callout #N "texto"`): balões escuros arredondados com selo numerado âmbar, ancorados no alvo (até ~14 s), desenhados em janelas
   de overlay excluídas da captura (`WDA_EXCLUDEFROMCAPTURE`), como o popup e a cápsula de confirmação. Eles não
   recebem cliques (click-through) e não alteram o app.
 - **Cápsula de confirmação**: aparece ancorada ao alvo mesmo com a barra recolhida; responde por botões (clique físico),

@@ -1,20 +1,26 @@
 [project]
 name = "bemtevi"
-version = "0.20.2"
+version = "0.24.0rc5"
 description = "Voice-first, open-source computer-use companion for Hermes Agent and OpenCode (Windows-first)."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Bruno Henrique (BHHZIN)" }]
-keywords = ["computer-use", "voice", "mcp", "hermes-agent", "opencode", "windows", "skydive-alternative"]
+keywords = ["computer-use", "voice", "mcp", "hermes-agent", "opencode", "windows", "macos", "skydive-alternative"]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Environment :: MacOS X",
     "Environment :: Win32 (MS Windows)",
     "Intended Audience :: End Users/Desktop",
     "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: MacOS :: MacOS X",
     "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Desktop Environment",
 ]
 dependencies = [
@@ -35,6 +41,11 @@ voice = [
     "numpy>=1.26",
     "faster-whisper>=1.0",
     "websockets>=13",
+]
+macos = [
+    # Native macOS backend (window/input APIs). Markers keep `--all-extras` installable on Windows.
+    "pyobjc-framework-Quartz>=10.3; sys_platform == 'darwin'",
+    "pyobjc-framework-ApplicationServices>=10.3; sys_platform == 'darwin'",
 ]
 dev = [
     "pytest>=8.0",
@@ -58,6 +69,17 @@ packages = ["src/bemtevi"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "skills/bemtevi/SKILL.md" = "bemtevi/resources/SKILL.md"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/bemtevi", "/skills/bemtevi", "/tests", "/evals", "/scripts",
+    "/native/bemtevi-core/src", "/native/bemtevi-core/Cargo.*", "/native/bemtevi-core/README.md",
+    "/README.md", "/README.en.md", "/LICENSE", "/CHANGELOG.md", "/CONTRIBUTING.md",
+    "/pyproject.toml", "/uv.lock", "/docs/*.md", "/docs/media/*.png",
+    "/docs/benchmarks/2026-12-26-background-drag.json", "/docs/benchmarks/2026-12-26-terra-paint.json",
+    "/docs/benchmarks/2026-12-27-daily-windows.json", "/docs/benchmarks/2026-12-27-terra-windows.json",
+]
+exclude = ["/evals/results", "/docs/RETOMADA.md", "**/__pycache__", "*.pyc"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

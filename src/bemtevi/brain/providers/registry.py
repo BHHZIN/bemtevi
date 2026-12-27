@@ -9,9 +9,10 @@ import uuid
 from dataclasses import asdict
 from typing import Any
 
-from ...config import Config, split_spec
+from ...config import Config, normalize_provider_id, split_spec
 from .base import ChatProvider, ModelCard, ProviderError
 from .fake import FakeProvider
+from .native_api import VisionAPI
 from .ollama import OllamaProvider
 from .openai_compat import OpenAICompatProvider
 
@@ -95,10 +96,18 @@ def create_provider(spec: str, config: Config, session_id: str | None = None) ->
         key, env = _env_key(config, pid, "OPENAI_COMPATIBLE_API_KEY")
         return OpenAICompatProvider(spec, model, base_url=base, api_key=key, api_key_env=env, session_id=sid, timeout_s=timeout_s, require_key=False, default_opts=opts)
 
-    if pid == "openai":
-        key, env = _env_key(config, pid, "OPENAI_API_KEY")
-        base = str(cfg.get("base_url") or "https://api.openai.com/v1")
-        return OpenAICompatProvider(spec, model, base_url=base, api_key=key, api_key_env=env, session_id=sid, timeout_s=timeout_s, default_opts=opts)
+    if pid in ("openai", "anthropic"):
+        key, env = _env_key(config, pid, f"{pid.upper()}_API_KEY")
+        base = str(cfg.get("base_url") or f"https://api.{pid}.com/v1").rstrip("/")
+        cls = VisionAPI
+        headers = {}
+        if pid == "anthropic":
+            headers["anthropic-version"] = str(cfg.get("version") or "2026-10-21")
+        elif base != "https://api.openai.com/v1" or cfg.get("api_mode") == "chat-completions":
+            # Preserve existing custom OpenAI-compatible routes.
+            cls = OpenAICompatProvider
+        return cls(f"{pid}:{model}", model, base_url=base, api_key=key, api_key_env=env,
+                   session_id=sid, timeout_s=timeout_s, default_opts=opts, extra_headers=headers)
 
     if pid == "openrouter":
         key, env = _env_key(config, pid, "OPENROUTER_API_KEY")
@@ -145,6 +154,14 @@ def _save_cache(config: Config, data: dict[str, Any]) -> None:
         pass
 
 
+def configured_catalogs(config: Config) -> list[str]:
+    providers = ["opencode-go", "ollama", "fake"]
+    for pid in ("openai", "anthropic"):
+        if _env_key(config, pid, f"{pid.upper()}_API_KEY")[0]:
+            providers.append(pid)
+    return providers
+
+
 def list_all_models(
     config: Config,
     pids: list[str] | None = None,
@@ -152,7 +169,7 @@ def list_all_models(
     refresh: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Return {provider_id: {'models': [ModelCard], 'error': str|None, 'cached': bool}}."""
-    pids = pids or ["opencode-go", "ollama", "fake"]
+    pids = list(dict.fromkeys(normalize_provider_id(pid) for pid in (pids or configured_catalogs(config))))
     cache = _load_cache(config)
     out: dict[str, dict[str, Any]] = {}
     dirty = False

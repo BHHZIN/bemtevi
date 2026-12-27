@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
@@ -153,6 +153,7 @@ class OpenAICompatProvider(ChatProvider):
         reasoning_effort: str | None = None,
         timeout_s: float | None = None,
         extra_body: dict[str, Any] | None = None,
+        interrupted: Callable[[], bool] | None = None,
         **_: Any,
     ) -> Iterator[str]:
         self._require_key()
@@ -163,7 +164,10 @@ class OpenAICompatProvider(ChatProvider):
         )
         timeout = self._timeout(timeout_s)
         last_err: Exception | None = None
+        self.last_stats = {}
         for attempt in range(3):
+            if interrupted is not None and interrupted():
+                return
             yielded = False
             try:
                 with httpx.Client(timeout=timeout, follow_redirects=False, transport=self.transport) as client:
@@ -179,6 +183,10 @@ class OpenAICompatProvider(ChatProvider):
                             raise err
                         stats: dict[str, Any] = {"usage": None, "allowance": None}
                         for line in resp.iter_lines():
+                            # Heartbeats and reasoning-only chunks are also opportunities
+                            # to release a stopped stream before a complete command arrives.
+                            if interrupted is not None and interrupted():
+                                return
                             if not line:
                                 continue
                             if line.startswith(":"):

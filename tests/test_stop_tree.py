@@ -150,16 +150,9 @@ def test_engine_run_stop_kills_the_whole_tree_and_emits_cancelled_exit(tmp_path)
 
 
 @pytest.mark.skipif(not WINDOWS, reason="Tk stop button + engine tree kill live on Windows desktop")
-def test_popup_clicking_parar_kills_engine_tree_and_clears_busy(tmp_path):
+def test_popup_clicking_parar_kills_engine_tree_and_clears_busy(tmp_path, tk_display):
     import queue
 
-    tk = pytest.importorskip("tkinter")
-    try:
-        probe = tk.Tk()
-        probe.withdraw()
-        probe.destroy()
-    except Exception:
-        pytest.skip("Tk sem display")
     from bemtevi.config import Config
     from bemtevi.engines import EngineRun
     from bemtevi.popup import PopupChat
@@ -190,6 +183,7 @@ def test_popup_clicking_parar_kills_engine_tree_and_clears_busy(tmp_path):
         p._engine_run = run
         p.busy = True
         p._sync_buttons()
+        p.root.update_idletasks()  # The header swaps New chat for Stop only while busy.
         run.start()
         assert _wait_file(grand_file), "grandchild did not start"
         grand = int(grand_file.read_text(encoding="utf-8").strip())

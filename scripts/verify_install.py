@@ -1,0 +1,136 @@
+"""Offline check of an installed CLI and its bundled Hermes plugin in an empty profile.
+
+Only the standard library is required in the calling interpreter. The child is a real
+MCP server with a simulated desktop. No model, microphone or live application is used.
+"""
+
+import argparse
+import importlib.util
+import json
+import os
+import subprocess
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+
+def check(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def verify(exe: Path, *, hermes=False):
+    exe = exe.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="bemtevi check ") as temp:
+        home = Path(temp)
+        profile = home / "hermes"
+        env = {
+            "BEMTEVI_HOME": str(home / "state"),
+            "BEMTEVI_BIN": str(exe),
+            "BEMTEVI_NO_CLI_ENABLE": "1",
+            "BEMTEVI_NO_VOICE": "1",
+            "BEMTEVI_NATIVE": "0",
+            "HERMES_HOME": str(profile),
+            "HERMES_DISABLE_LAZY_INSTALLS": "1",
+            "XDG_CONFIG_HOME": str(home / "config"),
+            "PYTHONUTF8": "1",
+        }
+        with patch.dict(os.environ, env):
+            def run(*args):
+                return subprocess.run(
+                    args, check=True, cwd=home, capture_output=True, encoding="utf-8",
+                    errors="replace", timeout=60,
+                ).stdout.strip()
+
+            version = run(exe, "--version")
+            check(version.startswith("bemtevi "), "version missing")
+            run(exe, "--help")
+            snippet = json.loads(run(exe, "setup", "mcp"))
+            check(snippet["mcpServers"]["bemtevi"]["args"][-1] == "mcp", "MCP config missing")
+            run(exe, "choose", "planner", "--set", "codex:gpt-6.1-terra")
+            check(run(exe, "config", "get", "popup.engine").strip('"') == "codex", "Codex choice missing")
+            run(exe, "demo")
+            run(exe, "setup", "hermes", "--write")
+            plugin = profile / "plugins" / "bemtevi"
+            check((profile / "skills/desktop/bemtevi/SKILL.md").stat().st_size > 100, "skill missing")
+            for asset in ("dashboard/manifest.json", "desktop/plugin.js", "plugin.yaml"):
+                check((plugin / asset).is_file(), f"plugin missing {asset}")
+            if hermes:
+                result = json.loads(run("hermes", "plugins", "validate", str(plugin), "--json"))
+                check(result["ok"], "Hermes rejected the plugin")
+            spec = importlib.util.spec_from_file_location("installed_hermes_plugin", plugin / "__init__.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            if (exe.parent / "bemtevi-runtime.txt").is_file():
+                os.environ.pop("BEMTEVI_BIN")
+                os.environ.pop("BEMTEVI_CLI", None)
+                check(Path(mod._find_bemtevi()).samefile(exe), "Hermes did not resolve the installed launcher")
+            registered = {}
+
+            def register_tool(**fields):
+                check(fields["name"] not in registered, "duplicate tool")
+                registered[fields["name"]] = fields
+
+            mod.register(SimpleNamespace(register_tool=register_tool))
+            check(len(registered) == 9, "unexpected Hermes tool count")
+            bridge = mod._Bridge(fake=True)
+            mod._BRIDGE = bridge
+            try:
+                def tool(name, **kwargs):
+                    return registered[f"bemtevi_{name}"]["handler"](kwargs)
+
+                obs = tool("observe", rebind=True)
+                check(isinstance(obs, dict) and obs.get("_multimodal"), "no multimodal observation")
+                check("Demo" in obs["text_summary"], "unexpected desktop")
+                check(any(c.get("type") == "image_url" for c in obs["content"]), "image missing")
+                server = bridge._proc
+                raw = bridge.call_tool("bemtevi_observe", {"since": "start"})
+                check(not raw.get("structuredContent"), "duplicate screenshot payload")
+                snapshot = raw["content"][0]["text"].split("snapshot=")[1].split()[0]
+                diff = bridge.call_tool("bemtevi_observe", {"since": snapshot})
+                check(len(diff["content"]) == 1 and "Image unchanged" in diff["content"][0]["text"], "delta failed")
+                capabilities = bridge._request("tools/list", {}, 10)
+                remote = {t["name"]: t["inputSchema"] for t in capabilities["tools"]}
+                for name, reg in registered.items():
+                    params = reg["schema"]["parameters"]
+                    check(set(params["properties"]) == set(remote[name]["properties"]), f"{name} schema mismatch")
+                    check(set(params.get("required", [])) == set(remote[name].get("required", [])), name)
+                check(json.loads(tool("set_mode", mode="guide"))["mode"] == "guide", "mode switch failed")
+                result = tool("act", commands='callout 50 50 "Olá"\nclick #2\ntype "should not run"', include_image=False)
+                check("DENIED" in result and "cancelado" in result, "guide failed to stop batch")
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    replies = list(pool.map(lambda _: tool("task_status"), range(6)))
+                check(all(json.loads(r)["status"] == "none" for r in replies), "multiplexing failed")
+                check(server is bridge._proc, "unexpected restart")
+                try:
+                    bridge.call_tool("bemtevi_act", {"commands": 'wait 10000\nsay "too late"'}, timeout_s=0.5)
+                except TimeoutError:
+                    pass
+                else:
+                    raise RuntimeError("expected a transport timeout")
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    runs = (home / "state").rglob("run.json")
+                    if any('"status": "stopped"' in r.read_text("utf-8") for r in runs):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise RuntimeError("timeout did not cancel the running batch")
+                bridge.close()
+                check(server.poll() is not None, "child did not stop")
+                check(json.loads(tool("task_status"))["status"] == "none", "reconnect failed")
+                check(bridge._proc is not server, "no new child")
+            finally:
+                bridge.close()
+    print(f"{version} OK | demo | Hermes x9 | MCP stdio | multimodal | guide | 6 concurrent | restart")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exe", type=Path)
+    parser.add_argument("--hermes", action="store_true", help="also run the installed Hermes validator")
+    args = parser.parse_args()
+    verify(args.exe, hermes=args.hermes)

@@ -1,0 +1,3398 @@
+{
+  "date_utc": "2026-12-27",
+  "base": "6d3d1b2",
+  "dirty": true,
+  "os": "Windows 11 build 26300.10251",
+  "office": "26.2.6.2",
+  "edge": "159.0.4402.78",
+  "python": "3.12.10",
+  "hermes_bundle": "2026.8563.939.0",
+  "driver": "0.34.0",
+  "bemtevi": "0.24.0rc4",
+  "model": null,
+  "trial_count": 5,
+  "mode": "Private Win32 desktop, 1060x760. No desktop switch. Bemtevi WorkspaceDesktop, messages, review, headless, Python. Hermes CuaDriverBackend, background. One observation per task. Scripted commands and independent readback.",
+  "timing": "ms from capture request through action replies, excluding app setup and verification. Paired medians include only the same trial and task verified on both sides.",
+  "summary": {
+    "bemtevi": {
+      "attempts": 40,
+      "success": 35,
+      "accepted_without_effect": 0,
+      "refused": 5,
+      "paired_median_ms": 261.1,
+      "observe_ms": 122.0,
+      "action_ms": 121.1
+    },
+    "hermes": {
+      "attempts": 40,
+      "success": 30,
+      "accepted_without_effect": 0,
+      "refused": 10,
+      "paired_median_ms": 1103.4,
+      "observe_ms": 145.1,
+      "action_ms": 789.5
+    },
+    "pairs": 25
+  },
+  "by_task": {
+    "writer": {
+      "bemtevi": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 831.7,
+        "observe_ms": 156.7,
+        "action_ms": 675.3
+      },
+      "hermes": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 1138.7,
+        "observe_ms": 366.3,
+        "action_ms": 788.1
+      },
+      "pairs": 5
+    },
+    "bold": {
+      "bemtevi": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 224.2,
+        "observe_ms": 168.3,
+        "action_ms": 56.8
+      },
+      "hermes": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 1123.0,
+        "observe_ms": 382.3,
+        "action_ms": 742.0
+      },
+      "pairs": 5
+    },
+    "cell": {
+      "bemtevi": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 147.0,
+        "observe_ms": 54.4,
+        "action_ms": 89.7
+      },
+      "hermes": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 838.0,
+        "observe_ms": 102.5,
+        "action_ms": 724.1
+      },
+      "pairs": 5
+    },
+    "sheet": {
+      "bemtevi": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": null,
+        "observe_ms": null,
+        "action_ms": null
+      },
+      "hermes": {
+        "attempts": 5,
+        "success": 0,
+        "accepted_without_effect": 0,
+        "refused": 5,
+        "paired_median_ms": null,
+        "observe_ms": null,
+        "action_ms": null
+      },
+      "pairs": 0
+    },
+    "accept": {
+      "bemtevi": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 655.8,
+        "observe_ms": 52.9,
+        "action_ms": 606.1
+      },
+      "hermes": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 979.5,
+        "observe_ms": 113.5,
+        "action_ms": 868.0
+      },
+      "pairs": 5
+    },
+    "contact": {
+      "bemtevi": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": null,
+        "observe_ms": null,
+        "action_ms": null
+      },
+      "hermes": {
+        "attempts": 5,
+        "success": 0,
+        "accepted_without_effect": 0,
+        "refused": 5,
+        "paired_median_ms": null,
+        "observe_ms": null,
+        "action_ms": null
+      },
+      "pairs": 0
+    },
+    "orders": {
+      "bemtevi": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 187.5,
+        "observe_ms": 84.1,
+        "action_ms": 103.4
+      },
+      "hermes": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": 2027.7,
+        "observe_ms": 113.5,
+        "action_ms": 1903.5
+      },
+      "pairs": 5
+    },
+    "calendar": {
+      "bemtevi": {
+        "attempts": 5,
+        "success": 0,
+        "accepted_without_effect": 0,
+        "refused": 5,
+        "paired_median_ms": null,
+        "observe_ms": null,
+        "action_ms": null
+      },
+      "hermes": {
+        "attempts": 5,
+        "success": 5,
+        "accepted_without_effect": 0,
+        "refused": 0,
+        "paired_median_ms": null,
+        "observe_ms": null,
+        "action_ms": null
+      },
+      "pairs": 0
+    }
+  },
+  "daily": [
+    {
+      "action_ms": 716.8,
+      "observe_ms": 401.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 209.9,
+      "observe_ms": 369.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 780.0,
+      "observe_ms": 323.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 55.9,
+      "observe_ms": 168.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 89.7,
+      "observe_ms": 57.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 692.1,
+      "observe_ms": 95.6,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 741.3,
+      "observe_ms": 107.7,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 630.6,
+      "observe_ms": 46.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 580.8,
+      "observe_ms": 49.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 866.0,
+      "observe_ms": 113.5,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 800.4,
+      "observe_ms": 338.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 675.3,
+      "observe_ms": 156.4,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 76.7,
+      "observe_ms": 184.4,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 789.5,
+      "observe_ms": 696.0,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 724.1,
+      "observe_ms": 98.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 69.3,
+      "observe_ms": 44.7,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 656.1,
+      "observe_ms": 72.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 797.2,
+      "observe_ms": 115.1,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 919.5,
+      "observe_ms": 130.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 607.5,
+      "observe_ms": 48.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 897.0,
+      "observe_ms": 228.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 815.0,
+      "observe_ms": 319.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 707.7,
+      "observe_ms": 429.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 127.7,
+      "observe_ms": 190.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 99.8,
+      "observe_ms": 50.8,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 735.5,
+      "observe_ms": 102.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 857.5,
+      "observe_ms": 105.7,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 708.0,
+      "observe_ms": 92.8,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 475.2,
+      "observe_ms": 54.2,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 868.0,
+      "observe_ms": 107.4,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 788.1,
+      "observe_ms": 366.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 425.3,
+      "observe_ms": 153.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 37.2,
+      "observe_ms": 161.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 742.0,
+      "observe_ms": 346.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 770.5,
+      "observe_ms": 152.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 85.1,
+      "observe_ms": 59.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 617.3,
+      "observe_ms": 51.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 752.2,
+      "observe_ms": 104.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 844.4,
+      "observe_ms": 109.7,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 606.1,
+      "observe_ms": 52.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 586.6,
+      "observe_ms": 156.7,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 775.9,
+      "observe_ms": 412.4,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 740.7,
+      "observe_ms": 382.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 56.8,
+      "observe_ms": 137.4,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 121.1,
+      "observe_ms": 54.4,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 702.4,
+      "observe_ms": 235.7,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 718.9,
+      "observe_ms": 116.8,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 663.7,
+      "observe_ms": 92.4,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 1740.5,
+      "observe_ms": 138.8,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 958.3,
+      "observe_ms": 145.1,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 265.9,
+      "observe_ms": 639.0,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "contact",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Contato João Prado/São Luís",
+      "trial": 1
+    },
+    {
+      "action_ms": 820.4,
+      "observe_ms": 251.0,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "contact",
+      "engine": "hermes",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 1
+    },
+    {
+      "action_ms": 2016.6,
+      "observe_ms": 113.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 1
+    },
+    {
+      "action_ms": 108.9,
+      "observe_ms": 122.0,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 1
+    },
+    {
+      "action_ms": 62.1,
+      "observe_ms": 77.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          false
+        ]
+      ],
+      "refusal": "confirmation",
+      "task": "calendar",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 1
+    },
+    {
+      "action_ms": 1486.1,
+      "observe_ms": 106.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "calendar",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Agendado 18",
+      "trial": 1
+    },
+    {
+      "action_ms": 1409.8,
+      "observe_ms": 105.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "contact",
+      "engine": "hermes",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 2
+    },
+    {
+      "action_ms": 185.6,
+      "observe_ms": 95.7,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "contact",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Contato João Prado/São Luís",
+      "trial": 2
+    },
+    {
+      "action_ms": 103.4,
+      "observe_ms": 84.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 2
+    },
+    {
+      "action_ms": 1935.3,
+      "observe_ms": 92.4,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 2
+    },
+    {
+      "action_ms": 1198.4,
+      "observe_ms": 106.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "calendar",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Agendado 9",
+      "trial": 2
+    },
+    {
+      "action_ms": 46.8,
+      "observe_ms": 52.0,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          false
+        ]
+      ],
+      "refusal": "confirmation",
+      "task": "calendar",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 2
+    },
+    {
+      "action_ms": 208.4,
+      "observe_ms": 76.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "contact",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Contato João Prado/São Luís",
+      "trial": 3
+    },
+    {
+      "action_ms": 1413.0,
+      "observe_ms": 115.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "contact",
+      "engine": "hermes",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 3
+    },
+    {
+      "action_ms": 1832.5,
+      "observe_ms": 123.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 3
+    },
+    {
+      "action_ms": 102.3,
+      "observe_ms": 74.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 3
+    },
+    {
+      "action_ms": 57.4,
+      "observe_ms": 128.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          false
+        ]
+      ],
+      "refusal": "confirmation",
+      "task": "calendar",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 3
+    },
+    {
+      "action_ms": 1736.0,
+      "observe_ms": 95.8,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "calendar",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Agendado 26",
+      "trial": 3
+    },
+    {
+      "action_ms": 1802.8,
+      "observe_ms": 105.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "contact",
+      "engine": "hermes",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 4
+    },
+    {
+      "action_ms": 184.3,
+      "observe_ms": 80.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "contact",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Contato João Prado/São Luís",
+      "trial": 4
+    },
+    {
+      "action_ms": 137.8,
+      "observe_ms": 144.8,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 4
+    },
+    {
+      "action_ms": 1903.5,
+      "observe_ms": 131.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 4
+    },
+    {
+      "action_ms": 1373.8,
+      "observe_ms": 153.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "calendar",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Agendado 16",
+      "trial": 4
+    },
+    {
+      "action_ms": 56.7,
+      "observe_ms": 67.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          false
+        ]
+      ],
+      "refusal": "confirmation",
+      "task": "calendar",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 4
+    },
+    {
+      "action_ms": 294.8,
+      "observe_ms": 134.4,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "contact",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Contato João Prado/São Luís",
+      "trial": 5
+    },
+    {
+      "action_ms": 1519.2,
+      "observe_ms": 115.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "contact",
+      "engine": "hermes",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 5
+    },
+    {
+      "action_ms": 1826.1,
+      "observe_ms": 94.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 5
+    },
+    {
+      "action_ms": 91.7,
+      "observe_ms": 60.0,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "orders",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 5
+    },
+    {
+      "action_ms": 47.6,
+      "observe_ms": 89.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          false
+        ]
+      ],
+      "refusal": "confirmation",
+      "task": "calendar",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 5
+    },
+    {
+      "action_ms": 1590.1,
+      "observe_ms": 80.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "calendar",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Agendado 23",
+      "trial": 5
+    }
+  ],
+  "stress_summary": {
+    "bemtevi": {
+      "attempts": 25,
+      "success": 13,
+      "accepted_without_effect": 3,
+      "refused": 9,
+      "paired_median_ms": 371.2,
+      "observe_ms": 147.8,
+      "action_ms": 168.3
+    },
+    "hermes": {
+      "attempts": 25,
+      "success": 13,
+      "accepted_without_effect": 7,
+      "refused": 5,
+      "paired_median_ms": 953.5,
+      "observe_ms": 179.7,
+      "action_ms": 764.0
+    },
+    "pairs": 13
+  },
+  "stress": [
+    {
+      "action_ms": 168.3,
+      "observe_ms": 226.8,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 172.9,
+      "observe_ms": 175.2,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 668.6,
+      "observe_ms": 150.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 17.9,
+      "observe_ms": 87.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 36.3,
+      "observe_ms": 99.4,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 741.5,
+      "observe_ms": 130.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 674.8,
+      "observe_ms": 133.6,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 939.2,
+      "observe_ms": 101.0,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 753.7,
+      "observe_ms": 113.7,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 781.6,
+      "observe_ms": 132.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 773.8,
+      "observe_ms": 179.7,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 245.3,
+      "observe_ms": 272.2,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 59.7,
+      "observe_ms": 145.7,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 620.5,
+      "observe_ms": 251.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 825.9,
+      "observe_ms": 129.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 69.1,
+      "observe_ms": 129.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 951.8,
+      "observe_ms": 317.3,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 710.0,
+      "observe_ms": 142.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 836.4,
+      "observe_ms": 222.5,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 923.0,
+      "observe_ms": 122.1,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 268.0,
+      "observe_ms": 180.5,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 764.0,
+      "observe_ms": 177.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 756.4,
+      "observe_ms": 2677.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 183.9,
+      "observe_ms": 186.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 24.2,
+      "observe_ms": 199.8,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 983.4,
+      "observe_ms": 1690.7,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 710.0,
+      "observe_ms": 918.1,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 975.2,
+      "observe_ms": 228.5,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 1024.8,
+      "observe_ms": 284.6,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 1138.0,
+      "observe_ms": 1443.2,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 1204.1,
+      "observe_ms": 2049.6,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 758.6,
+      "observe_ms": 147.8,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 117.1,
+      "observe_ms": 127.8,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 885.6,
+      "observe_ms": 469.8,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 880.6,
+      "observe_ms": 630.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 167.4,
+      "observe_ms": 202.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 1110.5,
+      "observe_ms": 277.3,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 692.7,
+      "observe_ms": 1727.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 876.1,
+      "observe_ms": 611.6,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 1079.0,
+      "observe_ms": 172.4,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 876.2,
+      "observe_ms": 290.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 798.6,
+      "observe_ms": 353.2,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 718.2,
+      "observe_ms": 566.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 145.5,
+      "observe_ms": 225.7,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 22.6,
+      "observe_ms": 187.5,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 835.0,
+      "observe_ms": 1108.4,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 825.6,
+      "observe_ms": 737.8,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 1072.2,
+      "observe_ms": 586.3,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 1077.0,
+      "observe_ms": 344.0,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 879.3,
+      "observe_ms": 675.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0
+      },
+      "trial": 5
+    }
+  ],
+  "ui_read": [
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 1,
+      "ms": 31.73,
+      "count": 47,
+      "submit": true
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 1,
+      "ms": 45.95,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 2,
+      "ms": 49.04,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 2,
+      "ms": 26.35,
+      "count": 47,
+      "submit": true
+    },
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 3,
+      "ms": 23.69,
+      "count": 47,
+      "submit": true
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 3,
+      "ms": 51.04,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 4,
+      "ms": 45.51,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 4,
+      "ms": 22.42,
+      "count": 47,
+      "submit": true
+    },
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 5,
+      "ms": 22.03,
+      "count": 47,
+      "submit": true
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 5,
+      "ms": 53.44,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 6,
+      "ms": 67.59,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 6,
+      "ms": 34.01,
+      "count": 47,
+      "submit": true
+    },
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 7,
+      "ms": 36.71,
+      "count": 47,
+      "submit": true
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 7,
+      "ms": 169.89,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 8,
+      "ms": 182.6,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 8,
+      "ms": 31.8,
+      "count": 47,
+      "submit": true
+    },
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 9,
+      "ms": 32.08,
+      "count": 47,
+      "submit": true
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 9,
+      "ms": 54.31,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_window_elements",
+      "trial": 10,
+      "ms": 60.29,
+      "count": 8,
+      "submit": false
+    },
+    {
+      "reader": "enumerate_bound_elements",
+      "trial": 10,
+      "ms": 49.14,
+      "count": 47,
+      "submit": true
+    }
+  ]
+}

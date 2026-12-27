@@ -88,17 +88,12 @@ def test_confirm_intent_words():
         assert confirm_intent(word) is None, word
 
 
-def test_executor_click_emits_halo_ring_ripple_and_target():
+def test_executor_click_keeps_target_and_emits_no_automatic_feedback():
     ex, _desk, hud, obs, _cfg = _setup()
     decision, res = ex.execute(parse_line("click #3"), obs, Mode.REVIEW)
     assert res.ok and res.detail == "" and decision.verdict.value == "allow"
-    kinds = hud.kinds()
-    assert "halo" in kinds and "ring" in kinds and "ripple" in kinds
-    halo = next(it for it in hud.items() if it["kind"] == "halo")
-    assert (halo["x"], halo["y"]) == (1040, 637)
-    ring_call = next((items, ttl) for items, ttl in hud.annotations if items[0]["kind"] == "ring")
-    ripple_call = next((items, ttl) for items, ttl in hud.annotations if items[0]["kind"] == "ripple")
-    assert ring_call[1] == 1.4 and ripple_call[1] == 1.0
+    # Foreground classic lane: no auto halo/ring/ripple/wave/label annotations at all.
+    assert hud.annotations == []
     assert res.target == {
         "kind": "point", "x": 1040, "y": 637, "rect": [1000, 615, 1080, 660], "label": "Salvar", "role": "ButtonControl",
     }
@@ -111,32 +106,24 @@ def test_dry_run_does_not_emit_overlay_feedback():
     assert res.dry_run and res.ok and hud.annotations == []
 
 
-def test_executor_type_press_scroll_drag_emit_rich_huds():
+def test_executor_type_press_scroll_drag_keep_target_metadata_without_auto_huds():
     ex, _desk, hud, obs, _cfg = _setup()
     _d, r = ex.execute(parse_line('type #2 "olá"'), obs, Mode.REVIEW)
     assert r.ok and r.detail == "3 caracteres"
-    types = [it for it in hud.items() if it["kind"] == "type"]
-    assert types and types[0]["text"] == "olá" and (types[0]["x"], types[0]["y"]) == (640, 355)
     assert r.target["label"] == "Editor de texto" and r.target["text"] == "olá"
-    assert "halo" in hud.kinds() and "ring" in hud.kinds() and "ripple" in hud.kinds()
+    assert hud.annotations == []  # no live "digitando" HUD / halo / ring / ripple
 
-    hud.annotations.clear()
     _d, r = ex.execute(parse_line("press ctrl+s"), obs, Mode.REVIEW)
-    keys = [it for it in hud.items() if it["kind"] == "key"]
-    assert r.ok and keys and keys[0]["text"] == "ctrl+s" and (keys[0]["x"], keys[0]["y"]) == (640, 360)
-    assert r.target["text"] == "ctrl+s"
+    assert r.ok and r.target["text"] == "ctrl+s"
+    assert hud.annotations == []  # no key-cap HUD
 
-    hud.annotations.clear()
     _d, r = ex.execute(parse_line("scroll 640 360 0 3"), obs, Mode.REVIEW)
-    scrolls = [it for it in hud.items() if it["kind"] == "scroll"]
-    assert r.ok and scrolls and scrolls[0]["dy"] == 3 and scrolls[0]["dx"] == 0
-    assert r.target == {"kind": "point", "x": 640, "y": 360, "dx": 0, "dy": 3}
+    assert r.ok and r.target == {"kind": "point", "x": 640, "y": 360, "dx": 0, "dy": 3}
+    assert hud.annotations == []  # no scroll HUD
 
-    hud.annotations.clear()
     _d, r = ex.execute(parse_line("drag 10 20 300 400"), obs, Mode.REVIEW)
-    trails = [it for it in hud.items() if it["kind"] == "trail"]
-    assert r.ok and trails and (trails[0]["x1"], trails[0]["y1"], trails[0]["x2"], trails[0]["y2"]) == (10, 20, 300, 400)
-    assert r.target["kind"] == "path" and r.target["rect"] == [10, 20, 300, 400]
+    assert r.ok and r.target["kind"] == "path" and r.target["rect"] == [10, 20, 300, 400]
+    assert hud.annotations == []  # no drag trail/ripple
 
 
 def test_executor_confirm_anchor_and_no_feedback_when_denied():
@@ -144,7 +131,7 @@ def test_executor_confirm_anchor_and_no_feedback_when_denied():
     _d, res = ex.execute(parse_line("click #4"), obs, Mode.REVIEW)  # Enviar → risk confirmation
     assert res.denied and not res.ok
     assert hud.anchors and hud.anchors[0][1] == (1145, 637)
-    assert hud.annotations == []  # halo/ring only after confirmation is granted
+    assert hud.annotations == []  # nothing is drawn while confirmation is denied
     assert any("confirmação" in text for text, _state in hud.statuses)
 
 
@@ -161,3 +148,45 @@ def test_executor_say_sets_info_status_and_callout_target():
 def test_callout_layout_still_uses_negative_monitor_bounds():
     bl, bt, above = _callout_layout(-1500, 600, 300, 60, (-1920, 0, 1920, 1080))
     assert above and -1920 <= bl and bl + 300 <= 0 and bt == 510
+
+
+def test_annotation_layer_renders_explicit_kinds_and_ignores_retired_feedback():
+    import tkinter as tk
+
+    from bemtevi.core.annotations import AnnotationLayer
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except Exception:
+        return
+    layer = AnnotationLayer(root, tk)
+    try:
+        layer.show(
+            [
+                {"kind": "halo", "x": 5, "y": 5},
+                {"kind": "ripple", "x": 5, "y": 5},
+                {"kind": "trail", "x1": 1, "y1": 1, "x2": 9, "y2": 9},
+                {"kind": "scroll", "x": 1, "y": 1, "dx": 0, "dy": 1},
+                {"kind": "key", "x": 1, "y": 1, "text": "ctrl+s"},
+                {"kind": "type", "x": 1, "y": 1, "text": "oi"},
+                {"kind": "ring", "x": 1, "y": 1},
+            ],
+            ttl_s=0.05,
+        )
+        assert layer.windows == [] and layer.jobs == []
+        layer.show(
+            [
+                {"kind": "point", "x": 20, "y": 20, "label": "P"},
+                {"kind": "rect", "l": 10, "t": 10, "r": 60, "b": 40, "label": "R"},
+                {"kind": "callout", "tx": 80, "ty": 80, "text": "Olha"},
+            ],
+            ttl_s=5.0,
+        )
+        assert len(layer.windows) == 3
+    finally:
+        layer.destroy()
+        try:
+            root.destroy()
+        except Exception:
+            pass

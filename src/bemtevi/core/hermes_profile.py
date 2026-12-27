@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 
 def hermes_default_root(env: dict[str, str] | None = None) -> Path:
@@ -56,6 +56,9 @@ def profile_name_for_home(home: str | Path, root: Path | None = None) -> str:
             return hp.name
     except Exception:
         pass
+    # A Windows path from Hermes Desktop is not a local POSIX path under WSL.
+    if os.name != "nt" and PureWindowsPath(raw).is_absolute():
+        return PureWindowsPath(raw).name or "custom"
     return hp.name or "custom"
 
 

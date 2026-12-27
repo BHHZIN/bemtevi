@@ -1,0 +1,331 @@
+{
+  "date": "2026-12-26",
+  "os": "Windows 11 x64",
+  "base": "6d3d1b2",
+  "dirty": true,
+  "models": false,
+  "source": "evals/fixtures/BemteviDragTarget.cs",
+  "canvas": [
+    440,
+    230
+  ],
+  "monitor_origin": [
+    -1920,
+    0
+  ],
+  "window_origin": [
+    -1440,
+    475
+  ],
+  "driver_versions": {
+    "bemtevi": "0.24.0rc2 working tree",
+    "cua-driver": "0.34.0",
+    "freefall": "0.3.0"
+  },
+  "input": {
+    "start": [
+      65,
+      91
+    ],
+    "end": [
+      265,
+      166
+    ],
+    "delivery": "background",
+    "ink": "#39C5BB",
+    "width": 4
+  },
+  "units": {
+    "elapsed_ms": "command or MCP action to reply, after observation, excluding capture of evidence",
+    "cli_ms": "full local Freefall test client and loopback brain lifetime, not comparable to elapsed_ms",
+    "activated": "tested window was foreground at post-action check"
+  },
+  "verified_by": "WM_LBUTTONDOWN/UP, WM_MOUSEMOVE with MK_LBUTTON, pixel count and exact screenshot hash",
+  "results": [
+    {
+      "driver": "bemtevi",
+      "index": 1,
+      "elapsed_ms": 222,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 14,
+      "pixels": 871,
+      "box": [
+        64,
+        90,
+        267,
+        168
+      ],
+      "activated": false,
+      "frame_sha256": "373a463f8b08de19355feb72dddf5868924c1b4c6b71e07033c84cef3ab79119",
+      "valid_line": true
+    },
+    {
+      "driver": "bemtevi",
+      "index": 2,
+      "elapsed_ms": 238,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 14,
+      "pixels": 871,
+      "box": [
+        64,
+        90,
+        267,
+        168
+      ],
+      "activated": false,
+      "frame_sha256": "373a463f8b08de19355feb72dddf5868924c1b4c6b71e07033c84cef3ab79119",
+      "valid_line": true
+    },
+    {
+      "driver": "bemtevi",
+      "index": 3,
+      "elapsed_ms": 221,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 14,
+      "pixels": 871,
+      "box": [
+        64,
+        90,
+        267,
+        168
+      ],
+      "activated": false,
+      "frame_sha256": "373a463f8b08de19355feb72dddf5868924c1b4c6b71e07033c84cef3ab79119",
+      "valid_line": true
+    },
+    {
+      "driver": "cua-driver",
+      "index": 1,
+      "elapsed_ms": 291,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 14,
+      "pixels": 871,
+      "box": [
+        64,
+        90,
+        267,
+        168
+      ],
+      "activated": false,
+      "frame_sha256": "373a463f8b08de19355feb72dddf5868924c1b4c6b71e07033c84cef3ab79119",
+      "valid_line": true
+    },
+    {
+      "driver": "cua-driver",
+      "index": 2,
+      "elapsed_ms": 785,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 14,
+      "pixels": 871,
+      "box": [
+        64,
+        90,
+        267,
+        168
+      ],
+      "activated": false,
+      "frame_sha256": "373a463f8b08de19355feb72dddf5868924c1b4c6b71e07033c84cef3ab79119",
+      "valid_line": true
+    },
+    {
+      "driver": "cua-driver",
+      "index": 3,
+      "elapsed_ms": 787,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 14,
+      "pixels": 871,
+      "box": [
+        64,
+        90,
+        267,
+        168
+      ],
+      "activated": false,
+      "frame_sha256": "373a463f8b08de19355feb72dddf5868924c1b4c6b71e07033c84cef3ab79119",
+      "valid_line": true
+    },
+    {
+      "driver": "freefall",
+      "index": 1,
+      "cli_ms": 2778,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 0,
+      "pixels": 0,
+      "box": null,
+      "activated": false,
+      "frame_sha256": "709dadf2ae0d7a802612b750b1213abc942c3872ed84b17efb626a424105bc82",
+      "valid_line": false
+    },
+    {
+      "driver": "freefall",
+      "index": 2,
+      "cli_ms": 2366,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 0,
+      "pixels": 0,
+      "box": null,
+      "activated": false,
+      "frame_sha256": "709dadf2ae0d7a802612b750b1213abc942c3872ed84b17efb626a424105bc82",
+      "valid_line": false
+    },
+    {
+      "driver": "freefall",
+      "index": 3,
+      "cli_ms": 2566,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 0,
+      "pixels": 0,
+      "box": null,
+      "activated": false,
+      "frame_sha256": "709dadf2ae0d7a802612b750b1213abc942c3872ed84b17efb626a424105bc82",
+      "valid_line": false
+    },
+    {
+      "driver": "bemtevi-mcp",
+      "index": 1,
+      "elapsed_ms": 285,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 14,
+      "pixels": 871,
+      "box": [
+        64,
+        90,
+        267,
+        168
+      ],
+      "activated": false,
+      "frame_sha256": "373a463f8b08de19355feb72dddf5868924c1b4c6b71e07033c84cef3ab79119",
+      "valid_line": true
+    },
+    {
+      "driver": "bemtevi-mcp",
+      "index": 2,
+      "elapsed_ms": 266,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 14,
+      "pixels": 871,
+      "box": [
+        64,
+        90,
+        267,
+        168
+      ],
+      "activated": false,
+      "frame_sha256": "373a463f8b08de19355feb72dddf5868924c1b4c6b71e07033c84cef3ab79119",
+      "valid_line": true
+    },
+    {
+      "driver": "bemtevi-mcp",
+      "index": 3,
+      "elapsed_ms": 257,
+      "ack": true,
+      "start": [
+        65,
+        91
+      ],
+      "end": [
+        265,
+        166
+      ],
+      "moves": 14,
+      "pixels": 871,
+      "box": [
+        64,
+        90,
+        267,
+        168
+      ],
+      "activated": false,
+      "frame_sha256": "373a463f8b08de19355feb72dddf5868924c1b4c6b71e07033c84cef3ab79119",
+      "valid_line": true
+    }
+  ]
+}

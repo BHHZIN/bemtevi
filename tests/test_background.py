@@ -41,31 +41,35 @@ def test_background_click_type_move_press_scroll_drag():
     assert res.ok and res.detail == "fake background"
     assert ("bg_click", 101, 1040, 637, "left", 1) in desk.calls
     assert not any(c[0] == "click" for c in desk.calls)
-    assert {"halo", "ring", "ripple"} <= {it["kind"] for it in hud.items()}
+    assert {it["kind"] for it in hud.items()} == {"cursor"}
+    assert all("label" not in it for it in hud.items())
 
     desk.calls.clear()
     _d, res = ex.execute(parse_line('type #2 "olá"'), obs, Mode.REVIEW, background=True)
     assert res.ok and "fake background" in res.detail and "3 caracteres" in res.detail
     assert ("bg_type", 101, "olá", 2) in desk.calls and desk.text == "olá"
     assert not any(c[0] in ("type", "click") for c in desk.calls)
-    assert "type" in {it["kind"] for it in hud.items()}
+    assert {it["kind"] for it in hud.items()} == {"cursor"}  # no typing HUD
 
     desk.calls.clear()
+    hud.annotations.clear()
     _d, res = ex.execute(parse_line("move 100 100"), obs, Mode.REVIEW, background=True)
     assert res.ok and res.detail == "background: cursor não movido"
-    assert desk.calls == []
+    assert desk.calls == [] and hud.annotations == []
 
     _d, res = ex.execute(parse_line("press ctrl+s"), obs, Mode.REVIEW, background=True)
     assert res.ok and ("bg_press", 101, "ctrl+s") in desk.calls and not any(c[0] == "press" for c in desk.calls)
+    assert hud.annotations == []  # no key-cap HUD
 
     _d, res = ex.execute(parse_line("scroll 640 360 0 3"), obs, Mode.REVIEW, background=True)
     assert res.ok and ("bg_scroll", 101, 640, 360, 0, 3) in desk.calls
     assert not any(c[0] == "scroll" for c in desk.calls)
+    assert hud.annotations == []  # no scroll HUD
 
     _d, res = ex.execute(parse_line("drag 10 20 300 400"), obs, Mode.REVIEW, background=True)
     assert res.ok and ("bg_drag", 101, 10, 20, 300, 400) in desk.calls
     assert not any(c[0] == "drag" for c in desk.calls)
-    assert "trail" in {it["kind"] for it in hud.items()}
+    assert {it["kind"] for it in hud.items()} == {"cursor_path"}  # cursor path only, no trail
 
 
 def test_background_click_element_coords_use_obs_mapping():
@@ -92,8 +96,10 @@ def test_background_no_fallback_fails_cleanly_and_fallback_uses_foreground():
     assert not res.ok and res.detail == "sem suporte a background neste app"
     assert ("bg_attempt", 101, 1040, 637) in desk.calls
     assert not any(c[0] == "click" for c in desk.calls)
-    assert not any(it.get("kind") in ("ring", "ripple") for it in hud.items())
-    assert any(it.get("kind") == "halo" for it in hud.items())
+    assert not any(
+        it.get("kind") in ("halo", "ring", "ripple", "trail", "scroll", "key", "type") for it in hud.items()
+    )
+    assert all("label" not in it for it in hud.items())
 
     cfg.set("desktop.background_fallback", True)
     desk.calls.clear()
@@ -143,3 +149,24 @@ def test_cli_background_flags():
     assert p.parse_args(["run", "--foreground", "oi"]).background is False
     assert p.parse_args(["popup", "--background"]).background is True
     assert p.parse_args(["popup", "--engine", "live"]).engine == "live"
+
+
+def test_mcp_input_choice_is_local_and_does_not_persist(monkeypatch, tmp_path):
+    from bemtevi import cli, mcp_server
+
+    monkeypatch.setenv("BEMTEVI_HOME", str(tmp_path))
+    initial = Config()
+    initial.set("desktop.background_fallback", True)
+    initial.save()
+    settings = []
+    monkeypatch.setattr(mcp_server, "run_mcp", lambda **kw: settings.append(kw["config"]))
+    for flags in ([], ["--background"], ["--foreground"]):
+        cli.cmd_mcp(build_parser().parse_args(["mcp", *flags]))
+    assert settings[0].get("desktop.own_cursor") is True
+    assert settings[0].get("desktop.own_cursor_fallback") == "never"
+    assert settings[1].get("desktop.background") is True
+    assert settings[1].get("desktop.background_fallback") is False
+    assert settings[2].get("desktop.own_cursor") is False
+    assert settings[2].get("desktop.background") is False
+    assert Config.load().get("desktop.own_cursor") is True
+    assert Config.load().get("desktop.background_fallback") is True

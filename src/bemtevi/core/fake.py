@@ -8,6 +8,7 @@ from typing import Any
 
 from .desktop import BaseDesktop
 from .types import ElementInfo, Observation, WindowInfo
+from .uia import TypingBlocked
 
 
 def _demo_jpeg() -> bytes:
@@ -29,9 +30,14 @@ def _demo_jpeg() -> bytes:
 class FakeDesktop(BaseDesktop):
     """A tiny deterministic desktop used by tests and offline demos."""
 
-    def __init__(self, width: int = 1280, height: int = 720):
+    def __init__(self, width: int = 1280, height: int = 720, *, monitors: list[dict[str, Any]] | None = None):
         self.width = width
         self.height = height
+        self.monitors = (
+            list(monitors)
+            if monitors
+            else [{"left": 0, "top": 0, "width": width, "height": height, "is_primary": True}]
+        )
         self.text = ""
         self.calls: list[tuple[Any, ...]] = []
         self.opened: list[str] = []
@@ -75,36 +81,55 @@ class FakeDesktop(BaseDesktop):
         include_elements: bool = True,
         max_width: int | None = None,
         max_elements: int | None = None,
+        target_hwnd: int | None = None,
     ) -> Observation:
-        t0 = time.perf_counter()
         if include_image:
             if self._img is None:
                 self._img = _demo_jpeg()
             img = self._img
-            size = (self.width, self.height)
         else:
-            img, size = None, (self.width, self.height)
-        capture = (0, 0, self.width, self.height)
-        elements = self._public_elements() if include_elements else []
+            img = None
         if private:
             self.private_observations += 1
-        fg = self.foreground() if self.foreground_hwnd else None
-        wins = [w for w in self.windows if w.hwnd == self.foreground_hwnd]
-        ms = 0
-        _ = t0
+        real_fg = self.foreground() if self.foreground_hwnd else None
+        target = None
+        if target_hwnd:
+            target = next((w for w in self.windows if int(w.hwnd) == int(target_hwnd)), None)
+        fg = target or real_fg
+        pinned = target is not None
+        mon = self.monitors[0]
+        if fg is not None:
+            r = fg.rect
+            cx, cy = (r[0] + r[2]) // 2, (r[1] + r[3]) // 2
+            for m in self.monitors:
+                ml, mt, mw, mh = int(m["left"]), int(m["top"]), int(m["width"]), int(m["height"])
+                if ml <= cx < ml + mw and mt <= cy < mt + mh:
+                    mon = m
+                    break
+        capture = (int(mon["left"]), int(mon["top"]), int(mon["width"]), int(mon["height"]))
+        size = (capture[2], capture[3])
+        elements = self._public_elements() if include_elements else []
+        wins = [w for w in self.windows if w.hwnd == fg.hwnd] if fg is not None else []
+        notes = ["fake desktop"]
+        if private:
+            notes.append("private mode: só a janela em foco é capturada")
+        if target_hwnd and target is None:
+            notes.append("janela fixada indisponível; usando o foreground atual")
         return Observation(
             created_at=time.time(),
-            monitor=(0, 0, self.width, self.height),
+            monitor=capture,
             capture=capture,
             image_size=size,
             image=img,
             elements=elements,
             windows=wins or self.windows,
             foreground=fg,
-            capture_ms=ms,
+            capture_ms=0,
             uia_ms=0,
             private=bool(private),
-            notes=["fake desktop"] + (["private mode: só a janela em foco é capturada"] if private else []),
+            notes=notes,
+            human_foreground=real_fg,
+            pinned=pinned,
         )
 
     def cursor_pos(self) -> tuple[int, int]:
@@ -156,15 +181,30 @@ class FakeDesktop(BaseDesktop):
     def scroll(self, x: int, y: int, dx: int, dy: int) -> None:
         self.calls.append(("scroll", int(x), int(y), int(dx), int(dy)))
 
-    def type_text(self, text: str, interval_s: float | None = None, abort_check=None) -> None:
-        if abort_check is not None and abort_check():
-            return
-        self.calls.append(("type", text))
-        if self.focused_id == 5:
-            self.calls.append(("ERROR_typed_into_password", text))
-            return
+    def check_typing_focus(self, hwnd: int, expected: ElementInfo | None) -> None:
+        current = next((e for e in self._elements if e.id == self.focused_id), None)
+        if current and current.password:
+            raise TypingBlocked()
+        if expected and self.focused_id != expected.id:
+            raise TypingBlocked(password=False)
+
+    def type_text(self, text: str, interval_s: float | None = None, abort_check=None) -> int:
+        text = str(text or "")
+        if not text:
+            return 0
+        sent = 0
+        for _ch in text:
+            if abort_check is not None and abort_check():
+                break
+            self.check_typing_focus(self.foreground_hwnd, None)
+            sent += 1
+        if sent <= 0:
+            return 0
+        typed = text if sent == len(text) else text[:sent]
+        self.calls.append(("type", typed))
         if self.focused_id == 2:
-            self.text += text
+            self.text += typed
+        return sent
 
     def press(self, keys: str) -> None:
         self.calls.append(("press", keys))
@@ -175,6 +215,15 @@ class FakeDesktop(BaseDesktop):
             self.foreground_hwnd = hwnd
             for w in self.windows:
                 w.foreground = w.hwnd == hwnd
+            return True
+        return False
+
+    def restore_foreground(self, hwnd: int) -> bool:
+        self.calls.append(("restore_fg", int(hwnd)))
+        if any(w.hwnd == hwnd for w in self.windows):
+            self.foreground_hwnd = int(hwnd)
+            for w in self.windows:
+                w.foreground = w.hwnd == int(hwnd)
             return True
         return False
 
@@ -219,10 +268,9 @@ class FakeDesktop(BaseDesktop):
         if abort_check is not None and abort_check():
             return False, "background interrompido"
         target_id = int(getattr(element, "id", 0) or 0) if element is not None else int(self.focused_id)
+        if getattr(element, "password", False) or any(e.id == target_id and e.password for e in self._elements):
+            raise TypingBlocked()
         self.calls.append(("bg_type", int(hwnd), str(text), target_id))
-        if target_id == 5 or (element is not None and bool(getattr(element, "password", False))):
-            self.calls.append(("ERROR_typed_into_password", text))
-            return True, "fake background"
         if target_id == 2:
             self.text += text
         return True, "fake background"

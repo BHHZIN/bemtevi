@@ -156,18 +156,9 @@ def test_cmd_settings_opens_in_running_app(monkeypatch, capsys):
     assert seen == {"mode": "settings"}
 
 
-def test_in_app_settings_from_gear_button_and_save(tmp_path, monkeypatch):
+def test_in_app_settings_from_gear_button_and_save(tmp_path, monkeypatch, pending_save, tk_display):
     import time
-    import tkinter as tk
 
-    import pytest
-
-    try:
-        probe = tk.Tk()
-        probe.withdraw()
-        probe.destroy()
-    except Exception:
-        pytest.skip("Tk sem display")
     from bemtevi import integrations as integ_mod
     from bemtevi.config import Config
     from bemtevi.popup import PopupChat
@@ -205,6 +196,7 @@ def test_in_app_settings_from_gear_button_and_save(tmp_path, monkeypatch):
         app.btn_next.invoke()  # Salvar inside the app (async: UI must stay responsive)
         p.root.update()
         assert app._saving is True and str(app.btn_next.cget("state")) == "disabled"
+        pending_save.set()
         t0 = time.time()
         while time.time() - t0 < 6.0 and app.result is None:
             p.root.update()

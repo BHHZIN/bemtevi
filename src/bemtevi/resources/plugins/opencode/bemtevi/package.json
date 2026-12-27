@@ -1,12 +1,13 @@
 {
   "name": "opencode-bemtevi",
-  "version": "0.20.2",
+  "version": "0.24.0-rc.2",
   "description": "bemtevi native desktop computer-use tools for OpenCode (Windows): tools, guide-mode enforcement and auto-start of the floating bar via one bemtevi mcp bridge.",
   "type": "module",
   "license": "MIT",
   "files": [
     "index.js",
     "mcp-client.js",
+    "context.js",
     "gui",
     "plugin.toml",
     "README.md"

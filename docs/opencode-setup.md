@@ -101,8 +101,8 @@ bemtevi voice --target opencode --dir C:\projetos\meu-app --model opencode-go:de
 - **Ações sem mover o cursor**: `bemtevi_act(commands, background=true)` (ou `bemtevi_run_task(text,
   background_mode=true)`). `click #N`/`type #N "texto"` usam UIA/`WM_CHAR`; é best-effort por app. Detalhes em
   [`docs/background.md`](background.md).
-- **Overlay rico**: `bemtevi_act` com `click/type/press/drag/scroll` mostra halo, ripple, HUD de digitação/keycap,
-  trilha e selo de scroll; a confirmação de risco aparece ancorada ao elemento com contagem regressiva.
+- **Overlay do cursor**: `bemtevi_act` com `click/type/press/drag/scroll` mostra o cursor próprio (seta azul-marinho
+  com brilho amarelo) deslizando até o alvo e, em arrastos, o caminho contínuo do cursor; a confirmação de risco aparece ancorada ao elemento com contagem regressiva.
 - **Console/replay**: `bemtevi console` (ou `bemtevi console --print`) para auditar o que o agente fez, sem imagens
   gravadas.
 - **Motor Live**: `bemtevi popup --engine live` (Gemini Live/OpenAI Realtime/Qwen-Omni/fake) para voz contínua +

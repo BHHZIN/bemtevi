@@ -10,6 +10,9 @@ from pathlib import Path
 from typing import Any
 
 APP_NAME = "bemtevi"
+OPENAI_MODEL = "gpt-6.1-terra"
+CLAUDE_MODEL = "claude-sonnet-5-6"
+CLIENT_MODELS = {"codex": ("codex", "codex_model", OPENAI_MODEL), "claude-code": ("claude", "claude_model", "sonnet")}
 
 DEFAULT_DENY_APPS = [
     "keepass*",
@@ -118,7 +121,9 @@ DEFAULTS: dict[str, Any] = {
         "lmstudio": {"base_url": "http://127.0.0.1:1234/v1"},
         "vllm": {"base_url": "http://127.0.0.1:8000/v1"},
         "openai_compatible": {"base_url": "", "api_key_env": "OPENAI_COMPATIBLE_API_KEY"},
-        "openai": {"base_url": "https://api.openai.com/v1", "api_key_env": "OPENAI_API_KEY"},
+        "openai": {"base_url": "https://api.openai.com/v1", "api_key_env": "OPENAI_API_KEY", "api_mode": "responses"},
+        "anthropic": {"base_url": "https://api.anthropic.com/v1", "api_key_env": "ANTHROPIC_API_KEY",
+                      "version": "2026-10-21"},
         "openrouter": {"base_url": "https://openrouter.ai/api/v1", "api_key_env": "OPENROUTER_API_KEY"},
         "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key_env": "DEEPSEEK_API_KEY"},
         "gemini": {"base_url": "https://generativelanguage.googleapis.com", "api_key_env": "GEMINI_API_KEY"},
@@ -158,6 +163,9 @@ DEFAULTS: dict[str, Any] = {
         "takeover_pause": True,
         "takeover_move_px": 6,
         "takeover_on_mouse": None,
+        "input_scope": "monitor",
+        "human_quiet_ms": 250,
+        "human_guard_max_wait_ms": 800,
     },
     "capture": {"max_width": 1280, "quality": 72, "cursor": True, "max_elements": 120},
     "voice": {
@@ -179,7 +187,18 @@ DEFAULTS: dict[str, Any] = {
         "early_start": True,
     },
     "hud": {"enabled": True, "remote_popup": True},
-    "desktop": {"own_cursor": True, "background": False, "background_fallback": False},
+    "desktop": {
+        "workspace": "",
+        "workspace_input": "auto",
+        "own_cursor": True,
+        "background": False,
+        "background_fallback": False,
+        "monitor_isolation": True,
+        "monitor_isolation_ttl_s": 120,
+        "background_typing": True,
+        "focus_restore": True,
+        "own_cursor_fallback": "never",
+    },
     "ui": {"theme": "midnight", "language": "pt"},
     "console": {"store_frames": False, "max_frames": 120, "frame_width": 640},
     "popup": {
@@ -191,18 +210,25 @@ DEFAULTS: dict[str, Any] = {
         "caption_width": 460,
         "caption_max_lines": 4,
         "caption_font_px": 15,
+        "caption_autofit": True,
         "caption_cps": 100,
         "caption_catchup_cps": 1400,
         "caption_top": 74,
         "caption_dwell_s": 0.0,
         "opencode_mode_bemtevi": True,
         "opencode_pure": True,
+        "opencode_variant": "low",
+        "opencode_context_slim": True,
+        "opencode_context_keep_tools": 2,
+        "opencode_context_old_chars": 700,
+        "opencode_preobserve": True,
         "opencode_continue_latest": False,
         "hermes_toolsets": "bemtevi",
         "hermes_profile": "",
         "hermes_continue_latest": False,
         "harness_compact": True,
         "claude_model": "",
+        "codex_model": OPENAI_MODEL,
         "width": 440,
         "height": 580,
         "bar_width": 780,
@@ -455,9 +481,8 @@ class Config:
         return dict(self.get(f"providers.{key}", {}) or {})
 
 
-# Provider presets for the `provider:model` syntax. All are OpenAI-compatible chat endpoints
-# except `fake` (offline scripted demo) and `anthropic`/`gemini` (not in MVP).
-PROVIDER_IDS = ["opencode-go", "ollama", "lmstudio", "vllm", "openai-compatible", "openai", "openrouter", "deepseek", "fake"]
+# Native OpenAI Responses and Anthropic Messages coexist with compatible Chat Completions servers.
+PROVIDER_IDS = ["opencode-go", "ollama", "lmstudio", "vllm", "openai-compatible", "openai", "anthropic", "openrouter", "deepseek", "fake"]
 
 PROVIDER_ALIASES = {
     "go": "opencode-go",
@@ -466,6 +491,7 @@ PROVIDER_ALIASES = {
     "openai_compatible": "openai-compatible",
     "lm-studio": "lmstudio",
     "demo": "fake",
+    "claude": "anthropic",
 }
 
 
@@ -487,3 +513,28 @@ def split_spec(spec: str) -> tuple[str, str]:
     if not model:
         raise ValueError(f"modelo vazio em {spec!r}")
     return pid, model
+
+
+def active_model(cfg: Config) -> str:
+    engine = cfg.get("popup.engine")
+    if engine in CLIENT_MODELS:
+        _, key, default = CLIENT_MODELS[engine]
+        return f"{engine}:{cfg.get('popup.' + key) or default}"
+    return cfg.role("planner")
+
+
+def select_model(cfg: Config, spec: str, *, switch_engine: bool = True) -> str:
+    """Select a signed-in client or a Dive planner without conflating their credentials."""
+    pid, _, model = spec.strip().partition(":")
+    if not model.strip() or model.startswith("-") or model.lower().startswith(("sk-", "bearer ")):
+        raise ValueError("Informe um nome de modelo válido. Chaves pertencem apenas ao campo de API.")
+    if pid in CLIENT_MODELS:
+        cfg.set(f"popup.{CLIENT_MODELS[pid][1]}", model.strip())
+        if switch_engine:
+            cfg.set("popup.engine", pid)
+    else:
+        pid, model = split_spec(spec)
+        cfg.set("roles.planner", f"{pid}:{model}")
+        if switch_engine:
+            cfg.set("popup.engine", "dive")
+    return f"{pid}:{model.strip()}"

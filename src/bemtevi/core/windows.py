@@ -240,6 +240,62 @@ def _winfo(hwnd: int) -> WindowInfo:
     )
 
 
+def window_alive(hwnd: int) -> bool:
+    """True when ``hwnd`` is a usable top-level app window (visible, not minimized, not ours)."""
+    if not IS_WINDOWS or not hwnd:
+        return False
+    try:
+        h = int(hwnd)
+        if not win32gui.IsWindow(h) or not win32gui.IsWindowVisible(h) or win32gui.IsIconic(h):
+            return False
+        if window_pid(h) in own_ui_pids():
+            return False
+        l, t, r, b = win32gui.GetWindowRect(h)
+        if r - l < 80 or b - t < 60:
+            return False
+        return not _is_cloaked(h)
+    except Exception:
+        return False
+
+
+def window_info(hwnd: int) -> WindowInfo | None:
+    """WindowInfo for a still-alive top-level window (None when closed/hidden/minimized)."""
+    if not window_alive(hwnd):
+        return None
+    w = _winfo(int(hwnd))
+    try:
+        w.foreground = int(win32gui.GetForegroundWindow() or 0) == int(hwnd)
+    except Exception:
+        w.foreground = False
+    return w
+
+
+def restore_foreground(hwnd: int, wait_s: float = 0.35) -> bool:
+    """Plain foreground restore after a short unavoidable focus steal (no ALT-tap side effects)."""
+    if not IS_WINDOWS or not hwnd:
+        return False
+    try:
+        if not win32gui.IsWindow(int(hwnd)):
+            return False
+        if int(win32gui.GetForegroundWindow() or 0) == int(hwnd):
+            return True
+        win32gui.SetForegroundWindow(int(hwnd))
+    except Exception:
+        return False
+    deadline = time.perf_counter() + max(0.0, float(wait_s))
+    while time.perf_counter() < deadline:
+        try:
+            if int(win32gui.GetForegroundWindow() or 0) == int(hwnd):
+                return True
+        except Exception:
+            return False
+        time.sleep(0.015)
+    try:
+        return int(win32gui.GetForegroundWindow() or 0) == int(hwnd)
+    except Exception:
+        return False
+
+
 def _next_app_hwnd(skip_pids: set[int]) -> int:
     if not IS_WINDOWS:
         return 0
@@ -347,15 +403,47 @@ def popup_main_hwnd() -> int:
     return hwnd
 
 
+_POPUP_HWND_CACHE: dict[str, int] = {"pid": 0, "hwnd": 0}
+_PASSTHROUGH_OVERLAYS: set[int] = set()
+_PASSTHROUGH_SWP = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020  # NOMOVE|NOSIZE|NOZORDER|NOACTIVATE|FRAMECHANGED
+
+
+def _popup_overlay_hwnds(pid: int) -> list[int]:
+    """Visible Tk overlay windows (caption bubbles, orbs, annotations) owned by the popup process."""
+    if not IS_WINDOWS or not pid:
+        return []
+    found: list[int] = []
+
+    def _cb(hwnd, _extra):
+        try:
+            if window_pid(hwnd) != pid or not win32gui.IsWindowVisible(hwnd):
+                return True
+            if (win32gui.GetClassName(hwnd) or "") != "TkTopLevel":
+                return True
+            ex = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+            if ex & win32con.WS_EX_TOOLWINDOW:
+                found.append(int(hwnd))
+        except Exception:
+            pass
+        return True
+
+    try:
+        win32gui.EnumWindows(_cb, None)
+    except Exception:
+        pass
+    return found
+
+
 def set_popup_clickthrough(enabled: bool) -> bool:
     """Let mouse clicks pass through the floating popup (used while the agent acts on the PC).
+
+    Also makes the popup's own overlay windows (caption bubble, orb, annotations) click-through for
+    the duration of the action — a large caption spread across the screen must never swallow the
+    agent's click — and restores each window's previous state afterwards.
 
     Returns True when the popup window exists and its style now matches the request.
     """
     if not IS_WINDOWS:
-        return False
-    hwnd = popup_main_hwnd()
-    if not hwnd:
         return False
     try:
         import ctypes
@@ -363,16 +451,44 @@ def set_popup_clickthrough(enabled: bool) -> bool:
         user32 = ctypes.windll.user32
         GWL_EXSTYLE = -20
         WS_EX_TRANSPARENT = 0x20
-        ex = int(user32.GetWindowLongW(hwnd, GWL_EXSTYLE))
+        SWP_FLAGS = _PASSTHROUGH_SWP
+
+        def _toggle(hwnd: int, on: bool) -> bool:
+            ex = int(user32.GetWindowLongW(int(hwnd), GWL_EXSTYLE))
+            new = (ex | WS_EX_TRANSPARENT) if on else (ex & ~WS_EX_TRANSPARENT)
+            if new != ex:
+                user32.SetWindowLongW(int(hwnd), GWL_EXSTYLE, new)
+                user32.SetWindowPos(int(hwnd), 0, 0, 0, 0, 0, SWP_FLAGS)
+            return bool(new & WS_EX_TRANSPARENT)
+
+        hwnd = popup_main_hwnd()
+        ok = False
+        if hwnd:
+            try:
+                _toggle(hwnd, enabled)
+                ok = True
+            except Exception:
+                ok = False
+        pid = popup_process_id()
         if enabled:
-            new = ex | WS_EX_TRANSPARENT
+            for overlay in _popup_overlay_hwnds(pid) if pid else []:
+                try:
+                    ex = int(user32.GetWindowLongW(overlay, GWL_EXSTYLE))
+                    if ex & WS_EX_TRANSPARENT:
+                        continue  # already click-through on its own; leave it alone
+                    if _toggle(overlay, True):
+                        _PASSTHROUGH_OVERLAYS.add(overlay)
+                except Exception:
+                    pass
         else:
-            new = ex & ~WS_EX_TRANSPARENT
-        if new != ex:
-            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new)
-            # SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
-            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
-        return True
+            for overlay in list(_PASSTHROUGH_OVERLAYS):
+                _PASSTHROUGH_OVERLAYS.discard(overlay)
+                try:
+                    if ctypes.windll.user32.IsWindow(overlay):
+                        _toggle(overlay, False)
+                except Exception:
+                    pass
+        return ok
     except Exception:
         return False
 

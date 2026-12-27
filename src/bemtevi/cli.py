@@ -14,7 +14,17 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .config import Config, config_dir, config_path, dumps_toml, runs_dir, split_spec
+from .config import (
+    CLIENT_MODELS,
+    Config,
+    active_model,
+    config_dir,
+    config_path,
+    dumps_toml,
+    runs_dir,
+    select_model,
+    split_spec,
+)
 from .core.journal import format_replay, list_runs, load_events, summarize_events
 from .core.policy import mode_from_str
 from .core.types import Mode
@@ -56,10 +66,35 @@ def _resolve_run_dir(arg: str | None) -> Path | None:
     return runs[0] if runs else None
 
 
+def _workspace_args(cfg: Config, args: argparse.Namespace) -> None:
+    selector = getattr(args, "workspace", None)
+    inherited = os.environ.get("BEMTEVI_WORKSPACE")
+    if inherited and not getattr(args, "fake", False):
+        if selector and selector != inherited:
+            raise ValueError("A janela foi vinculada pelo operador do bemtevi.")
+        selector = inherited
+    if selector is not None:
+        if not selector.strip():
+            raise ValueError("Escolha o processo, título ou hwnd da janela na tela secundária.")
+        cfg.set("desktop.workspace", selector.strip())
+    transport = getattr(args, "workspace_input", None) or (
+        os.environ.get("BEMTEVI_WORKSPACE_INPUT") if selector else None
+    )
+    if transport:
+        cfg.set("desktop.workspace_input", transport)
+    if cfg.get("desktop.workspace"):
+        if getattr(args, "background", None) is False or getattr(args, "fake", False):
+            raise ValueError("A segunda tela é incompatível com --foreground e --fake.")
+        cfg.set("safety.private", True)
+    elif transport:
+        raise ValueError("--workspace-input exige uma janela em --workspace.")
+
+
 def _runtime_from_args(args: argparse.Namespace, *, for_voice: bool = False):
     from .runtime import Runtime
 
     cfg = Config.load()
+    _workspace_args(cfg, args)
     return Runtime(
         cfg,
         fake=bool(getattr(args, "fake", False)),
@@ -220,15 +255,52 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 add("OK", "janela em foco", f"{obs.foreground.title[:48]!r} [{obs.foreground.process}]")
             if not obs.elements:
                 add("WARN", "elementos UIA", "nenhum elemento lido da janela em foco (alguns apps expõem pouco)")
+            try:
+                from .core.screen import list_monitors
+
+                mons = list_monitors()
+                desc = ", ".join(
+                    f"{'primário' if m.get('is_primary') else 'secundário'} "
+                    f"({m['left']},{m['top']} {m['width']}x{m['height']})"
+                    for m in mons[:4]
+                )
+                add("OK", "monitores", f"{len(mons)} — {desc}" if desc else "nenhum monitor detectado")
+            except Exception as exc:
+                add("WARN", "monitores", str(exc)[:80])
+            iso = bool(cfg.get("desktop.monitor_isolation", True))
+            scope = cfg.get("safety.input_scope", "monitor")
+            bg_type = bool(cfg.get("desktop.background_typing", True))
+            restore = bool(cfg.get("desktop.focus_restore", True))
+            add(
+                "OK",
+                "isolamento de monitor",
+                ("ligado" if iso else "desligado (clássico)")
+                + f" · escopo de entrada: {scope} · digitação background: {'sim' if bg_type else 'não'}"
+                + f" · restaurar foco: {'sim' if restore else 'não'}",
+            )
         except Exception as exc:
             add("WARN", "captura + UIA", f"{type(exc).__name__}: {exc}")
 
+    own = bool(cfg.get("desktop.own_cursor", True))
+    bg = bool(cfg.get("desktop.background", False))
+    borrowed = str(cfg.get("desktop.own_cursor_fallback", "")).strip().lower() == "always"
+    physical = cfg.get("desktop.background_fallback") is True if bg else borrowed or not own
+    add(
+        "WARN" if physical else "OK",
+        "mouse e teclado",
+        "uso físico habilitado na configuração" if physical else "entrada física automática desativada",
+    )
     add("OK", "pasta de configuração", str(config_dir()))
     add("OK", "config.toml", str(config_path()) if config_path().exists() else "não existe ainda (usando padrões)")
 
-    planner = args.spec or cfg.role("planner")
+    planner = args.spec or active_model(cfg)
+    client = planner.partition(":")[0]
     decider = cfg.role("decider")
-    checks.extend(_check_provider_model(cfg, planner, "planner"))
+    if client in CLIENT_MODELS:
+        cli = CLIENT_MODELS[client][0]
+        add("OK" if shutil.which(cli) else "FAIL", f"MCP · {planner}", f"CLI {cli} (login separado)")
+    else:
+        checks.extend(_check_provider_model(cfg, planner, "planner"))
     if decider and decider not in ("local", "off", "none") and not decider.startswith("local"):
         checks.extend(_check_provider_model(cfg, decider, "decider"))
     else:
@@ -238,11 +310,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     from .core.consent import load_consents, provider_host
 
     try:
-        pid, _ = split_spec(planner)
+        pid, _ = (client, "") if client in CLIENT_MODELS else split_spec(planner)
         if pid == "fake":
             add("OK", "consentimento", "demo offline não envia nada")
         else:
-            key = f"{pid}@{provider_host(planner, cfg)}"
+            key = f"{pid}@mcp" if pid in CLIENT_MODELS else f"{pid}@{provider_host(planner, cfg)}"
             accepted = key in load_consents().get("accepted", [])
             add("OK" if accepted else "WARN", "consentimento do provedor", "aceito" if accepted else "ainda não aceito — rode `bemtevi consent --yes`")
     except Exception:
@@ -264,7 +336,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     add("OK" if st["claude_skill"] and st["claude_config"] else "WARN", "Claude Code", f"skill={'ok' if st['claude_skill'] else 'ausente'}, mcp={'ok' if st['claude_config'] else 'ausente'} — `bemtevi setup claude-code --write`")
 
     ping_result: dict[str, Any] | None = None
-    if args.ping:
+    if args.ping and client in CLIENT_MODELS:
+        add("WARN", "ping", "A sessão MCP usa o login da CLI. Verifique com codex login status ou claude auth status.")
+    elif args.ping:
         from .brain.providers.registry import create_provider
 
         spec = args.spec or planner
@@ -335,8 +409,10 @@ def _print_models(cfg: Config, pids: list[str], refresh: bool, vision_only: bool
 
 
 def cmd_models(args: argparse.Namespace) -> int:
+    from .brain.providers.registry import configured_catalogs
+
     cfg = Config.load()
-    pids = [args.provider] if args.provider else ["opencode-go", "ollama", "fake"]
+    pids = [args.provider] if args.provider else configured_catalogs(cfg)
     return _print_models(cfg, pids, bool(args.refresh), bool(args.vision_only))
 
 
@@ -350,6 +426,11 @@ def cmd_choose(args: argparse.Namespace) -> int:
         return 2
     if args.set:
         spec = args.set.strip()
+        if role == "planner" and spec.partition(":")[0] in CLIENT_MODELS:
+            spec = select_model(cfg, spec)
+            cfg.save()
+            _out(f"MCP · {spec}")
+            return 0
         if role in ("planner", "decider"):
             try:
                 split_spec(spec)
@@ -367,13 +448,16 @@ def cmd_choose(args: argparse.Namespace) -> int:
                         return 2
                     if card is None and pid == "opencode-go":
                         _err(f"aviso: {model!r} não apareceu no catálogo do OpenCode Go; salvando mesmo assim.")
-        cfg.set(f"roles.{role}", spec)
+        if role == "planner":
+            spec = select_model(cfg, spec)
+        else:
+            cfg.set(f"roles.{role}", spec)
         p = cfg.save()
         _out(f"{role} = {spec}  (salvo em {p})")
         return 0
 
     # interactive picker
-    data = list_all_models(cfg, ["opencode-go", "ollama", "fake"] if role == "planner" else ["opencode-go", "fake"], refresh=bool(args.refresh))
+    data = list_all_models(cfg, refresh=bool(args.refresh))
     options: list[str] = []
     for pid, entry in data.items():
         for c in entry.get("models", []):
@@ -384,6 +468,9 @@ def cmd_choose(args: argparse.Namespace) -> int:
         if entry.get("error"):
             _err(f"[{pid}] {entry['error']}")
     if role == "planner":
+        for client, (exe, _, default) in CLIENT_MODELS.items():
+            if shutil.which(exe):
+                options.append((f"{client}:{default}  [MCP · login da CLI]", f"{client}:{default}"))
         options.append(("fake:demo  [offline, sem chave]", "fake:demo"))
     elif role == "decider":
         options.insert(0, ("local  [heurísticas offline, padrão]", "local"))
@@ -406,7 +493,10 @@ def cmd_choose(args: argparse.Namespace) -> int:
     except Exception:
         _err("escolha inválida")
         return 1
-    cfg.set(f"roles.{role}", spec)
+    if role == "planner":
+        spec = select_model(cfg, spec)
+    else:
+        cfg.set(f"roles.{role}", spec)
     p = cfg.save()
     _out(f"{role} = {spec}  (salvo em {p})")
     return 0
@@ -417,7 +507,7 @@ def cmd_choose(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 def cmd_consent(args: argparse.Namespace) -> int:
-    from .core.consent import ensure_consent, load_consents, revoke_consents
+    from .core.consent import client_consent, ensure_consent, load_consents, revoke_consents
 
     cfg = Config.load()
     if args.revoke:
@@ -429,8 +519,9 @@ def cmd_consent(args: argparse.Namespace) -> int:
         _out("Consentimentos aceitos: " + (", ".join(data.get("accepted", [])) or "(nenhum)"))
         if not args.yes:
             return 0
-    spec = args.spec or cfg.role("planner")
-    ok = ensure_consent(spec, config=cfg, assume_yes=True)
+    spec = args.spec or active_model(cfg)
+    client = spec.partition(":")[0]
+    ok = client_consent(client, grant=True) if client in CLIENT_MODELS else ensure_consent(spec, config=cfg, assume_yes=True)
     _out(f"{spec}: {'aceito' if ok else 'não aceito'}")
     return 0 if ok else 1
 
@@ -466,8 +557,23 @@ def cmd_config(args: argparse.Namespace) -> int:
 # observe / act / run / voice / mcp
 # ---------------------------------------------------------------------------
 
+def cmd_workspaces(args: argparse.Namespace) -> int:
+    from .core.workspace import workspace_windows
+
+    found = workspace_windows()
+    if args.json:
+        _out(json.dumps([w.to_dict() for w in found], ensure_ascii=False))
+    elif not found:
+        _out("Nenhuma janela acessível na tela secundária.")
+    else:
+        for w in found:
+            _out(f"hwnd:{w.hwnd}   {w.process}   {w.title}")
+    return 0
+
+
 def cmd_observe(args: argparse.Namespace) -> int:
     cfg = Config.load()
+    _workspace_args(cfg, args)
     from .runtime import Runtime
 
     rt = Runtime(cfg, fake=bool(args.fake), headless=True, no_hooks=True)
@@ -529,11 +635,56 @@ def cmd_act(args: argparse.Namespace) -> int:
                 state = f"FALHOU ({result.detail})"
                 all_ok = False
             _out(f"- {raw} -> {state}  [{decision.verdict.value}]")
+            if rt.isolated and not result.ok:
+                break
             if cmd.kind in ("click", "double", "right", "type", "press", "focus", "open", "drag"):
                 obs = rt.desktop.observe(private=bool(args.private), include_image=False)
         return 0 if all_ok else 2
     finally:
         rt.stop()
+
+
+def _run_mcp_client(args, cfg: Config, spec: str, goal: str) -> int:
+    from .core.consent import client_consent
+    from .engines import ClaudeCodeStreamParser, EngineRun, bemtevi_mode_prompt, find_exe
+    from .mcp_clients import CodexStreamParser, claude_command, codex_command, desktop_command
+
+    client, _, model = spec.partition(":")
+    name, _, default = CLIENT_MODELS[client]
+    exe = find_exe(name)
+    if not exe:
+        _err(f"Instale {name} e faça login para usar MCP.")
+        return 2
+    if not client_consent(client) and not args.yes:
+        _err(f"Autorize o envio do pedido e das observações ao {client} com bemtevi consent --spec {spec} --yes.")
+        return 2
+    mode = mode_from_str(args.mode or cfg.get("safety.mode"), Mode.REVIEW)
+    server = desktop_command(mode, fake=args.fake)
+    _workspace_args(cfg, args)
+    if cfg.get("desktop.workspace"):
+        server.extend(["--workspace", cfg.get("desktop.workspace"), "--workspace-input", cfg.get("desktop.workspace_input")])
+    for attr, flag in (("private", "--private"), ("no_hud", "--headless"), ("no_hooks", "--no-hooks")):
+        if getattr(args, attr, False) and flag not in server:
+            server.append(flag)
+    if args.background is not None:
+        server.append("--background" if args.background else "--foreground")
+    build, parser = (codex_command, CodexStreamParser()) if client == "codex" else (claude_command, ClaudeCodeStreamParser())
+    events = []
+    run = EngineRun(build(exe, model or default, server), parser, on_event=events.append,
+                    prompt_stdin=bemtevi_mode_prompt(goal) + f" Modo {mode.value}. Use apenas o MCP bemtevi.")
+    run.start()
+    try:
+        run.wait()
+    except KeyboardInterrupt:
+        run.stop()
+        raise
+    errors = [e["text"] for e in events if e["type"] == "error"]
+    text = "".join(e["text"] for e in events if e["type"] == "text_delta")
+    ok = bool(events and events[-1].get("code") == 0 and not errors and text)
+    result = {"status": "done" if ok else "failed", "provider": spec,
+              "summary": text if ok else next(iter(errors), f"Confira o login de {name}.")}
+    _out(json.dumps(result, ensure_ascii=False) if args.json else result["summary"])
+    return 0 if ok else 1
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -547,6 +698,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not goal:
         _err('uso: bemtevi run "abra o bloco de notas e escreva olá"')
         return 2
+    cfg = Config.load()
+    chosen = args.model or active_model(cfg)
+    if chosen.partition(":")[0] in CLIENT_MODELS:
+        return _run_mcp_client(args, cfg, chosen, goal)
     rt = _runtime_from_args(args)
     rt.start()
     try:
@@ -630,6 +785,8 @@ def cmd_popup(args: argparse.Namespace) -> int:
             "engine": args.engine or "", "cwd": args.cwd or "",
             "hermes_home": getattr(args, "hermes_home", "") or "",
         }
+        if args.engine in CLIENT_MODELS:
+            payload.update(expanded=bool(args.expanded), client_model=args.model or "")
         tok = _b64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii").rstrip("=")
         ok_open, _reply_open = popup_control("open " + tok, timeout=2.0)
         if ok_open:
@@ -727,8 +884,11 @@ def cmd_shortcut(args: argparse.Namespace) -> int:
     except Exception as exc:
         _err(f"não consegui gerar o ícone do app: {exc}")
         return 1
-    target = shutil.which("bemteviw") or shutil.which("bemteviw.exe")
+    from .integrations import bundled_launcher
+
+    target = bundled_launcher(gui=True) or shutil.which("bemteviw") or shutil.which("bemteviw.exe")
     if target:
+        target = str(target)
         arguments = "popup --show --expanded"
     else:
         from .popup import _gui_python
@@ -769,7 +929,19 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     from .mcp_server import run_mcp
 
     cfg = Config.load()
+    _workspace_args(cfg, args)
+    if getattr(args, "private", False):
+        cfg.set("safety.private", True)
+    if getattr(args, "background", None) is not None:
+        cfg.set("desktop.background", args.background)
+        # This local CLI flag is an operator choice for this server process.
+        # Remote tool arguments cannot enable the system pointer.
+        if args.background:
+            cfg.set("desktop.background_fallback", False)
+        else:
+            cfg.set("desktop.own_cursor", False)
     return run_mcp(
+        client_mode=Mode(args.client_mode) if getattr(args, "client_mode", "") else None,
         fake=bool(args.fake),
         headless=bool(args.headless or args.no_hud),
         no_hooks=bool(args.no_hooks),
@@ -1055,6 +1227,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
     from . import integrations as integ
 
     target = str(args.target).strip().lower().replace("_", "-")
+    if target == "mcp":
+        _out(integ.snippet_mcp_json())
+        return 0
     if target == "claude":
         target = "claude-code"
     use_mcp = bool(getattr(args, "mcp", False))
@@ -1082,7 +1257,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     _out(res["note"])
     if not res["wrote_config"]:
         _out("\n" + res["snippet"])
-    return 0
+    return 0 if res.get("config_ok", True) else 1
 
 
 def cmd_selftest(args: argparse.Namespace) -> int:
@@ -1146,8 +1321,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"bemtevi {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    def add_workspace(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--workspace", metavar="JANELA", help="fixa a segunda tela por processo, título exato ou hwnd:N")
+        sp.add_argument("--workspace-input", choices=("auto", "touch", "messages"),
+                        help="controle da janela vinculada (automático, toque secundário ou mensagens)")
+
     def add_common_run(sp: argparse.ArgumentParser) -> None:
-        sp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVEDOR:MODELO", help="modelo planejador (ex.: opencode-go:deepseek-v4.1-flash, ollama:qwen4)")
+        add_workspace(sp)
+        sp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVEDOR:MODELO", help="ex.: openai:gpt-6.1-terra, anthropic:claude-sonnet-5-6, codex:gpt-6.1-terra ou claude-code:sonnet")
         sp.add_argument("--decider", metavar="SPEC", help="decisor rápido: local | opencode-go:jev-1.16 | chat:...")
         sp.add_argument("--mode", choices=[m.value for m in Mode], help="dry-run | review | auto | guide")
         sp.add_argument("--private", action="store_true", help="captura só a janela em foco (resto preto)")
@@ -1161,7 +1342,7 @@ def build_parser() -> argparse.ArgumentParser:
         )
         sp.add_argument(
             "--foreground", dest="background", action="store_false",
-            help="força o modo clássico (move o cursor junto; padrão se desktop.background=false)",
+            help="permite usar o mouse e o teclado físicos nesta execução",
         )
 
     d = sub.add_parser("doctor", help="checa ambiente, dependências, provedor, permissões e integrações")
@@ -1171,8 +1352,8 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--offline", action="store_true", help="pula a captura real de tela")
     d.set_defaults(func=cmd_doctor)
 
-    m = sub.add_parser("models", help="lista modelos disponíveis (OpenCode Go, Ollama local, fake)")
-    m.add_argument("--provider", help="opencode-go | ollama | fake | ...")
+    m = sub.add_parser("models", help="lista modelos de OpenAI, Anthropic, OpenCode Go, Ollama e outros provedores")
+    m.add_argument("--provider", help="openai | anthropic (claude) | opencode-go | ollama | fake | ...")
     m.add_argument("--refresh", action="store_true", help="ignora o cache e busca agora")
     m.add_argument("--vision-only", action="store_true", help="mostra só modelos que enxergam imagens")
     m.set_defaults(func=cmd_models)
@@ -1196,7 +1377,11 @@ def build_parser() -> argparse.ArgumentParser:
     cf.add_argument("value", nargs="?")
     cf.set_defaults(func=cmd_config)
 
+    ws = sub.add_parser("workspaces", help="lista janelas disponíveis na tela secundária do Windows")
+    ws.add_argument("--json", action="store_true")
+    ws.set_defaults(func=cmd_workspaces)
     o = sub.add_parser("observe", help="captura tela + elementos e imprime o resumo (não age)")
+    add_workspace(o)
     o.add_argument("--private", action="store_true")
     o.add_argument("--no-image", action="store_true")
     o.add_argument("--no-elements", action="store_true")
@@ -1211,7 +1396,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_run(a)
     a.set_defaults(func=cmd_act)
 
-    r = sub.add_parser("run", help="roda uma tarefa (Dive loop) a partir de texto/voz")
+    r = sub.add_parser("run", help="roda uma tarefa pelo Dive, Codex MCP ou Claude Code MCP")
     r.add_argument("goal", nargs="*", help="objetivo em linguagem natural")
     r.add_argument("--text", "-t", help="objetivo (alternativa posicional)")
     r.add_argument("--voice", action="store_true", help="inicia o daemon de voz em vez de um objetivo")
@@ -1223,7 +1408,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_run(r)
     r.set_defaults(func=cmd_run, no_instant=False)
 
-    v = sub.add_parser("voice", help="daemon de voz: push-to-talk → STT → Dive/OpenCode/Hermes/Claude Code/clipboard")
+    v = sub.add_parser("voice", help="daemon de voz: push-to-talk -> STT → Dive/OpenCode/Hermes/Claude Code/clipboard")
     v.add_argument(
         "--target",
         choices=["dive", "opencode", "hermes", "claude-code", "claude", "clipboard"],
@@ -1234,6 +1419,12 @@ def build_parser() -> argparse.ArgumentParser:
     v.set_defaults(func=cmd_voice)
 
     mc = sub.add_parser("mcp", help="inicia o servidor MCP (stdio) para OpenCode / Hermes Agent / Claude Code")
+    add_workspace(mc)
+    mc.add_argument("--private", action="store_true", help="restringe a observação à janela alvo")
+    mc.add_argument("--background", dest="background", action="store_true", default=None)
+    mc.add_argument("--foreground", dest="background", action="store_false")
+    mc.add_argument("--client-mode", choices=[m.value for m in Mode],
+                    help="oferece apenas observe e act sem permitir elevação do modo de segurança")
     mc.add_argument("--fake", action="store_true")
     mc.add_argument("--no-hud", action="store_true")
     mc.add_argument("--headless", action="store_true")
@@ -1277,7 +1468,8 @@ def build_parser() -> argparse.ArgumentParser:
     dm.set_defaults(func=cmd_demo)
 
     s = sub.add_parser("setup", help="instala a skill e mostra/grava o MCP no OpenCode, Hermes ou Claude Code")
-    s.add_argument("target", choices=["hermes", "opencode", "claude-code", "claude"])
+    s.add_argument("target", choices=["hermes", "opencode", "claude-code", "claude", "mcp"],
+                   help="mcp imprime o JSON de conexão stdio, sem alterar o cliente")
     s.add_argument("--write", action="store_true", help="grava o trecho MCP no config (com backup) quando possível")
     s.add_argument("--project", help="para opencode: instala no projeto neste diretório em vez de global")
     s.add_argument("--mcp", action="store_true", help="para hermes/opencode: usa o modo MCP antigo em vez do plugin nativo")
@@ -1292,7 +1484,7 @@ def build_parser() -> argparse.ArgumentParser:
     st.set_defaults(func=cmd_selftest)
 
     pp = sub.add_parser("popup", aliases=["chat"], help="chat flutuante (Dive Bar) com motores Dive, Hermes, OpenCode e Live (realtime)")
-    pp.add_argument("--engine", choices=["dive", "opencode", "hermes", "claude-code", "live"], help="motor da barra flutuante (padrão: config popup.engine = dive)")
+    pp.add_argument("--engine", choices=["dive", "opencode", "hermes", "codex", "claude-code", "live"], help="motor da barra flutuante (padrão: config popup.engine = dive)")
     pp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVEDOR:MODELO", help="planejador do motor Dive (ou provedor:modelo realtime no motor Live)")
     pp.add_argument("--decider", metavar="SPEC", help="decisor rápido do motor Dive")
     pp.add_argument("--mode", choices=[m.value for m in Mode], help="modo de segurança do motor Dive")
@@ -1303,7 +1495,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--no-listen", action="store_true", help="desliga a escuta mãos livres (wake word); PTT continua funcionando")
     pp.add_argument("--mute", action="store_true", help="não fala as respostas (TTS desligado)")
     pp.add_argument("--background", dest="background", action="store_true", default=None, help="motor Dive age sem mover o cursor (background mode)")
-    pp.add_argument("--foreground", dest="background", action="store_false", help="motor Dive usa o cursor físico (padrão)")
+    pp.add_argument("--foreground", dest="background", action="store_false", help="permite ao motor Dive usar o cursor físico")
     pp.add_argument("--expanded", action="store_true", help="abre já com o chat expandido (padrão: pílula compacta)")
     pp.add_argument("--orb", action="store_true", help="usa o estilo orbe no canto (equivale a popup.compact_style = orb)")
     pp.add_argument("--no-activate", dest="no_activate", action="store_true", help=argparse.SUPPRESS)
@@ -1328,6 +1520,12 @@ def main(argv: list[str] | None = None) -> int:
         apply_secrets_to_env()
     except Exception:
         pass
+    # Windows consoles may use a legacy code page (cp1252): never crash while printing help.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
     parser = build_parser()
     if argv is None:
         argv = sys.argv[1:]

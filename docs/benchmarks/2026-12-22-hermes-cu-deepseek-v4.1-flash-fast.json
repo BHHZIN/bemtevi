@@ -1,0 +1,1221 @@
+{
+  "benchmark": "bemtevi-hermes-cu-bench",
+  "version": "0.22.0",
+  "date": "2026-12-22T23:58:17-0300",
+  "model": "opencode-go/deepseek-v4.1-flash-fast",
+  "planner_spec": "opencode-go:deepseek-v4.1-flash-fast",
+  "profile": "fast",
+  "trials": 1,
+  "tasks": {
+    "returns": {
+      "title": "Fila de devoluções",
+      "goal": "Na janela \"Hermes CU — Fila de devoluções\" aberta, classifique as 6 solicitações de devolução de acordo com a política exibida na página (hoje = 2026-12-22) e clique em SALVAR. Para cada linha, clique no botão de roteamento correto: Reembolso, Crédito ou Escalonar. Use apenas a interface gráfica.",
+      "default_timeout_s": 180.0,
+      "grading": "server-side routing table == policy expected for all 6 rows on SALVAR"
+    },
+    "browser_editor": {
+      "title": "Navegador → editor",
+      "goal": "Na janela \"Hermes CU — Navegador → editor\" aberta, encontre a fatura INV-2087 na tabela de faturas, abra o editor e preencha os campos Número, Cliente, Total, Vencimento e Status com os dados exatos dessa fatura. Depois clique em SALVAR. Use apenas a interface gráfica.",
+      "default_timeout_s": 180.0,
+      "grading": "server-side editor fields match INV-2087 (normalized case/total) on SALVAR"
+    },
+    "spreadsheet": {
+      "title": "Planilha",
+      "goal": "Na janela \"Hermes CU — Planilha\" aberta, preencha as células vazias (amarelas) da planilha: Quantidade do Conjunto de canetas = 5, Preço unitário da Luminária de mesa = 19.50 e Quantidade do Frete = 2. Os totais e o total geral são calculados por fórmula. Depois clique em SALVAR. Não altere as outras células. Use apenas a interface gráfica.",
+      "default_timeout_s": 180.0,
+      "grading": "3 blank cells exact + JS-computed row totals and grand total == expected on SALVAR"
+    },
+    "draw_cat": {
+      "title": "Desenhe um gato",
+      "goal": "Na janela \"Hermes CU — Desenhe um gato\" aberta, desenhe à mão um gato no quadro branco usando arrastos do mouse (drag), parecido com a imagem de referência: cabeça, duas orelhas, dois olhos, nariz e bigodes dos dois lados. Use pelo menos duas cores da paleta (clique numa cor antes de desenhar) e depois clique em CONCLUIR. Desenhe só com o mouse, sem código nem atalhos.",
+      "default_timeout_s": 360.0,
+      "grading": "structural rubric on strokes (>=4 strokes, ink, head, ears, eyes, nose, whiskers, >=2 colors)"
+    }
+  },
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "opencode": "1.19.6",
+    "browser": "brave.exe",
+    "monitor": {
+      "device": "\\\\.\\DISPLAY2",
+      "height": 1080,
+      "is_primary": false,
+      "left": -1920,
+      "name": "Generic PnP Monitor",
+      "top": 0,
+      "width": 1920,
+      "unique_id": ""
+    },
+    "opencode_db": "%USERPROFILE%\\.local\\share\\opencode\\opencode.db",
+    "duration_s": 122.7,
+    "preobserve": true,
+    "profile_note": "OpenCode engine + bemtevi plugin with isolated XDG config, --variant low, prompt-time pre-observation attached (same as reflex_bench after/fast)"
+  },
+  "runs": [
+    {
+      "task": "returns",
+      "trial": 0,
+      "profile": "fast",
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 17.07,
+      "engine_s": 21.14,
+      "steps": 5,
+      "model_calls": 6,
+      "tool_calls": 5,
+      "tools": [
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act"
+      ],
+      "action_response_ms": [
+        872.0,
+        2011.0,
+        1255.0,
+        1166.0
+      ],
+      "ttft_ms": [
+        702.0,
+        886.0,
+        1190.0,
+        1085.0
+      ],
+      "reasoning_ms": [
+        154.0,
+        142.0,
+        748.0,
+        30.0,
+        12.0
+      ],
+      "tool_ms": [
+        1719.0,
+        2511.0,
+        6046.0,
+        1465.0,
+        296.0
+      ],
+      "first_action_ms": 2645.5,
+      "tokens": {
+        "input": 25014,
+        "output": 606,
+        "reasoning": 807,
+        "cache_read": 32896,
+        "cache_write": 0
+      },
+      "context_end_tokens": 11179,
+      "cost_usd": 0.009397,
+      "error": "",
+      "session_id": "session-001",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "preobserve": true,
+      "preobs_capture_ms": 75.9,
+      "attempts": 1,
+      "mistakes": 0,
+      "rubric": null,
+      "timeout_s": 180.0,
+      "events": {
+        "events": 18,
+        "model_calls": 6,
+        "tool_calls": 5,
+        "tools": [
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act"
+        ],
+        "cost": 0.009397,
+        "cost_found": true,
+        "text_chars": 454,
+        "errors": []
+      },
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1719.0,
+          "reasoning_ms": 154.0,
+          "step_start": 1797994581654.0,
+          "first_tool_start": 1797994581864.0,
+          "last_tool_end": 1797994583583.0,
+          "first_action_ms": 2645.5
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2511.0,
+          "reasoning_ms": 142.0,
+          "step_start": 1797994584285.0,
+          "first_tool_start": 1797994584455.0,
+          "last_tool_end": 1797994586966.0,
+          "action_response_ms": 872.0,
+          "ttft_ms": 702.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 6046.0,
+          "reasoning_ms": 748.0,
+          "step_start": 1797994587852.0,
+          "first_tool_start": 1797994588977.0,
+          "last_tool_end": 1797994595023.0,
+          "action_response_ms": 2011.0,
+          "ttft_ms": 886.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1465.0,
+          "reasoning_ms": 30.0,
+          "step_start": 1797994596213.0,
+          "first_tool_start": 1797994596278.0,
+          "last_tool_end": 1797994597743.0,
+          "action_response_ms": 1255.0,
+          "ttft_ms": 1190.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 296.0,
+          "reasoning_ms": 12.0,
+          "step_start": 1797994598828.0,
+          "first_tool_start": 1797994598909.0,
+          "last_tool_end": 1797994599205.0,
+          "action_response_ms": 1166.0,
+          "ttft_ms": 1085.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "browser_editor",
+      "trial": 0,
+      "profile": "fast",
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 16.38,
+      "engine_s": 19.01,
+      "steps": 5,
+      "model_calls": 6,
+      "tool_calls": 5,
+      "tools": [
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act"
+      ],
+      "action_response_ms": [
+        959.0,
+        1090.0,
+        1221.0,
+        1108.0
+      ],
+      "ttft_ms": [
+        825.0,
+        999.0,
+        1177.0,
+        1042.0
+      ],
+      "reasoning_ms": [
+        0.0,
+        74.0,
+        49.0,
+        11.0,
+        25.0
+      ],
+      "tool_ms": [
+        1301.0,
+        1787.0,
+        2111.0,
+        3925.0,
+        1519.0
+      ],
+      "first_action_ms": 2647.8,
+      "tokens": {
+        "input": 21716,
+        "output": 487,
+        "reasoning": 135,
+        "cache_read": 28544,
+        "cache_write": 0
+      },
+      "context_end_tokens": 9510,
+      "cost_usd": 0.007432,
+      "error": "",
+      "session_id": "session-002",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "preobserve": true,
+      "preobs_capture_ms": 67.0,
+      "attempts": 1,
+      "mistakes": 0,
+      "rubric": null,
+      "timeout_s": 180.0,
+      "events": {
+        "events": 18,
+        "model_calls": 6,
+        "tool_calls": 5,
+        "tools": [
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act"
+        ],
+        "cost": 0.007432,
+        "cost_found": true,
+        "text_chars": 271,
+        "errors": []
+      },
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1301.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797994605900.0,
+          "first_tool_start": 1797994605962.0,
+          "last_tool_end": 1797994607263.0,
+          "first_action_ms": 2647.8
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1787.0,
+          "reasoning_ms": 74.0,
+          "step_start": 1797994608088.0,
+          "first_tool_start": 1797994608222.0,
+          "last_tool_end": 1797994610009.0,
+          "action_response_ms": 959.0,
+          "ttft_ms": 825.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2111.0,
+          "reasoning_ms": 49.0,
+          "step_start": 1797994611008.0,
+          "first_tool_start": 1797994611099.0,
+          "last_tool_end": 1797994613210.0,
+          "action_response_ms": 1090.0,
+          "ttft_ms": 999.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 3925.0,
+          "reasoning_ms": 11.0,
+          "step_start": 1797994614387.0,
+          "first_tool_start": 1797994614431.0,
+          "last_tool_end": 1797994618356.0,
+          "action_response_ms": 1221.0,
+          "ttft_ms": 1177.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1519.0,
+          "reasoning_ms": 25.0,
+          "step_start": 1797994619398.0,
+          "first_tool_start": 1797994619464.0,
+          "last_tool_end": 1797994620983.0,
+          "action_response_ms": 1108.0,
+          "ttft_ms": 1042.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "spreadsheet",
+      "trial": 0,
+      "profile": "fast",
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 11.59,
+      "engine_s": 15.42,
+      "steps": 4,
+      "model_calls": 5,
+      "tool_calls": 4,
+      "tools": [
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act"
+      ],
+      "action_response_ms": [
+        935.0,
+        1198.0,
+        1250.0
+      ],
+      "ttft_ms": [
+        786.0,
+        1149.0,
+        1240.0
+      ],
+      "reasoning_ms": [
+        19.0,
+        92.0,
+        43.0,
+        0.0
+      ],
+      "tool_ms": [
+        2069.0,
+        4615.0,
+        1425.0,
+        123.0
+      ],
+      "first_action_ms": 2571.8,
+      "tokens": {
+        "input": 15442,
+        "output": 367,
+        "reasoning": 107,
+        "cache_read": 27392,
+        "cache_write": 0
+      },
+      "context_end_tokens": 9874,
+      "cost_usd": 0.005366,
+      "error": "",
+      "session_id": "session-003",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "preobserve": true,
+      "preobs_capture_ms": 112.3,
+      "attempts": 1,
+      "mistakes": 0,
+      "rubric": null,
+      "timeout_s": 180.0,
+      "events": {
+        "events": 15,
+        "model_calls": 5,
+        "tool_calls": 4,
+        "tools": [
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act"
+        ],
+        "cost": 0.005366,
+        "cost_found": true,
+        "text_chars": 316,
+        "errors": []
+      },
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2069.0,
+          "reasoning_ms": 19.0,
+          "step_start": 1797994627662.0,
+          "first_tool_start": 1797994627724.0,
+          "last_tool_end": 1797994629793.0,
+          "first_action_ms": 2571.8
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 4615.0,
+          "reasoning_ms": 92.0,
+          "step_start": 1797994630579.0,
+          "first_tool_start": 1797994630728.0,
+          "last_tool_end": 1797994635343.0,
+          "action_response_ms": 935.0,
+          "ttft_ms": 786.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1425.0,
+          "reasoning_ms": 43.0,
+          "step_start": 1797994636492.0,
+          "first_tool_start": 1797994636541.0,
+          "last_tool_end": 1797994637966.0,
+          "action_response_ms": 1198.0,
+          "ttft_ms": 1149.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 123.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797994639206.0,
+          "first_tool_start": 1797994639216.0,
+          "last_tool_end": 1797994639339.0,
+          "action_response_ms": 1250.0,
+          "ttft_ms": 1240.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "draw_cat",
+      "trial": 0,
+      "profile": "fast",
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 23.13,
+      "engine_s": 39.09,
+      "steps": 7,
+      "model_calls": 8,
+      "tool_calls": 7,
+      "tools": [
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act",
+        "bemtevi_act"
+      ],
+      "action_response_ms": [
+        2386.0,
+        1631.0,
+        1941.0,
+        1173.0,
+        1551.0,
+        1117.0
+      ],
+      "ttft_ms": [
+        1032.0,
+        1148.0,
+        1006.0,
+        995.0,
+        1222.0,
+        934.0
+      ],
+      "reasoning_ms": [
+        3392.0,
+        1151.0,
+        228.0,
+        767.0,
+        144.0,
+        278.0,
+        0.0
+      ],
+      "tool_ms": [
+        5750.0,
+        4491.0,
+        5416.0,
+        4350.0,
+        1421.0,
+        81.0,
+        95.0
+      ],
+      "first_action_ms": 6258.2,
+      "tokens": {
+        "input": 30671,
+        "output": 1374,
+        "reasoning": 4084,
+        "cache_read": 57856,
+        "cache_write": 0
+      },
+      "context_end_tokens": 11648,
+      "cost_usd": 0.016098,
+      "error": "",
+      "session_id": "session-004",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "preobserve": true,
+      "preobs_capture_ms": 105.7,
+      "attempts": 0,
+      "mistakes": 0,
+      "rubric": {
+        "passed": true,
+        "score": 8,
+        "total": 8,
+        "criteria": {
+          "strokes": true,
+          "ink": true,
+          "head": true,
+          "ears": true,
+          "eyes": true,
+          "nose": true,
+          "whiskers": true,
+          "colors": true
+        },
+        "missing": [],
+        "stroke_count": 52,
+        "points": 780,
+        "length": 7.8,
+        "colors": [
+          "#111111",
+          "#f97316"
+        ],
+        "zones": {
+          "head": 364,
+          "ear_left": 158,
+          "ear_right": 158,
+          "eye_left": 35,
+          "eye_right": 20,
+          "nose": 54,
+          "whisker_left": 37,
+          "whisker_right": 37
+        }
+      },
+      "timeout_s": 360.0,
+      "events": {
+        "events": 24,
+        "model_calls": 8,
+        "tool_calls": 7,
+        "tools": [
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act",
+          "bemtevi_act"
+        ],
+        "cost": 0.016098,
+        "cost_found": true,
+        "text_chars": 374,
+        "errors": []
+      },
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 5750.0,
+          "reasoning_ms": 3392.0,
+          "step_start": 1797994646298.0,
+          "first_tool_start": 1797994649727.0,
+          "last_tool_end": 1797994655477.0,
+          "first_action_ms": 6258.2
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 4491.0,
+          "reasoning_ms": 1151.0,
+          "step_start": 1797994656509.0,
+          "first_tool_start": 1797994657863.0,
+          "last_tool_end": 1797994662354.0,
+          "action_response_ms": 2386.0,
+          "ttft_ms": 1032.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 5416.0,
+          "reasoning_ms": 228.0,
+          "step_start": 1797994663502.0,
+          "first_tool_start": 1797994663985.0,
+          "last_tool_end": 1797994669401.0,
+          "action_response_ms": 1631.0,
+          "ttft_ms": 1148.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 4350.0,
+          "reasoning_ms": 767.0,
+          "step_start": 1797994670407.0,
+          "first_tool_start": 1797994671342.0,
+          "last_tool_end": 1797994675692.0,
+          "action_response_ms": 1941.0,
+          "ttft_ms": 1006.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1421.0,
+          "reasoning_ms": 144.0,
+          "step_start": 1797994676687.0,
+          "first_tool_start": 1797994676865.0,
+          "last_tool_end": 1797994678286.0,
+          "action_response_ms": 1173.0,
+          "ttft_ms": 995.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 81.0,
+          "reasoning_ms": 278.0,
+          "step_start": 1797994679508.0,
+          "first_tool_start": 1797994679837.0,
+          "last_tool_end": 1797994679918.0,
+          "action_response_ms": 1551.0,
+          "ttft_ms": 1222.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 95.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797994680852.0,
+          "first_tool_start": 1797994681035.0,
+          "last_tool_end": 1797994681130.0,
+          "action_response_ms": 1117.0,
+          "ttft_ms": 934.0
+        }
+      ],
+      "returncode": 0
+    }
+  ],
+  "summary": {
+    "overall": {
+      "runs": 4,
+      "successes": 4,
+      "success_rate": 1.0,
+      "task_time_s": {
+        "n": 4,
+        "p50": 16.7,
+        "mean": 17.0,
+        "min": 11.6,
+        "max": 23.1
+      },
+      "task_time_all_s": {
+        "n": 4,
+        "p50": 16.7,
+        "mean": 17.0,
+        "min": 11.6,
+        "max": 23.1
+      },
+      "engine_s": {
+        "n": 4,
+        "p50": 20.1,
+        "mean": 23.7,
+        "min": 15.4,
+        "max": 39.1
+      },
+      "action_response_ms": {
+        "n": 17,
+        "p50": 1198.0,
+        "mean": 1344.9,
+        "min": 872.0,
+        "max": 2386.0
+      },
+      "ttft_ms": {
+        "n": 17,
+        "p50": 1032.0,
+        "mean": 1024.6,
+        "min": 702.0,
+        "max": 1240.0
+      },
+      "steps_mean": 5.25,
+      "model_calls_total": 25,
+      "model_calls_mean": 6.25,
+      "tool_calls_total": 21,
+      "tool_calls_mean": 5.25,
+      "tokens_total": {
+        "input": 92843,
+        "output": 2834,
+        "reasoning": 5133,
+        "cache_read": 146688,
+        "cache_write": 0
+      },
+      "cost_usd_total": 0.038293,
+      "cost_usd_mean": 0.009573,
+      "context_end_tokens_p50": 10526.5
+    },
+    "per_task": {
+      "returns": {
+        "runs": 1,
+        "successes": 1,
+        "success_rate": 1.0,
+        "task_time_s": {
+          "n": 1,
+          "p50": 17.1,
+          "mean": 17.1,
+          "min": 17.1,
+          "max": 17.1
+        },
+        "task_time_all_s": {
+          "n": 1,
+          "p50": 17.1,
+          "mean": 17.1,
+          "min": 17.1,
+          "max": 17.1
+        },
+        "engine_s": {
+          "n": 1,
+          "p50": 21.1,
+          "mean": 21.1,
+          "min": 21.1,
+          "max": 21.1
+        },
+        "action_response_ms": {
+          "n": 4,
+          "p50": 1210.5,
+          "mean": 1326.0,
+          "min": 872.0,
+          "max": 2011.0
+        },
+        "ttft_ms": {
+          "n": 4,
+          "p50": 985.5,
+          "mean": 965.8,
+          "min": 702.0,
+          "max": 1190.0
+        },
+        "steps_mean": 5.0,
+        "model_calls_total": 6,
+        "model_calls_mean": 6.0,
+        "tool_calls_total": 5,
+        "tool_calls_mean": 5.0,
+        "tokens_total": {
+          "input": 25014,
+          "output": 606,
+          "reasoning": 807,
+          "cache_read": 32896,
+          "cache_write": 0
+        },
+        "cost_usd_total": 0.009397,
+        "cost_usd_mean": 0.009397,
+        "context_end_tokens_p50": 11179.0,
+        "success_list": [
+          true
+        ],
+        "task_time_list": [
+          17.07
+        ],
+        "model_calls_list": [
+          6
+        ],
+        "tool_calls_list": [
+          5
+        ],
+        "cost_list": [
+          0.009397
+        ],
+        "rubric_list": [],
+        "errors": []
+      },
+      "browser_editor": {
+        "runs": 1,
+        "successes": 1,
+        "success_rate": 1.0,
+        "task_time_s": {
+          "n": 1,
+          "p50": 16.4,
+          "mean": 16.4,
+          "min": 16.4,
+          "max": 16.4
+        },
+        "task_time_all_s": {
+          "n": 1,
+          "p50": 16.4,
+          "mean": 16.4,
+          "min": 16.4,
+          "max": 16.4
+        },
+        "engine_s": {
+          "n": 1,
+          "p50": 19.0,
+          "mean": 19.0,
+          "min": 19.0,
+          "max": 19.0
+        },
+        "action_response_ms": {
+          "n": 4,
+          "p50": 1099.0,
+          "mean": 1094.5,
+          "min": 959.0,
+          "max": 1221.0
+        },
+        "ttft_ms": {
+          "n": 4,
+          "p50": 1020.5,
+          "mean": 1010.8,
+          "min": 825.0,
+          "max": 1177.0
+        },
+        "steps_mean": 5.0,
+        "model_calls_total": 6,
+        "model_calls_mean": 6.0,
+        "tool_calls_total": 5,
+        "tool_calls_mean": 5.0,
+        "tokens_total": {
+          "input": 21716,
+          "output": 487,
+          "reasoning": 135,
+          "cache_read": 28544,
+          "cache_write": 0
+        },
+        "cost_usd_total": 0.007432,
+        "cost_usd_mean": 0.007432,
+        "context_end_tokens_p50": 9510.0,
+        "success_list": [
+          true
+        ],
+        "task_time_list": [
+          16.38
+        ],
+        "model_calls_list": [
+          6
+        ],
+        "tool_calls_list": [
+          5
+        ],
+        "cost_list": [
+          0.007432
+        ],
+        "rubric_list": [],
+        "errors": []
+      },
+      "spreadsheet": {
+        "runs": 1,
+        "successes": 1,
+        "success_rate": 1.0,
+        "task_time_s": {
+          "n": 1,
+          "p50": 11.6,
+          "mean": 11.6,
+          "min": 11.6,
+          "max": 11.6
+        },
+        "task_time_all_s": {
+          "n": 1,
+          "p50": 11.6,
+          "mean": 11.6,
+          "min": 11.6,
+          "max": 11.6
+        },
+        "engine_s": {
+          "n": 1,
+          "p50": 15.4,
+          "mean": 15.4,
+          "min": 15.4,
+          "max": 15.4
+        },
+        "action_response_ms": {
+          "n": 3,
+          "p50": 1198.0,
+          "mean": 1127.7,
+          "min": 935.0,
+          "max": 1250.0
+        },
+        "ttft_ms": {
+          "n": 3,
+          "p50": 1149.0,
+          "mean": 1058.3,
+          "min": 786.0,
+          "max": 1240.0
+        },
+        "steps_mean": 4.0,
+        "model_calls_total": 5,
+        "model_calls_mean": 5.0,
+        "tool_calls_total": 4,
+        "tool_calls_mean": 4.0,
+        "tokens_total": {
+          "input": 15442,
+          "output": 367,
+          "reasoning": 107,
+          "cache_read": 27392,
+          "cache_write": 0
+        },
+        "cost_usd_total": 0.005366,
+        "cost_usd_mean": 0.005366,
+        "context_end_tokens_p50": 9874.0,
+        "success_list": [
+          true
+        ],
+        "task_time_list": [
+          11.59
+        ],
+        "model_calls_list": [
+          5
+        ],
+        "tool_calls_list": [
+          4
+        ],
+        "cost_list": [
+          0.005366
+        ],
+        "rubric_list": [],
+        "errors": []
+      },
+      "draw_cat": {
+        "runs": 1,
+        "successes": 1,
+        "success_rate": 1.0,
+        "task_time_s": {
+          "n": 1,
+          "p50": 23.1,
+          "mean": 23.1,
+          "min": 23.1,
+          "max": 23.1
+        },
+        "task_time_all_s": {
+          "n": 1,
+          "p50": 23.1,
+          "mean": 23.1,
+          "min": 23.1,
+          "max": 23.1
+        },
+        "engine_s": {
+          "n": 1,
+          "p50": 39.1,
+          "mean": 39.1,
+          "min": 39.1,
+          "max": 39.1
+        },
+        "action_response_ms": {
+          "n": 6,
+          "p50": 1591.0,
+          "mean": 1633.2,
+          "min": 1117.0,
+          "max": 2386.0
+        },
+        "ttft_ms": {
+          "n": 6,
+          "p50": 1019.0,
+          "mean": 1056.2,
+          "min": 934.0,
+          "max": 1222.0
+        },
+        "steps_mean": 7.0,
+        "model_calls_total": 8,
+        "model_calls_mean": 8.0,
+        "tool_calls_total": 7,
+        "tool_calls_mean": 7.0,
+        "tokens_total": {
+          "input": 30671,
+          "output": 1374,
+          "reasoning": 4084,
+          "cache_read": 57856,
+          "cache_write": 0
+        },
+        "cost_usd_total": 0.016098,
+        "cost_usd_mean": 0.016098,
+        "context_end_tokens_p50": 11648.0,
+        "success_list": [
+          true
+        ],
+        "task_time_list": [
+          23.13
+        ],
+        "model_calls_list": [
+          8
+        ],
+        "tool_calls_list": [
+          7
+        ],
+        "cost_list": [
+          0.016098
+        ],
+        "rubric_list": [
+          {
+            "passed": true,
+            "score": 8,
+            "total": 8,
+            "criteria": {
+              "strokes": true,
+              "ink": true,
+              "head": true,
+              "ears": true,
+              "eyes": true,
+              "nose": true,
+              "whiskers": true,
+              "colors": true
+            },
+            "missing": [],
+            "stroke_count": 52,
+            "points": 780,
+            "length": 7.8,
+            "colors": [
+              "#111111",
+              "#f97316"
+            ],
+            "zones": {
+              "head": 364,
+              "ear_left": 158,
+              "ear_right": 158,
+              "eye_left": 35,
+              "eye_right": 20,
+              "nose": 54,
+              "whisker_left": 37,
+              "whisker_right": 37
+            }
+          }
+        ],
+        "errors": []
+      }
+    }
+  },
+  "micro_driver_latency": {
+    "kind": "our_driver_latency_microbench",
+    "description": "bemtevi Executor: 3 foreground clicks on Botão 1/2/3 (located in a screenshot) + 1 fresh WindowsDesktop.observe(include_elements=True) re-read of window controls; in-process, no model/MCP/end-to-end. Not comparable to Hermes' backend JSON numbers.",
+    "samples_requested": 6,
+    "samples_ms": [
+      1635.1,
+      1559.2,
+      1590.7,
+      1579.0,
+      1562.9,
+      1561.2
+    ],
+    "clicks_ms": [
+      1575.9,
+      1515.8,
+      1515.4,
+      1515.4,
+      1515.8,
+      1516.4
+    ],
+    "reread_ms": [
+      59.2,
+      43.3,
+      75.2,
+      63.6,
+      47.2,
+      44.9
+    ],
+    "total_ms_p50": 1571.0,
+    "clicks_ms_p50": 1515.8,
+    "reread_ms_p50": 53.2,
+    "clicks_verified": 18,
+    "clicks_expected": 18,
+    "controls_seen": [
+      28,
+      28,
+      28,
+      28,
+      28,
+      28
+    ],
+    "error": "",
+    "buttons_found": 3,
+    "button_centers_screen": [
+      [
+        -1732,
+        287
+      ],
+      [
+        -1492,
+        287
+      ],
+      [
+        -1252,
+        287
+      ]
+    ],
+    "retries": 0
+  },
+  "hermes_published": {
+    "source": "https://github.com/NousResearch/hermes-agent/pull/173479 (merged 2026-12-20)",
+    "model": "gpt-6.3-astra (low), ordinary interactive chat, 17 default toolsets",
+    "method": "private 1280x900 Linux X11 desktops, one trial per build and task, some runs concurrent, fresh profiles, automatic approvals, costs are API-equivalent estimates (not subscription charges), app setup excluded, timing from prompt submission to final answer",
+    "office_total": {
+      "standard": {
+        "time_s": 191.3,
+        "cost_usd": 1.218
+      },
+      "updated": {
+        "time_s": 159.4,
+        "cost_usd": 0.989
+      },
+      "model_calls": {
+        "standard": 35,
+        "updated": 37
+      }
+    },
+    "per_task": {
+      "returns": {
+        "standard": {
+          "time_s": 59.0,
+          "cost_usd": 0.364
+        },
+        "updated": {
+          "time_s": 40.4,
+          "cost_usd": 0.288
+        },
+        "model_calls": {
+          "standard": 11,
+          "updated": 9
+        }
+      },
+      "browser_editor": {
+        "standard": {
+          "time_s": 61.1,
+          "cost_usd": 0.413
+        },
+        "updated": {
+          "time_s": 61.3,
+          "cost_usd": 0.324
+        },
+        "model_calls": {
+          "standard": 13,
+          "updated": 14
+        }
+      },
+      "spreadsheet": {
+        "standard": {
+          "time_s": 71.2,
+          "cost_usd": 0.441
+        },
+        "updated": {
+          "time_s": 57.8,
+          "cost_usd": 0.377
+        },
+        "model_calls": {
+          "standard": 11,
+          "updated": 14
+        }
+      },
+      "draw_cat": {
+        "standard": {
+          "time_s": 337.3,
+          "cost_usd": 1.383
+        },
+        "updated": {
+          "time_s": 132.1,
+          "cost_usd": 0.785
+        },
+        "model_calls": {
+          "standard": 18,
+          "updated": 18
+        },
+        "limit_s": 360.0
+      }
+    },
+    "ten_task_suite": {
+      "prior_pr": {
+        "time_s": 503.4,
+        "cost_usd": 2.93,
+        "model_calls": 109,
+        "desktop_calls": 87
+      },
+      "updated": {
+        "time_s": 453.3,
+        "cost_usd": 2.578,
+        "model_calls": 95,
+        "desktop_calls": 70
+      },
+      "verified_end_states": "45/45 across experiments"
+    },
+    "caveats": [
+      "single trial per build and task; some runs concurrent; latency varies",
+      "private Linux X11 fixtures, not the final v1.0.8 and not Windows",
+      "GPT-6.3 Astra Low on a subscription route; costs are API-equivalent estimates",
+      "a passed end state does not mean every input succeeded (dispatch runs recovered via guards)"
+    ],
+    "driver_note": "PR body reports backend JSON read medians (not end-to-end): GTK full 5,487 bytes / 37.7 ms, query 2,589 / 35.9 ms; Chrome full 13,493 / 1,094.9 ms, query 4,640 / 906.8 ms. The 654 ms -> 38 ms driver-latency figure from earlier notes was not found in the PR body, comments or computer-use docs on 2026-12-22 and is therefore not used as a baseline."
+  },
+  "error": "",
+  "notes": "Espelho local das formas de tarefa do Hermes Agent PR #173479, NÃO comparação maçã-com-maçã: modelo (deepseek-v4.1-flash-fast vs gpt-6.3-astra low), harness (OpenCode + plugin bemtevi vs Hermes CLI com 17 toolsets), SO (Windows 11 vs Linux X11 privado), fixtures (app HTML local determinístico vs Excalidraw/Chrome/editor/Calc) e número de trials diferem. task_time_s = prompt/engine launch -> servidor local confirma o estado final; model_calls = respostas do assistente (SQLite do OpenCode; fallback eventos JSON); cost_usd = custo estimado do OpenCode (SQLite/eventos), quando disponível; o micro de driver é métrica interna do nosso Executor (3 cliques + re-leitura UIA), não latência de modelo nem ponta a ponta. Driver: PR body reports backend JSON read medians (not end-to-end): GTK full 5,487 bytes / 37.7 ms, query 2,589 / 35.9 ms; Chrome full 13,493 / 1,094.9 ms, query 4,640 / 906.8 ms. The 654 ms -> 38 ms driver-latency figure from earlier notes was not found in the PR body, comments or computer-use docs on 2026-12-22 and is therefore not used as a baseline."
+}

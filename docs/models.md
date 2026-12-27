@@ -1,5 +1,65 @@
 # Modelos e provedores
 
+## OpenAI e Claude sem depender do DeepSeek
+
+Abra **Configurações → Modelo**. As duas primeiras opções usam o login de um aplicativo instalado.
+As duas seguintes conectam o Dive ao provedor escolhido por API. Qualquer uma delas pode receber
+imagens da tela e textos da janela quando você autoriza o uso.
+
+![Seleção de modelo com a conexão ChatGPT via Codex em destaque](media/providers.png)
+
+| Opção | Como conectar | Exemplo |
+| --- | --- | --- |
+| ChatGPT · Codex MCP | Instale a CLI do Codex e rode `codex login`. Clique em **Verificar login**. | `codex:gpt-6.1-terra` |
+| Claude Code · MCP | Instale o Claude Code, rode `claude auth login` e clique em **Verificar login**. | `claude-code:sonnet` |
+| OpenAI API | Cole a chave no campo mascarado ou use `OPENAI_API_KEY`. | `openai:gpt-6.1-terra` |
+| Claude API · Anthropic | Cole a chave no campo mascarado ou use `ANTHROPIC_API_KEY`. | `anthropic:claude-sonnet-5-6` |
+
+Nos clientes MCP, a CLI escolhe a conta conforme seu login. O bemtevi inicia uma sessão por turno
+em uma pasta temporária, envia o pedido pela entrada padrão e não grava a configuração global dos
+clientes. A barra pode manter a última resposta do mesmo motor durante a conversa. Nova conversa
+limpa esse contexto. Os dois clientes recebem apenas `bemtevi_observe` e `bemtevi_act` pelo servidor
+restrito. O modelo não pode trocar o modo de revisão para automático por meio de uma chamada.
+Confira as permissões e a cota da sua conta. O instalador não inclui as CLIs.
+
+Nas APIs diretas, **Testar chave** faz uma consulta de catálogo sem enviar o desktop nem criar uma
+resposta de modelo. O catálogo pode não listar todos os aliases. A cobrança das APIs é independente
+dos logins. No Windows, a chave informada no app é protegida pela DPAPI do usuário. Se a proteção
+falhar, a gravação é interrompida. Em outros sistemas, use as variáveis de ambiente. Nunca cole uma
+chave no chat, no nome do modelo ou em um comando compartilhado.
+
+### Usar no terminal
+
+```powershell
+codex login status
+bemtevi choose planner --set codex:gpt-6.1-terra
+bemtevi popup --engine codex --expanded
+bemtevi popup --engine claude-code --expanded
+bemtevi models --provider openai --refresh
+bemtevi models --provider anthropic --refresh
+bemtevi setup mcp
+```
+
+Para iniciar uma tarefa por CLI, use `bemtevi run --model codex:gpt-6.1-terra --mode guide "Explique a tela"`.
+Revise o consentimento em **Segurança**. Para autorizar explicitamente a CLI do Codex,
+use `bemtevi consent --spec codex:gpt-6.1-terra --yes`. O comando `bemtevi consent --revoke`
+remove os consentimentos locais. Você também pode indicar outro modelo com `--model`.
+Uma seleção por MCP preserva o planejador API do Dive para quando você voltar a esse motor.
+
+Para outros clientes, clique em **Integrações → Copiar JSON MCP** ou execute `bemtevi setup mcp`.
+O JSON descreve o servidor local por stdio. A conta e o modelo ficam a cargo do cliente.
+Para expor somente as duas ferramentas de desktop, adicione `--client-mode` e `guide` ou `review`
+aos argumentos do servidor. No Hermes continue usando o [plugin nativo](hermes-setup.md).
+
+O adaptador da OpenAI usa [Responses com entrada visual](https://developers.openai.com/api/docs/guides/images-vision/)
+e desativa o armazenamento de respostas com `store=false`. Para uma integração antiga, mantenha
+`providers.openai.api_mode = "chat-completions"`. O adaptador da Anthropic usa
+[Messages](https://platform.claude.com/docs/en/api/messages/create) e
+[eventos de texto em streaming](https://platform.claude.com/docs/en/build-with-claude/streaming).
+Os identificadores e os modelos disponíveis dependem de cada conta.
+
+## Papéis do Dive
+
 O bemtevi tem três papéis independentes, configurados em `%APPDATA%\bemtevi\config.toml`:
 
 ```toml
@@ -25,6 +85,7 @@ stt     = "local:faster-whisper:small"
 | `vllm:<modelo>` | `http://127.0.0.1:8000/v1` | opcional | `/models` |
 | `openai-compatible:<modelo>` | `providers.openai_compatible.base_url` | `OPENAI_COMPATIBLE_API_KEY` (opcional) | `/models` |
 | `openai:<modelo>` | `https://api.openai.com/v1` | `OPENAI_API_KEY` | `/models` |
+| `anthropic:<modelo>` ou `claude:<modelo>` | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` | `/models` |
 | `openrouter:<modelo>` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | `/models` |
 | `deepseek:<modelo>` | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `/models` |
 | `fake:demo` (e outros) | offline | — | script roteirizado (testes/demo) |

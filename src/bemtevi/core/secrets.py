@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 
 from ..config import config_dir
@@ -20,8 +21,8 @@ def _protect(data: bytes) -> bytes:
             import win32crypt  # type: ignore[import-not-found]
 
             return bytes(win32crypt.CryptProtectData(data, "bemtevi secrets", None, None, None, 0))
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError("DPAPI indisponível. A chave não foi salva. Use a variável de ambiente.") from exc
     return data
 
 
@@ -52,15 +53,24 @@ def load_secrets() -> dict[str, str]:
 
 def save_secret(name: str, value: str | None) -> Path:
     name = str(name or "").strip()
+    p = secrets_path()
     cur = load_secrets()
+    if p.exists() and not cur and _unprotect(p.read_bytes()).strip() != b"{}":
+        raise RuntimeError("Não foi possível ler as chaves já salvas. O arquivo foi preservado.")
     if value is None or not str(value).strip():
         cur.pop(name, None)
     else:
         cur[name] = str(value).strip()
     blob = _protect(json.dumps(cur, ensure_ascii=False).encode("utf-8"))
-    p = secrets_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(blob)
+    tmp = tempfile.NamedTemporaryFile(dir=p.parent, delete=False)
+    staging = Path(tmp.name)
+    try:
+        with tmp:
+            tmp.write(blob)
+        staging.replace(p)
+    finally:
+        staging.unlink(missing_ok=True)
     return p
 
 

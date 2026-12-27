@@ -57,7 +57,7 @@ def test_dry_run_executes_nothing(tmp_path):
 def test_review_mode_asks_before_sending_and_denies_without_answer(tmp_path):
     rt, desk, hud = _runtime(tmp_path)
     res = rt.run_goal("manda", planner="fake:enviar", interactive=False)
-    assert res["status"] == "done"
+    assert res["status"] == "failed" and res["turns"] == 1
     assert ("sent", "mensagem de teste") not in desk.calls
     assert any("Enviar" in c for c in hud.confirmations)
     ev = _events(res)
@@ -99,6 +99,7 @@ def test_guide_mode_only_annotates(tmp_path):
 
 def test_max_turns_guard(tmp_path):
     rt, desk, _hud = _runtime(tmp_path)
+    rt.config.set("safety.repeat_click_limit", 30)
     res = rt.run_goal("loop", planner="fake:loop", max_turns=2, interactive=False)
     assert res["status"] == "failed" and "limite" in res["summary"]
     assert res["turns"] == 2
@@ -113,10 +114,9 @@ def test_repeat_click_guard(tmp_path):
     blocked = [e for e in ev if e["type"] == "command" and "repetição bloqueada" in (e["action"].get("detail") or "")]
     clicks = [e for e in ev if e["type"] == "command" and e["kind"] == "click"]
     allowed = [e for e in clicks if e["action"].get("ok")]
-    # Only 3 identical clicks may execute per task; the 4th is denied and the reactive loop re-plans
-    # immediately (so each new turn gets blocked at most once).
+    # The first denial terminates the task, including subsequent planner requests.
     assert len(allowed) == 3
-    assert len(blocked) == 2 and res["turns"] == 2
+    assert len(blocked) == 1 and res["turns"] == 1
     assert all(not e["action"].get("ok") for e in clicks if e not in allowed)
 
 
@@ -124,7 +124,7 @@ def test_instant_commands_do_not_need_a_model(tmp_path):
     rt, desk, _hud = _runtime(tmp_path)
     # Even with an invalid planner spec, instant commands run without touching any provider.
     res = rt.run_goal("rolar para baixo", planner="opencode-go:does-not-exist", interactive=False)
-    assert res["status"] == "done" and res.get("instant") or True
+    assert res["status"] == "done" and res.get("instant")
     assert ("scroll", 640, 360, 0, 3) in desk.calls
     ev = _events(res)
     assert not any(e["type"] == "planner_turn" for e in ev)
@@ -216,11 +216,9 @@ def test_barge_in_user_update_interrupts_stream(tmp_path):
     t0 = time.time()
     th.start()
     assert provider.started.wait(3.0)
-    # wait until the first click happened
-    for _ in range(100):
-        if ("click", 300, 300, "left", 1) in desk.calls:
-            break
-        time.sleep(0.02)
+    # The generator resumes only once the first command has finished. The
+    # foreground and background paths use different fake desktop call formats.
+    assert any(c[0] in ("click", "bg_click") for c in desk.calls)
     runner.inject_user_update("na verdade clique em #3")
     th.join(timeout=6.0)
     elapsed = time.time() - t0
@@ -262,6 +260,18 @@ def test_stop_event_stops_runner(tmp_path):
 def test_iter_stream_lines():
     assert list(iter_stream_lines(["cli", "ck #1\nmo", "ve 1 2\n", "tail"])) == ["click #1", "move 1 2", "tail"]
     assert list(iter_stream_lines(["a\n\nb\n"])) == ["a", "", "b"]
+
+
+def test_interruption_discards_unfinished_command_at_first_heartbeat():
+    stop = threading.Event()
+
+    def stream():
+        yield "click #"
+        stop.set()
+        yield ""
+        raise AssertionError("old stream should be closed")
+
+    assert not list(iter_stream_lines(stream(), stop.is_set))
 
 
 def test_background_task_and_status(tmp_path):

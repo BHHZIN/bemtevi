@@ -171,7 +171,7 @@ def test_chat_decider_uses_provider(monkeypatch):
             return self.replies.pop(0)
 
     monkeypatch.setattr(decider_mod, "create_provider", lambda spec, cfg, session_id=None: P())
-    d = ChatDecider("opencode-go:hy4-flash", Config())
+    d = ChatDecider("fake:demo", Config())
     assert d.is_for_me("texto irrelevante") is False
     assert d.verify_done("g", "s")[0] is True
 
@@ -458,7 +458,9 @@ def test_setup_opencode_jsonc_flat_with_comments(tmp_path, monkeypatch):
     assert data["mcp"]["duckduckgo"]["command"][0] == "npx"
     res2 = setup_opencode(write=True, mcp=True)
     assert res2["wrote_config"] is False
-    assert cfg.read_text(encoding="utf-8").count('"bemtevi"') == 1
+    # A source checkout may also contain the literal "bemtevi" in python -m bemtevi.
+    assert cfg.read_text(encoding="utf-8") == new_text
+    assert new_text.count('"bemtevi":') == 1
 
 
 def test_setup_opencode_native_removes_legacy_mcp_and_keeps_comments(tmp_path, monkeypatch):

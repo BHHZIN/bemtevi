@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import wave
+from collections.abc import Callable
 from typing import Any
 
 from ..config import Config
@@ -12,6 +13,123 @@ from ..config import Config
 
 class STTError(RuntimeError):
     pass
+
+
+# faster-whisper models published by Systran on Hugging Face. Sizes are approximate
+# (CTranslate2 weights), only used to help the user pick in the onboarding menu.
+WHISPER_MODELS: tuple[dict[str, Any], ...] = (
+    {"id": "tiny", "size_mb": 75},
+    {"id": "base", "size_mb": 145},
+    {"id": "small", "size_mb": 480},
+    {"id": "medium", "size_mb": 1500},
+    {"id": "large-v3", "size_mb": 3100},
+)
+
+ProgressFn = Callable[[str, float | None], None]
+
+
+def whisper_model_ids() -> list[str]:
+    return [str(m["id"]) for m in WHISPER_MODELS]
+
+
+def format_model_size(size_mb: float) -> str:
+    mb = float(size_mb or 0)
+    return f"{mb / 1000:.1f} GB" if mb >= 1000 else f"{mb:.0f} MB"
+
+
+def whisper_model_label(model: str) -> str:
+    for m in WHISPER_MODELS:
+        if m["id"] == model:
+            return f"{model} (~{format_model_size(float(m['size_mb']))})"
+    return str(model)
+
+
+def whisper_repo(model: str) -> str:
+    return f"Systran/faster-whisper-{model}"
+
+
+def normalize_stt_role(value: str) -> str:
+    """Accept 'small', 'local:faster-whisper:small' or 'groq:...' and return a roles.stt spec."""
+    v = str(value or "").strip()
+    if not v:
+        return ""
+    head = v.split(":", 1)[0].strip().lower()
+    if head in ("local", "groq", "openai", "off"):
+        return v
+    return f"local:faster-whisper:{v}"
+
+
+def _bytes_human(n: float) -> str:
+    n = float(n or 0)
+    if n >= 1024**3:
+        return f"{n / 1024**3:.1f} GB"
+    if n >= 1024**2:
+        return f"{n / 1024**2:.0f} MB"
+    return f"{n / 1024:.0f} KB"
+
+
+def _progress_tqdm(progress: ProgressFn):
+    """tqdm subclass that forwards huggingface_hub download progress to `progress`."""
+    from tqdm.auto import tqdm
+
+    class _ProgressTqdm(tqdm):
+        def update(self, n: int = 1):
+            out = super().update(n)
+            try:
+                total = float(self.total) if self.total else None
+                done = float(self.n or 0)
+                frac = (done / total) if total else None
+                if str(getattr(self, "unit", "") or "").upper().startswith("B"):
+                    msg = f"{_bytes_human(done)} / {_bytes_human(total)}" if total else _bytes_human(done)
+                else:
+                    msg = f"{int(done)} / {int(total)}" if total else f"{int(done)}"
+                progress(msg, frac)
+            except Exception:
+                pass
+            return out
+
+    return _ProgressTqdm
+
+
+def _hf_snapshot_download(repo_id: str, *, progress: ProgressFn | None = None) -> str:
+    """huggingface_hub.snapshot_download wrapper (lazy import; patched in tests)."""
+    try:
+        from huggingface_hub import snapshot_download
+    except Exception as exc:
+        raise STTError(
+            "huggingface_hub não instalado. Instale o extra de voz: uv tool install \"bemtevi[voice]\""
+        ) from exc
+    kwargs: dict[str, Any] = {"repo_id": repo_id}
+    if progress is not None:
+        try:
+            kwargs["tqdm_class"] = _progress_tqdm(progress)
+        except Exception:
+            pass
+    return str(snapshot_download(**kwargs))
+
+
+def download_whisper_model(model: str, *, progress: ProgressFn | None = None) -> str:
+    """Download a faster-whisper model into the Hugging Face cache; returns the local path."""
+    name = str(model or "").strip()
+    if name not in whisper_model_ids():
+        raise STTError(
+            f"modelo de STT desconhecido: {name!r} (disponíveis: {', '.join(whisper_model_ids())})"
+        )
+    repo = whisper_repo(name)
+    if progress is not None:
+        progress(f"Baixando {repo}…", None)
+    try:
+        path = _hf_snapshot_download(repo, progress=progress)
+    except STTError:
+        raise
+    except Exception as exc:
+        raise STTError(
+            f"não consegui baixar {repo}: {type(exc).__name__}: {exc}. "
+            "Confira a conexão (sem internet o download não funciona) ou escolha um modelo já baixado."
+        ) from exc
+    if progress is not None:
+        progress(f"✓ {name} baixado", 1.0)
+    return path
 
 
 def parse_stt_role(role: str) -> tuple[str, str]:

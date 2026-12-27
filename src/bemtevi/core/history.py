@@ -71,6 +71,8 @@ def human_step(kind: str, args: dict[str, Any] | None, action: dict[str, Any] | 
             loc = f" em ({a.get('x')}, {a.get('y')})"
         return verb + loc
     if kind == "type":
+        if "text" not in a:
+            return "Digitação (texto omitido)" + where()
         txt = _short(str(a.get("text", "")), 40)
         return f'Digitou "{txt}"' + where()
     if kind == "press":
@@ -132,8 +134,8 @@ def build_steps(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 capture = [int(v) for v in c]
             if isinstance(m, (list, tuple)) and len(m) == 4:
                 monitor = [int(v) for v in m]
-            if ev.get("frame"):
-                frame_rel = str(ev["frame"])
+            # Never pair a new target with a stale screenshot after the frame limit.
+            frame_rel = str(ev.get("frame") or "")
             fg_title = str(ev.get("foreground_title") or ev.get("foreground") or fg_title)
             continue
         if t == "command":
@@ -264,6 +266,49 @@ def list_run_history(base_dir: Path | str | None = None, *, limit: int = 200) ->
     return out
 
 
+def can_resume(run: dict[str, Any] | None) -> bool:
+    """Only finalized, interrupted tasks with an explicit goal can yield a draft."""
+    if not run or run.get("status") not in ("stopped", "failed"):
+        return False
+    events = run.get("events") or []
+    start = next((e for e in events if e.get("type") == "run_start"), {})
+    end = next((e for e in reversed(events) if e.get("type") == "run_end"), {})
+    return bool(
+        end.get("status") == run["status"]
+        and str(start.get("goal") or "").strip()
+        and not start.get("private")
+        and start.get("mode") in ("review", "auto")
+        and not str(run.get("planner") or "").startswith("fake:")
+    )
+
+
+def resume_draft(run: dict[str, Any]) -> str:
+    """No raw commands, arguments, screen content or provider messages leave the journal."""
+    if not can_resume(run):
+        return ""
+    start = next(e for e in run["events"] if e.get("type") == "run_start")
+    steps = [s for s in run["steps"] if s["type"] == "command"]
+    ok = sum(s["state"] == "ok" for s in steps)
+    denied = sum(s["state"] == "negado" for s in steps)
+    context = f"Tentativa anterior · comandos com sucesso ({ok}) e comandos negados ({denied})."
+    last = next((s for s in reversed(steps) if s["state"] == "ok"), None)
+    if last:
+        label = {
+            "click": "clique", "double": "clique duplo", "right": "clique direito",
+            "type": "digitação", "press": "atalho de teclado", "drag": "arrasto",
+            "scroll": "rolagem", "open": "abertura", "focus": "troca de foco",
+        }.get(last["kind"])
+        if label:
+            context += f" O último comando com sucesso foi de {label}."
+    return (
+        "Antes de agir, observe novamente a tela e confira o aplicativo e o monitor. "
+        "Verifique o que já foi feito. Não repita ações concluídas ou negadas. "
+        "Em caso de dúvida, pergunte.\n"
+        f"{context} O resultado ainda precisa ser verificado.\n"
+        f"Objetivo a retomar\n{str(start['goal']).strip()}"
+    )
+
+
 def run_matches(run: dict[str, Any], query: str) -> bool:
     q = _fold(query)
     if not q:
@@ -316,7 +361,7 @@ def run_title(run: dict[str, Any]) -> str:
     stamp = ""
     started = str(run.get("started_at") or "")
     if "T" in started:
-        stamp = started.split("T", 1)[1][:5]
+        stamp = f"{started[8:10]}/{started[5:7]} {started.split('T', 1)[1][:5]}"
     elif started:
         stamp = started[-5:]
     goal = _short(str(run.get("goal") or run.get("label") or ""), 38)

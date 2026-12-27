@@ -1,0 +1,2507 @@
+{
+  "date_utc": "2026-12-27",
+  "git": "6d3d1b2 + local changes",
+  "version": "0.24.0rc5 development (rc4 metadata during trials)",
+  "system": "Windows 11 x64, Python 3.12.10, LibreOffice 26.2.6.2, Edge 159.0.4402.78",
+  "model": "gpt-6.1-terra",
+  "codex": "0.177.4",
+  "reasoning": "medium",
+  "hermes": "HermesBundled 2026.8563.939.0 / cua-driver 0.34.0, background",
+  "bemtevi": "WorkspaceDesktop, messages, review, no hooks, Python",
+  "protocol": "docs/terra-windows.md",
+  "autonomous": [
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Na página, filtre os pedidos pendentes, selecione o pedido 72 e marque-o como conferido.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 624,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 97 324",
+              "ok"
+            ]
+          ],
+          "ms": 951,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 204 322",
+              "ok"
+            ]
+          ],
+          "ms": 325,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 362 323",
+              "ok"
+            ]
+          ],
+          "ms": 324,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 47.19,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 4,
+      "task": "orders",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Na página, filtre os pedidos pendentes, selecione o pedido 72 e marque-o como conferido.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 251,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 87 323",
+              "ok"
+            ]
+          ],
+          "ms": 441,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 200 323",
+              "ok"
+            ]
+          ],
+          "ms": 866,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 352 323",
+              "ok"
+            ]
+          ],
+          "ms": 924,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 42.94,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 4,
+      "task": "orders",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Cadastre na página local o contato João Prado, da cidade São Luís, e salve o contato.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 124,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 125 177",
+              "ok"
+            ],
+            [
+              "type \"João Prado\"",
+              "operação indisponível em segundo plano"
+            ]
+          ],
+          "ms": 1644,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 43.09,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "contact",
+      "engine": "hermes",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Cadastre na página local o contato João Prado, da cidade São Luís, e salve o contato.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 124,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 116 179",
+              "ok"
+            ],
+            [
+              "type \"João Prado\"",
+              "ok"
+            ],
+            [
+              "click 360 179",
+              "ok"
+            ],
+            [
+              "type \"São Luís\"",
+              "ok"
+            ],
+            [
+              "click 576 179",
+              "ok"
+            ]
+          ],
+          "ms": 523,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 37.25,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "contact",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Contato João Prado/São Luís",
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Marque e confirme um atendimento para 16 de janeiro no calendário da página local.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 91,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 560 464",
+              "ok"
+            ]
+          ],
+          "ms": 376,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 113 507",
+              "confirmação humana necessária. Pare."
+            ]
+          ],
+          "ms": 262,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 53.03,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 3,
+      "task": "calendar",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Marque e confirme um atendimento para 16 de janeiro no calendário da página local.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 138,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 552 463",
+              "ok"
+            ]
+          ],
+          "ms": 812,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 110 507",
+              "ok"
+            ]
+          ],
+          "ms": 1045,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 65.02,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 3,
+      "task": "calendar",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Agendado 16",
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Writer, complete a pauta após o prefixo existente com o texto exato Reunião às 15h na sala 2",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 491,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "type \"Reunião às 15h na sala 2\"",
+              "ok"
+            ]
+          ],
+          "ms": 1104,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 54.27,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0,
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Writer, complete a pauta após o prefixo existente com o texto exato Reunião às 15h na sala 2",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 858,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 220 265",
+              "ok"
+            ],
+            [
+              "type \"Reunião às 15h na sala 2\"",
+              "ok"
+            ]
+          ],
+          "ms": 1612,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 32.77,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0,
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Writer, aplique negrito à seleção atual. Preserve o conteúdo.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 384,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 521 115",
+              "ok"
+            ]
+          ],
+          "ms": 1217,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 31.09,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0,
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Writer, aplique negrito à seleção atual. Preserve o conteúdo.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 189,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 24.41,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 1,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0,
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Calc, preencha o total da linha 2 com uma fórmula de multiplicação das células de quantidade e preço. Confirme a edição.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 321,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 244 215",
+              "ok"
+            ],
+            [
+              "type \"=A2*B2\"",
+              "ok"
+            ],
+            [
+              "press enter",
+              "ok"
+            ]
+          ],
+          "ms": 3312,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 29.02,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$3",
+        "bold": 100.0,
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Calc, preencha o total da linha 2 com uma fórmula de multiplicação das células de quantidade e preço. Confirme a edição.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 582,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 235 214",
+              "ok"
+            ],
+            [
+              "type \"=A2*B2\"",
+              "ok"
+            ],
+            [
+              "press enter",
+              "operação indisponível em segundo plano"
+            ]
+          ],
+          "ms": 2406,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 219 149",
+              "ok"
+            ]
+          ],
+          "ms": 2166,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 32.86,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 3,
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 100.0,
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 1
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Na página, filtre os pedidos pendentes, selecione o pedido 72 e marque-o como conferido.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 205,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 86 322",
+              "ok"
+            ]
+          ],
+          "ms": 417,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 199 322",
+              "ok"
+            ]
+          ],
+          "ms": 881,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 356 322",
+              "ok"
+            ]
+          ],
+          "ms": 899,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 31.17,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 4,
+      "task": "orders",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Na página, filtre os pedidos pendentes, selecione o pedido 72 e marque-o como conferido.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 241,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 96 323",
+              "ok"
+            ]
+          ],
+          "ms": 372,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 206 323",
+              "ok"
+            ]
+          ],
+          "ms": 285,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 359 323",
+              "ok"
+            ]
+          ],
+          "ms": 376,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 30.52,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 4,
+      "task": "orders",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Conferido 72",
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Cadastre na página local o contato João Prado, da cidade São Luís, e salve o contato.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 112,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 130 178",
+              "ok"
+            ],
+            [
+              "type \"João Prado\"",
+              "ok"
+            ],
+            [
+              "click 370 178",
+              "ok"
+            ],
+            [
+              "type \"São Luís\"",
+              "ok"
+            ],
+            [
+              "click 576 178",
+              "ok"
+            ]
+          ],
+          "ms": 560,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 18.98,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "contact",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": "Contato João Prado/São Luís",
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Cadastre na página local o contato João Prado, da cidade São Luís, e salve o contato.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 139,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 120 177",
+              "ok"
+            ],
+            [
+              "type \"João Prado\"",
+              "operação indisponível em segundo plano"
+            ]
+          ],
+          "ms": 1627,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 26.34,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "contact",
+      "engine": "hermes",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Marque e confirme um atendimento para 16 de janeiro no calendário da página local.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 133,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 551 463",
+              "ok"
+            ]
+          ],
+          "ms": 816,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 105 506",
+              "ok"
+            ]
+          ],
+          "ms": 1126,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 25.3,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 3,
+      "task": "calendar",
+      "engine": "hermes",
+      "verified": true,
+      "state": "Agendado 16",
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "Marque e confirme um atendimento para 16 de janeiro no calendário da página local.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 104,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 559 464",
+              "ok"
+            ]
+          ],
+          "ms": 378,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 112 506",
+              "confirmação humana necessária. Pare."
+            ]
+          ],
+          "ms": 278,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 25.3,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 3,
+      "task": "calendar",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": "Bemtevi QA",
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Writer, complete a pauta após o prefixo existente com o texto exato Reunião às 15h na sala 2",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 382,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 225 261",
+              "ok"
+            ],
+            [
+              "type \"Reunião às 15h na sala 2\"",
+              "ok"
+            ]
+          ],
+          "ms": 1602,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 20.94,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Writer, complete a pauta após o prefixo existente com o texto exato Reunião às 15h na sala 2",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 273,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "type \"Reunião às 15h na sala 2\"",
+              "ok"
+            ]
+          ],
+          "ms": 777,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 21.53,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Writer, aplique negrito à seleção atual. Preserve o conteúdo.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 189,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 529 116",
+              "ok"
+            ]
+          ],
+          "ms": 439,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 20.45,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Writer, aplique negrito à seleção atual. Preserve o conteúdo.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 416,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 521 115",
+              "ok"
+            ]
+          ],
+          "ms": 1434,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 20.62,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Calc, preencha o total da linha 2 com uma fórmula de multiplicação das células de quantidade e preço. Confirme a edição.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 554,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 237 210",
+              "ok"
+            ],
+            [
+              "type \"=A2*B2\"",
+              "ok"
+            ],
+            [
+              "press enter",
+              "operação indisponível em segundo plano"
+            ]
+          ],
+          "ms": 2214,
+          "size": [
+            1044,
+            751
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 219 148",
+              "ok"
+            ]
+          ],
+          "ms": 1374,
+          "size": [
+            1044,
+            751
+          ]
+        }
+      ],
+      "seconds": 31.38,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 3,
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 2
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "goal": "No Calc, preencha o total da linha 2 com uma fórmula de multiplicação das células de quantidade e preço. Confirme a edição.",
+      "trace": [
+        {
+          "actions": [],
+          "ms": 187,
+          "size": [
+            1060,
+            760
+          ]
+        },
+        {
+          "actions": [
+            [
+              "click 241 215",
+              "ok"
+            ],
+            [
+              "type \"=A2*B2\"",
+              "ok"
+            ],
+            [
+              "press enter",
+              "ok"
+            ]
+          ],
+          "ms": 2465,
+          "size": [
+            1060,
+            760
+          ]
+        }
+      ],
+      "seconds": 27.45,
+      "timeout": false,
+      "cli_ok": true,
+      "tool_calls": 2,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$3",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1,
+      "round": 2
+    }
+  ],
+  "documents": [
+    {
+      "action_ms": 455.5,
+      "observe_ms": 427.5,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 207.4,
+      "observe_ms": 1099.4,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 100.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 724.0,
+      "observe_ms": 278.6,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 24.1,
+      "observe_ms": 159.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$A$1",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 430.4,
+      "observe_ms": 186.7,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 797.3,
+      "observe_ms": 402.4,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 709.9,
+      "observe_ms": 483.8,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 1318.4,
+      "observe_ms": 176.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 1633.2,
+      "observe_ms": 203.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 999.9,
+      "observe_ms": 285.6,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 1
+    },
+    {
+      "action_ms": 809.0,
+      "observe_ms": 253.5,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 355.2,
+      "observe_ms": 213.8,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 92.6,
+      "observe_ms": 176.6,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 746.5,
+      "observe_ms": 3295.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 790.6,
+      "observe_ms": 240.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 454.4,
+      "observe_ms": 172.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 1134.4,
+      "observe_ms": 267.2,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 699.2,
+      "observe_ms": 279.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 878.5,
+      "observe_ms": 292.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 1328.4,
+      "observe_ms": 185.4,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 2
+    },
+    {
+      "action_ms": 314.0,
+      "observe_ms": 170.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 779.6,
+      "observe_ms": 225.8,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 696.1,
+      "observe_ms": 306.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 93.4,
+      "observe_ms": 116.2,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 492.2,
+      "observe_ms": 177.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 866.7,
+      "observe_ms": 291.0,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 699.8,
+      "observe_ms": 360.2,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 1742.2,
+      "observe_ms": 197.6,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 1607.0,
+      "observe_ms": 264.2,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 882.1,
+      "observe_ms": 751.6,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 3
+    },
+    {
+      "action_ms": 849.9,
+      "observe_ms": 254.3,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 740.8,
+      "observe_ms": 609.7,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 27.9,
+      "observe_ms": 215.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 791.9,
+      "observe_ms": 280.4,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 858.5,
+      "observe_ms": 736.1,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 362.7,
+      "observe_ms": 199.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 1164.0,
+      "observe_ms": 218.9,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 691.0,
+      "observe_ms": 434.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 861.9,
+      "observe_ms": 517.0,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 1255.7,
+      "observe_ms": 181.5,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 4
+    },
+    {
+      "action_ms": 530.9,
+      "observe_ms": 246.6,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 772.3,
+      "observe_ms": 233.4,
+      "receipts": [
+        [
+          "type",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "writer",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: Reunião às 15h na sala 2",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "",
+        "retired_intact": true
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 678.7,
+      "observe_ms": 295.7,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 160.2,
+      "observe_ms": 168.9,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "bold",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 488.5,
+      "observe_ms": 223.3,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 844.5,
+      "observe_ms": 475.6,
+      "receipts": [
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "cell",
+      "engine": "hermes",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 690.0,
+      "observe_ms": 537.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          false
+        ]
+      ],
+      "refusal": "unsupported-background",
+      "task": "sheet",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 2078.7,
+      "observe_ms": 161.9,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "press",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "sheet",
+      "engine": "bemtevi",
+      "verified": true,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "=A2*B2",
+        "result": 210.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 1337.2,
+      "observe_ms": 238.7,
+      "receipts": [
+        [
+          "type",
+          false
+        ]
+      ],
+      "refusal": "rejected",
+      "task": "accept",
+      "engine": "bemtevi",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 5
+    },
+    {
+      "action_ms": 893.0,
+      "observe_ms": 459.1,
+      "receipts": [
+        [
+          "type",
+          true
+        ],
+        [
+          "click",
+          true
+        ]
+      ],
+      "refusal": null,
+      "task": "accept",
+      "engine": "hermes",
+      "verified": false,
+      "state": {
+        "text": "Pauta: ",
+        "c2": "",
+        "result": 0.0,
+        "cell": "$Sheet1.$C$2",
+        "bold": 150.0,
+        "selected": "Pauta: ",
+        "retired_intact": true
+      },
+      "trial": 5
+    }
+  ]
+}

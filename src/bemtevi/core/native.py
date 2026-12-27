@@ -6,7 +6,8 @@ or `BEMTEVI_NATIVE=0`, every caller falls back to the pure-Python implementation
 
 Environment:
   BEMTEVI_NATIVE=auto|0|1     auto (default): use the core when found; 0: never; 1: require it
-  BEMTEVI_CORE / BEMTEVI_CORE_PATH   explicit path to bemtevi-core.exe
+  BEMTEVI_NATIVE_BIN         explicit path to bemtevi-core.exe (highest priority)
+  BEMTEVI_CORE / BEMTEVI_CORE_PATH   legacy explicit path aliases
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,28 @@ class NativeUnavailable(RuntimeError):
     pass
 
 
+class NativeCaptureError(RuntimeError):
+    """Typed failure from the native capture backend (core error, malformed header/blob)."""
+
+
+class NativeCaptureTimeout(NativeCaptureError):
+    """The native core did not answer a capture request within the timeout."""
+
+
+@dataclass(frozen=True)
+class CaptureFrame:
+    """One captured JPEG plus its image size and the physical screen rect it represents."""
+
+    jpeg: bytes
+    width: int
+    height: int
+    capture: tuple[int, int, int, int]
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return (self.width, self.height)
+
+
 def native_mode() -> str:
     raw = str(os.environ.get("BEMTEVI_NATIVE", "auto") or "auto").strip().lower()
     if raw in ("0", "off", "false", "no", "never", "python"):
@@ -46,7 +70,7 @@ def native_mode() -> str:
 
 def find_core() -> Path | None:
     """Resolve the native core binary: env override → repo build → packaged wheel data → PATH."""
-    for env in ("BEMTEVI_CORE", "BEMTEVI_CORE_PATH"):
+    for env in ("BEMTEVI_NATIVE_BIN", "BEMTEVI_CORE", "BEMTEVI_CORE_PATH"):
         p = os.environ.get(env)
         if p:
             cand = Path(p).expanduser()
@@ -284,6 +308,25 @@ class NativeCore:
     def focus(self, hwnd: int) -> bool:
         return bool(self.request("focus", hwnd=int(hwnd), timeout=3.0).get("ok"))
 
+    def input_move(self, x: int, y: int) -> bool:
+        return bool(self.request("input_move", x=int(x), y=int(y), timeout=3.0).get("ok"))
+
+    def input_click(self, x: int, y: int, button: str = "left", count: int = 1) -> bool:
+        return bool(
+            self.request("input_click", x=int(x), y=int(y), button=button, count=int(count), timeout=3.0).get("ok")
+        )
+
+    def input_scroll(self, x: int, y: int, dx: int = 0, dy: int = 0) -> bool:
+        return bool(
+            self.request("input_scroll", x=int(x), y=int(y), dx=int(dx), dy=int(dy), timeout=3.0).get("ok")
+        )
+
+    def input_key(self, keys: str) -> bool:
+        return bool(self.request("input_key", keys=str(keys), timeout=3.0).get("ok"))
+
+    def input_type(self, text: str) -> bool:
+        return bool(self.request("input_type", text=str(text), timeout=5.0).get("ok"))
+
     def capture(
         self,
         monitor: dict[str, Any] | list[int] | tuple[int, ...],
@@ -311,6 +354,51 @@ class NativeCore:
         res = self.request("capture", timeout=6.0, **args)
         res["image"] = res.get("_blob") or b""
         return res
+
+    def capture_frame(
+        self,
+        monitor: dict[str, Any] | list[int] | tuple[int, ...],
+        crop: tuple[int, int, int, int] | None = None,
+        *,
+        max_width: int = 1280,
+        cursor: bool = True,
+        quality: int = 72,
+        timeout: float = 6.0,
+    ) -> CaptureFrame:
+        """Capture through the core and return a validated :class:`CaptureFrame`.
+
+        Raises :class:`NativeCaptureTimeout` on timeout, :class:`NativeCaptureError` on a
+        malformed/empty response and :class:`NativeUnavailable` when the core is not running.
+        """
+        if isinstance(monitor, dict):
+            mon = [int(monitor["left"]), int(monitor["top"]), int(monitor["width"]), int(monitor["height"])]
+        else:
+            mon = [int(v) for v in monitor]
+        args: dict[str, Any] = {
+            "monitor": mon, "max_width": int(max_width), "cursor": bool(cursor), "quality": int(quality),
+        }
+        if crop is not None:
+            args["crop"] = [int(v) for v in crop]
+        try:
+            res = self.request("capture", timeout=timeout, **args)
+        except TimeoutError as exc:
+            raise NativeCaptureTimeout(f"captura nativa estourou {timeout:.1f}s") from exc
+        blob = res.get("_blob") or b""
+        try:
+            width, height = int(res["image_w"]), int(res["image_h"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise NativeCaptureError("cabeçalho de captura sem image_w/image_h válidos") from exc
+        if not blob or width <= 0 or height <= 0:
+            raise NativeCaptureError(f"captura nativa vazia ({width}x{height}, {len(blob)} bytes)")
+        cap = res.get("capture") or mon
+        if not isinstance(cap, (list, tuple)) or len(cap) < 4:
+            raise NativeCaptureError("retângulo de captura inválido no cabeçalho")
+        return CaptureFrame(
+            jpeg=bytes(blob),
+            width=width,
+            height=height,
+            capture=(int(cap[0]), int(cap[1]), int(cap[2]), int(cap[3])),
+        )
 
     def uia(self, hwnd: int, *, max_elements: int = 140, budget_ms: int = 1100, max_depth: int = 8) -> list[dict[str, Any]]:
         res = self.request(
@@ -388,6 +476,14 @@ def get_native(auto_start: bool = True) -> NativeCore | None:
         return core
 
 
+def capture_frame(monitor, crop=None, **kwargs) -> CaptureFrame:
+    """One-shot capture through the process-wide core (raises NativeUnavailable if absent)."""
+    core = get_native()
+    if core is None:
+        raise NativeUnavailable("bemtevi-core indisponível")
+    return core.capture_frame(monitor, crop, **kwargs)
+
+
 def reset_native_for_tests(close: bool = True) -> None:
     """Drop the cached core so tests can switch BEMTEVI_NATIVE / BEMTEVI_CORE between cases."""
     global _INSTANCE, _DISABLED_REASON, _TRIED
@@ -439,6 +535,6 @@ def atexit_close() -> None:  # pragma: no cover - process teardown helper
 atexit.register(atexit_close)
 
 __all__ = [
-    "NativeCore", "NativeUnavailable", "find_core", "get_native", "native_mode", "native_status",
-    "reset_native_for_tests",
+    "CaptureFrame", "NativeCaptureError", "NativeCaptureTimeout", "NativeCore", "NativeUnavailable",
+    "capture_frame", "find_core", "get_native", "native_mode", "native_status", "reset_native_for_tests",
 ]

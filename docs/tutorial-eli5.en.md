@@ -7,7 +7,7 @@
 Imagine a **magic little bird** living inside your computer. Its name is **bem-te-vi** (a Brazilian bird whose name means “I saw you well”). It has:
 
 - 👀 **Eyes** — takes a photo of your screen when it needs one.
-- ✋ **Hands** — clicks, types, scrolls and presses shortcuts with its **own cursor**, without hijacking your mouse.
+- ✋ **Hands** — clicks, types and scrolls in the chosen window. If the app refuses the action, bemtevi stops.
 - 👂 **Ears** (optional) — hold a key and talk; it understands you.
 - 🛡️ **A seat belt** — before doing something risky (paying, deleting, sending a message), a pill appears and asks for your permission.
 
@@ -45,7 +45,13 @@ The **orb** is the bird peeking. The **pill** is the little notebook where you t
 
 ---
 
-## 3. Install in 4 steps (only once)
+## 3. Install
+
+**Windows x64 installer available locally?** Run it, open **Configurar o bemtevi**, then choose
+**Try without a key**. Skip the terminal steps. Start Menu shortcuts open the bar, setup and history.
+The [preview guide](windows-release.md) explains what is included.
+
+### Python alternative
 
 ### Step 0 — Open the terminal
 Press `Windows + X` and click **Terminal** (or **PowerShell**). A black/blue window opens where commands are typed. Paste each line below (right-click to paste) and press **Enter**.
@@ -60,13 +66,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 **Close the terminal window and open it again** (so it learns the new path). If it still says `uv` is not recognized, run `uv tool update-shell` and reopen the terminal.
 
 ### Step 2 — Install bemtevi
-Paste this line. It downloads the ready-made release (v0.20.2):
-
-```powershell
-uv tool install "https://github.com/BHHZIN/bemtevi/releases/download/v0.20.2/bemtevi-0.20.2-py3-none-any.whl"
-```
-
-Want the newest code from main instead?
+From an extracted source tree, use `uv tool install --python 3.12 .`. For the version on GitHub, use
 
 ```powershell
 uv tool install "bemtevi @ git+https://github.com/BHHZIN/bemtevi"
@@ -151,12 +151,12 @@ Examples:
 What happens:
 
 1. It **looks at the screen** (a photo).
-2. It **acts**: the little yellow cursor moves, clicks, types, scrolls.
+2. It **acts**: its little cursor moves, clicks, types, scrolls.
 3. It **looks again** to check, and keeps going until it is done.
 4. It **answers on screen**: text appears in the **caption** below the orb/pill, typed letter by letter, and **dark numbered bubbles** point at what matters.
-5. The **yellow cursor with a label** is **bemtevi’s own cursor**: it glides and clicks on screen (“click Save”, “typing”…). Your mouse stays free — the real pointer is only **borrowed** for an instant (and put back where it was) when an app refuses background clicks.
+5. The navy arrow shows where the agent is working. With the default settings your pointer stays free even if an action fails.
 
-**Important:** you can keep using your mouse while it acts — its cursor is separate. The **keyboard** is what pauses it now: if you type while it works, it pauses and hands control back to you. To go back to the old mode (always using the real pointer), run `bemtevi config set desktop.own_cursor false`.
+**Important:** you can keep using your mouse while it acts — its cursor is separate. Physical clicks, drag or wheel **on its monitor** (or typing) count as takeover: if you use mouse/keyboard there while it works, it pauses and hands control back to you. To go back to the old mode (always using the real pointer), run `bemtevi config set desktop.own_cursor false`.
 
 ---
 
@@ -192,8 +192,8 @@ In the big **Chat** window header there is a pill that says **`Fast`** (or `Norm
 
 Speed changes how the mouse glides, clicks, typing, scrolling and even the caption.
 
-### Own cursor (the yellow arrow)
-bemtevi has its **own cursor** (a yellow arrow tagged “bemtevi”): clicks, drags, scrolling and focusing fields use that cursor and **never move your mouse**. If an app refuses background clicks, it **borrows** the real pointer just for that click and puts it back where it was. Your keyboard stays yours: typing while it acts pauses the task and hands control back. To return to the classic mode, run `bemtevi config set desktop.own_cursor false`.
+### Own cursor (navy arrow with a yellow glow)
+The agent cursor uses window controls and messages to click, drag and type. If the app refuses, the batch stops, even on a single monitor. Opening or focusing an app may bring a window to the front. Check `bemtevi doctor --offline`. You can explicitly share physical input for one run with `--foreground` on the local CLI.
 
 ### Engine (the brain)
 The header also shows an engine pill (e.g. `OpenCode`). Click it and pick **OpenCode**, **Hermes**, **Claude Code** or **Dive**. Switch while bemtevi is idle.
@@ -250,7 +250,7 @@ It should **never** try to guess your password. If a password is needed, type it
 - **No bemtevi button in OpenCode Desktop**: click **Enable** on the plugin prompt; if it still doesn’t show, close and reopen OpenCode.
 - **No button in Hermes Desktop**: close and reopen Hermes Desktop after `bemtevi setup hermes --write`.
 - **Key/model error or “no answer”**: click the gear **⚙** in the chat bar (or run `bemtevi settings`, which opens inside the app) and check model/key; then `bemtevi doctor --ping` to test.
-- **Click failed with “interrupted action”, “background interrompido” or “cursor emprestado”**: the app did not accept the own-cursor click and bemtevi retried by borrowing the real pointer (returning it right after); if you typed in the middle, wait and ask again.
+- **Seeing “Physical input deferred”** means the app refused the background action. Check the target. To keep your mouse free, choose an accessible control or switch to Guide.
 - **Too slow or too fast**: switch `Fast` / `Normal` / `Slow` in the header pill.
 - **See everything it did**: run `bemtevi console`.
 - **General health check**: run `bemtevi doctor`.

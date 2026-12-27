@@ -276,6 +276,7 @@ pub fn encode_jpeg_bgr(bgr: &[u8], w: usize, h: usize, quality: u8) -> Result<Ve
 
 #[derive(Clone)]
 pub struct Capture {
+    pub backend: &'static str,
     pub jpeg: Vec<u8>,
     pub img_w: usize,
     pub img_h: usize,
@@ -293,6 +294,18 @@ pub fn capture(
     cursor: bool,
     quality: u8,
 ) -> Result<Capture, String> {
+    capture_with(mon, crop, max_width, cursor, quality, "gdi")
+}
+
+/// Like [`capture`], with a selectable capture backend ("gdi" or "wgc").
+pub fn capture_with(
+    mon: RectI,
+    crop: Option<[i32; 4]>,
+    max_width: u32,
+    cursor: bool,
+    quality: u8,
+    backend: &str,
+) -> Result<Capture, String> {
     let t0 = Instant::now();
     let (ml, mt, mw, mh) = (mon.l, mon.t, mon.w, mon.h);
     if mw <= 0 || mh <= 0 {
@@ -308,7 +321,12 @@ pub fn capture(
         }
         None => RectI { l: ml, t: mt, w: mw, h: mh },
     };
-    let bgra = grab_bgra(cap.l, cap.t, cap.w, cap.h)?;
+    let wgc = backend.eq_ignore_ascii_case("wgc");
+    let bgra = if wgc {
+        crate::wgc::grab_bgra((ml, mt, mw, mh), cap.l, cap.t, cap.w, cap.h)?
+    } else {
+        grab_bgra(cap.l, cap.t, cap.w, cap.h)?
+    };
     let (mut out_w, mut out_h) = (cap.w as usize, cap.h as usize);
     let mut scale = 1.0f64;
     let mut bgr;
@@ -334,6 +352,7 @@ pub fn capture(
     let jpeg = encode_jpeg_bgr(&bgr, out_w, out_h, quality)?;
     let enc_ms = t1.elapsed().as_secs_f64() * 1000.0;
     Ok(Capture {
+        backend: if wgc { "wgc" } else { "gdi" },
         jpeg,
         img_w: out_w,
         img_h: out_h,
@@ -449,6 +468,7 @@ pub fn capture_header(c: &Capture) -> Value {
         "capture_ms": (c.capture_ms * 100.0).round() / 100.0,
         "encode_ms": (c.encode_ms * 100.0).round() / 100.0,
         "jpeg_bytes": c.jpeg.len(),
+        "backend": c.backend,
     })
 }
 

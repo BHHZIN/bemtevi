@@ -3,13 +3,37 @@
 from __future__ import annotations
 
 import io
-import time
+import os
+import sys
+from functools import lru_cache
 
 from .native import get_native
+from .types import WindowInfo
 from .winapi import get_cursor_pos
 
 DEFAULT_MAX_WIDTH = 1280
 DEFAULT_JPEG_QUALITY = 72
+
+_NATIVE_CAPTURE_TRUTHY = ("1", "true", "yes", "on")
+
+
+@lru_cache(maxsize=1)
+def _native_capture_config() -> bool:
+    """`desktop.native_capture` from the user config (cached; False on any error)."""
+    try:
+        from ..config import Config
+
+        return bool(Config.load().get("desktop.native_capture", False))
+    except Exception:
+        return False
+
+
+def _native_capture_enabled() -> bool:
+    """Opt-in native capture: BEMTEVI_NATIVE_CAPTURE overrides `desktop.native_capture` (default off)."""
+    env = os.environ.get("BEMTEVI_NATIVE_CAPTURE")
+    if env is not None:
+        return str(env).strip().lower() in _NATIVE_CAPTURE_TRUTHY
+    return _native_capture_config()
 
 
 def _native_core():
@@ -24,6 +48,22 @@ def _mss_ctor():
     import mss
 
     return getattr(mss, "MSS", None) or mss.mss
+
+
+def cursor_position() -> tuple[int, int]:
+    """Physical pointer position: Win32 on Windows, Quartz on macOS, (0, 0) elsewhere.
+
+    The macOS framework import is lazy so this module keeps importing on Windows.
+    """
+    if sys.platform == "darwin":
+        try:
+            import Quartz  # type: ignore[import-not-found]
+
+            loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+            return (int(round(float(loc.x))), int(round(float(loc.y))))
+        except Exception:
+            return (0, 0)
+    return get_cursor_pos()
 
 
 def image_diff_score(jpeg_a: bytes | None, jpeg_b: bytes | None, size: tuple[int, int] = (96, 54)) -> float:
@@ -91,6 +131,59 @@ def monitor_for_rect(rect: tuple[int, int, int, int], monitors: list[dict] | Non
     return monitors[0]
 
 
+Rect = tuple[int, int, int, int]
+
+
+def _intersection(monitor: dict, crop: Rect) -> Rect | None:
+    x, y, w, h = crop
+    ml, mt = monitor["left"], monitor["top"]
+    left, top = max(x, ml), max(y, mt)
+    right = min(x + w, ml + monitor["width"])
+    bottom = min(y + h, mt + monitor["height"])
+    if left >= right or top >= bottom:
+        return None
+    return left, top, right - left, bottom - top
+
+
+def observation_region(
+    window: WindowInfo | None, monitors: list[dict], *, private: bool, target_hwnd: int | None
+) -> tuple[dict, Rect | None]:
+    """Never substitute the human's foreground or an invented display for a private target."""
+    rect = window.rect if window else (0, 0, 0, 0)
+    if private and (
+        not isinstance(rect, (tuple, list)) or len(rect) != 4 or not all(isinstance(v, int) for v in rect)
+    ):
+        raise RuntimeError("captura privada recusada: retângulo inválido")
+    l, t, r, b = rect
+    valid = r - l >= 80 and b - t >= 60
+    if not private:
+        return monitor_for_rect(rect if valid else (0, 0, 1, 1), monitors), None
+    if not window or not window.hwnd or (target_hwnd and window.hwnd != target_hwnd) or not valid:
+        raise RuntimeError("captura privada recusada: janela alvo ausente ou inválida")
+    visible = []
+    for monitor in monitors:
+        crop = _intersection(monitor, (l, t, r - l, b - t))
+        if crop:
+            visible.append((monitor, crop))
+    if not visible:
+        raise RuntimeError("captura privada recusada: janela fora dos monitores disponíveis")
+    return max(visible, key=lambda item: item[1][2] * item[1][3])
+
+
+def capture_geometry(monitor: dict, crop: Rect | None, max_width: int) -> tuple[tuple[int, int], Rect]:
+    """Use the same clipped coordinates and output dimensions with or without pixels."""
+    if crop is None:
+        region = (monitor["left"], monitor["top"], monitor["width"], monitor["height"])
+    else:
+        region = _intersection(monitor, crop)
+        if region is None:
+            raise RuntimeError("captura privada recusada: recorte vazio")
+    w, h = region[2:]
+    if 0 < max_width < w:
+        return (max_width, max(1, round(h * (max_width / w)))), region
+    return (w, h), region
+
+
 def _encode_jpeg(img, quality: int) -> bytes:
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=quality, optimize=True)
@@ -110,54 +203,49 @@ def capture_screen(
     Returns (jpeg_bytes, (image_w, image_h), capture_rect) where capture_rect is the
     physical screen rectangle (l,t,w,h) represented by the image.
     """
-    core = _native_core()
-    if core is not None:
-        try:
-            res = core.capture(
-                monitor, crop, max_width=int(max_width), cursor=bool(cursor), quality=int(quality)
-            )
-            cap = res.get("capture") or [monitor["left"], monitor["top"], monitor["width"], monitor["height"]]
-            return (
-                res.get("image") or res.get("_blob") or b"",
-                (int(res["image_w"]), int(res["image_h"])),
-                (int(cap[0]), int(cap[1]), int(cap[2]), int(cap[3])),
-            )
-        except Exception:
-            pass
+    size, capture_rect = capture_geometry(monitor, crop, max_width)
+    if _native_capture_enabled():
+        core = _native_core()
+        if core is not None:
+            try:
+                frame = core.capture_frame(
+                    monitor, capture_rect if crop is not None else None,
+                    max_width=int(max_width), cursor=bool(cursor), quality=int(quality)
+                )
+                if crop is None:
+                    return frame.jpeg, frame.size, frame.capture
+                if frame.capture == capture_rect and frame.size == size:
+                    from PIL import Image
+
+                    with Image.open(io.BytesIO(frame.jpeg)) as image:
+                        if image.format == "JPEG" and image.size == size:
+                            return frame.jpeg, size, capture_rect
+            except Exception:
+                pass
     from PIL import Image, ImageDraw
 
     ctor = _mss_ctor()
-    ml, mt, mw, mh = monitor["left"], monitor["top"], monitor["width"], monitor["height"]
-    t0 = time.perf_counter()
+    cl, ct, cw, ch = capture_rect
     with ctor() as sct:
-        shot = sct.grab({"left": ml, "top": mt, "width": mw, "height": mh})
+        shot = sct.grab({"left": cl, "top": ct, "width": cw, "height": ch})
+        if crop is not None and tuple(shot.size) != (cw, ch):
+            if sys.platform != "darwin" or tuple(shot.size) != (2 * cw, 2 * ch):
+                raise RuntimeError("captura privada recusada: escala inesperada")
         img = Image.frombytes("RGB", shot.size, shot.rgb)
-    # Crop box relative to the monitor.
-    if crop is not None:
-        cl, ct, cw, ch = crop
-        x0 = max(0, min(mw - 1, cl - ml))
-        y0 = max(0, min(mh - 1, ct - mt))
-        x1 = max(x0 + 1, min(mw, cl + cw - ml))
-        y1 = max(y0 + 1, min(mh, ct + ch - mt))
-        capture_rect = (ml + x0, mt + y0, x1 - x0, y1 - y0)
-        if (x0, y0, x1, y1) != (0, 0, mw, mh):
-            img = img.crop((x0, y0, x1, y1))
-    else:
-        capture_rect = (ml, mt, mw, mh)
-        x0 = y0 = 0
-
-    cw, ch = capture_rect[2], capture_rect[3]
-    scale = 1.0
-    if max_width and cw > max_width:
-        scale = max_width / cw
-        img = img.resize((max_width, max(1, round(ch * scale))), Image.Resampling.LANCZOS)
+    # Retina returns backing pixels for a region requested in points. Normalize
+    # private frames even when the logical window is smaller than max_width.
+    if img.size != size and (crop is not None or (max_width and cw > max_width)):
+        img = img.resize(size, Image.Resampling.LANCZOS)
 
     if cursor:
         try:
-            cx, cy = get_cursor_pos()
+            cx, cy = cursor_position()
             cl, ct = capture_rect[0], capture_rect[1]
-            ix = (cx - cl) * scale
-            iy = (cy - ct) * scale
+            # image pixels per capture unit: 1.0 on Windows, backing scale on Retina (mss is in points).
+            ratio_x = img.width / cw if cw else 1.0
+            ratio_y = img.height / ch if ch else ratio_x
+            ix = (cx - cl) * ratio_x
+            iy = (cy - ct) * ratio_y
             if -12 <= ix <= img.width + 12 and -12 <= iy <= img.height + 12:
                 draw = ImageDraw.Draw(img)
                 r = 11
@@ -170,5 +258,4 @@ def capture_screen(
             pass
 
     jpeg = _encode_jpeg(img, quality)
-    _ = t0
     return jpeg, (img.width, img.height), capture_rect

@@ -5,7 +5,9 @@
 // Both register the same bemtevi_* tools over one persistent `bemtevi mcp` bridge child, and both enforce
 // guide mode for /bemtevi-guia sessions.
 import { tool } from "@opencode-ai/plugin"
+import fs from "node:fs"
 import { BemteviMcp } from "./mcp-client.js"
+import { slimToolHistory } from "./context.js"
 
 const z = tool.schema
 const mcp = new BemteviMcp()
@@ -37,9 +39,9 @@ async function callMcp(name, args) {
 // Tool definitions (names, descriptions, JSON-schema for V2)
 // ---------------------------------------------------------------------------
 const OBSERVE_DESC =
-  "bemtevi: observa o desktop — screenshot do monitor ativo + janela em foco + elementos de UI Automation numerados (#N) com retângulos no espaço da imagem. Chame antes de agir e quando a tela mudar. Para pesquisar na web como uma pessoa: observe, depois use bemtevi_act com press ctrl+t, press ctrl+l, type \"termo\", press enter, wait 900."
+  "bemtevi: observa o desktop — screenshot do monitor ativo + janela em foco + elementos de UI Automation numerados (#N) com retângulos no espaço da imagem. Chame antes de agir e quando a tela mudar. Cada volta ao modelo custa segundos: depois de observar, já emende 2–6 comandos previsíveis no mesmo bemtevi_act. Para pesquisar na web como uma pessoa: observe, depois use bemtevi_act com press ctrl+t, press ctrl+l, type \"termo\", press enter, wait 900."
 const ACT_DESC =
-  'bemtevi: executa linhas de comando no desktop pela trava de segurança (ações de risco podem pedir confirmação física). Devolve resultado por comando + observação nova. Aja como uma pessoa no PC (estilo Skydive): pesquisar = press ctrl+t (nova aba), press ctrl+l, type "termo de busca", press enter, wait 900; depois observe e clique/role os resultados — nunca responda pesquisa de memória. Abrir site = press ctrl+l, type "url", press enter. Linhas: click #12 | click 640 360 | double #3 | right #3 | type #2 "olá" | type "texto" | press ctrl+s | scroll 640 360 0 3 | drag x1 y1 x2 y2 | focus "janela" | open "notepad" | wait 400 | callout #N "frase" | point/circle/highlight | say "..." | done "resumo" | fail "motivo". Use #N da última observação.'
+  'bemtevi: executa linhas de comando no desktop pela trava de segurança (ações de risco podem pedir confirmação física). Devolve resultado por comando + observação nova. REFLEXO RÁPIDO: agrupe 2–6 comandos previsíveis da mesma tela no mesmo bemtevi_act (ex.: click A, wait 250, click B, wait 250, press esc); use wait 200–500 ms (900–1200 ms só quando carregar de verdade). Aja como uma pessoa no PC (estilo Skydive): pesquisar = press ctrl+t (nova aba), press ctrl+l, type "termo de busca", press enter, wait 900; depois observe e clique/role os resultados — nunca responda pesquisa de memória. Abrir site = press ctrl+l, type "url", press enter. Linhas: click #12 | click 640 360 | double #3 | right #3 | type #2 "olá" | type "texto" | press ctrl+s | scroll 640 360 0 3 | drag x1 y1 x2 y2 | focus "janela" | open "notepad" | wait 400 | callout #N "frase" | point/circle/highlight | say "..." | done "resumo" | fail "motivo". Use #N da última observação. Escreva `say`, `callout`, `done` e a resposta final em linguagem simples (estilo ELI5): frase curta, palavras do dia a dia, 3–6 bullets no máximo.'
 const RUN_DESC =
   "bemtevi: inicia uma tarefa Dive em background (loop próprio: observar → planejar → política → executar), com voz/barge-in opcional. Devolve task_id; acompanhe com bemtevi_task_status. Comandos instantâneos simples rodam sem modelo."
 const STATUS_DESC = "bemtevi: status de uma tarefa Dive (task_id opcional: ativa ou a última)."
@@ -62,6 +64,8 @@ const TOOLS = [
       properties: {
         private: { ...BOOL, description: "capturar só a janela em foco (resto preto)" },
         include_image: { ...BOOL, description: "incluir screenshot JPEG (padrão true)" },
+        rebind: { ...BOOL, description: "mudar para a janela atual do usuário só quando ele pedir" },
+        since: { ...STR, description: "use start e depois o token snapshot para omitir imagens e elementos idênticos por 30 s" },
       },
       additionalProperties: false,
     },
@@ -76,6 +80,8 @@ const TOOLS = [
         mode: { ...STR, description: "dry-run | review | auto | guide (vazio = modo atual)" },
         private: BOOL,
         include_image: { ...BOOL, description: "incluir screenshot novo na resposta (padrão true)" },
+        rebind: { ...BOOL, description: "mudar para a janela atual do usuário só quando ele pedir" },
+        since: { ...STR, description: "use start e depois o token snapshot para omitir imagens e elementos idênticos por 30 s" },
         background: { ...BOOL, description: "agir sem mover o cursor físico (UIA + mensagens; best-effort)" },
       },
       required: ["commands"],
@@ -164,12 +170,16 @@ function v1Tools() {
     bemtevi_observe: v1Tool("bemtevi_observe", OBSERVE_DESC, {
       private: z.boolean().optional().describe("capturar só a janela em foco (resto preto)"),
       include_image: z.boolean().optional().describe("incluir screenshot JPEG (padrão true)"),
+      rebind: z.boolean().optional().describe("mudar para a janela atual do usuário só quando ele pedir"),
+      since: z.string().optional().describe("use start e depois o token snapshot para omitir imagens e elementos idênticos por 30 s"),
     }),
     bemtevi_act: v1Tool("bemtevi_act", ACT_DESC, {
       commands: z.string().describe("linhas de comando, uma por linha"),
       mode: z.string().optional().describe("dry-run | review | auto | guide (vazio = modo atual)"),
       private: z.boolean().optional(),
       include_image: z.boolean().optional().describe("incluir screenshot novo na resposta (padrão true)"),
+      rebind: z.boolean().optional().describe("mudar para a janela atual do usuário só quando ele pedir"),
+      since: z.string().optional().describe("use start e depois o token snapshot para omitir imagens e elementos idênticos por 30 s"),
       background: z.boolean().optional().describe("agir sem mover o cursor físico (UIA + mensagens; best-effort)"),
     }),
     bemtevi_run_task: v1Tool("bemtevi_run_task", RUN_DESC, {
@@ -259,6 +269,20 @@ export default {
     mcp.ensure().catch(() => {})
     return {
       tool: v1Tools(),
+      // Slim old tool history right before each model call so long tasks keep fast reflexes.
+      "experimental.chat.messages.transform": async (_input, output) => {
+        try {
+          const stats = slimToolHistory(output && output.messages)
+          const dbg = String(process.env.BEMTEVI_CONTEXT_DEBUG || "")
+          if (dbg) {
+            try {
+              fs.appendFileSync(dbg, `${JSON.stringify({ ts: Date.now(), ...stats })}\n`)
+            } catch {}
+          }
+        } catch {
+          // best-effort: never break a prompt because of context slimming
+        }
+      },
       "command.execute.before": async (input) => {
         const mode = parseCommandMode(input && input.command)
         if (mode === "guide") guideSessions.add(input.sessionID)

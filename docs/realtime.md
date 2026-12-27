@@ -1,5 +1,11 @@
 # Motor Live (realtime)
 
+Na prévia 0.24, o Live privado desativa vídeo e preserva a observação textual privada da janela.
+Durante uma pausa, nenhuma nova ação é iniciada. O controlador descarta comandos pendentes e exige
+nova instrução após falha ou recusa. Confira no aplicativo se uma operação teve efeito parcial.
+O texto de `type` é omitido dos resultados e eventos do lote. Transcrições de voz e imagens em
+modo público continuam sujeitas ao processamento do provedor.
+
 O quarto motor do popup (`bemtevi popup --engine live`) troca o ciclo "tira screenshot → pensa → escreve linhas"
 por uma sessão **WebSocket bidirecional** com um modelo realtime: o microfone é transmitido em fluxo contínuo
 (PCM16), imagens da tela vão em ~1 fps e o modelo responde com **voz** e **chamadas de função** (`observe_screen` e
@@ -68,7 +74,7 @@ bemtevi popup                                            # e clique em "Live" na
 - Ao conectar, a pílula mostra `ao vivo — fale ou digite (■ parar encerra)` e você pode simplesmente falar (VAD do
   servidor) ou digitar no popup; `■ parar`/`Esc`/“parar” encerram a sessão.
 - O chat mostra transcrições do usuário (`🎤`) e do assistente em streaming, além de chips de ações executadas
-  (`› click #3 · ok`) e balões verdes de `callout` na tela.
+  (`› click #3 · ok`) e callouts (balões escuros numerados) na tela.
 - **Barge-in**: o VAD do provedor interrompe a fala do modelo (`interrupted` limpa a fila de áudio local) e publica
   `interrompido — ouvindo…` na pílula.
 - A confirmação de ações de risco é a mesma cápsula âncora do alvo (Enter/Esc, botões ou voz “sim”/“não”).

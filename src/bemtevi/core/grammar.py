@@ -146,6 +146,15 @@ def parse_line(line: str) -> Command:
             cmd_args.update({"button": button, "count": count})
         return Command(kind, cmd_args, cleaned)
 
+    if head == "stroke":
+        if not 4 <= len(args) <= 2048 or len(args) % 2:
+            raise CommandParseError("stroke exige de 2 a 1024 pares X Y")
+        points = [(_int(x, "x"), _int(y, "y")) for x, y in zip(args[::2], args[1::2], strict=True)]
+        return Command("drag", {
+            "x1": points[0][0], "y1": points[0][1], "x2": points[-1][0], "y2": points[-1][1],
+            "via": points[1:-1],
+        }, cleaned)
+
     if head == "drag":
         need(4)
         return Command(

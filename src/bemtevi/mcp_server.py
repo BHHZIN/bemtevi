@@ -3,19 +3,26 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 import os
-import re
 import threading
+import time
+from contextlib import contextmanager
 from typing import Any
 
 from mcp import types as mcp_types
 
 from .app_ui import APP_URI, BEMTEVI_APP_HTML
+from .config import runs_dir
 from .core import speed as speed_mod
+from .core.affinity import TargetUnavailable
+from .core.delta import ObservationDelta
+from .core.documents import document_context
 from .core.executor import progress_text
 from .core.grammar import parse_line
-from .core.policy import mode_from_str
+from .core.journal import new_run
+from .core.policy import ANNOTATION_KINDS, mode_from_str
 from .core.types import CommandParseError, Mode
 from .runtime import Runtime
 
@@ -25,10 +32,13 @@ MCP_INSTRUCTIONS = (
     "Act like a person using the PC, Skydive-style: for web searches open a new tab (press ctrl+t), focus the "
     "address bar (press ctrl+l), type the query and press enter, wait, observe and click/scroll the results — never "
     "answer searches from memory or webfetch. Always call bemtevi_observe before bemtevi_act, prefer element "
-    "references (#N) over pixel coordinates, keep batches short (2-6 commands, waits 200-900 ms) — each bemtevi_act "
-    "already returns a fresh observation. When the user wants the bemtevi button/app inside an MCP-Apps Desktop "
-    "(OpenCode Desktop), call bemtevi_app: it renders an interactive card with buttons that control the floating "
-    "bemtevi bar."
+    "references (#N) over pixel coordinates. FAST REFLEXES: every model turn costs seconds, so chain 2-6 predictable "
+    "commands in one bemtevi_act (e.g. click A, wait 250, click B, wait 250, press esc) with short waits (200-500 ms; "
+    "900-1200 ms only when something really loads) — each bemtevi_act already returns a fresh observation. Write "
+    "say/callout/done and the final reply in plain, simple language (ELI5 style): answer first, everyday words, "
+    "3-6 short bullets at most, end with the next step. When the user wants the bemtevi button/app inside an "
+    "MCP-Apps Desktop (OpenCode Desktop), call bemtevi_app: it renders an interactive card with buttons that control "
+    "the floating bemtevi bar."
 )
 
 
@@ -48,7 +58,7 @@ def _image_content(obs, text: str) -> list[Any]:
 
 
 def popup_tool_action(action: str = "show", message: str = "") -> str:
-    """Control the floating bemtevi bar from MCP (show/hide/toggle/new/ask/status). Returns JSON text."""
+    """Control the floating bar. Only publish the state needed by the MCP surface."""
     act = str(action or "show").strip().lower() or "show"
     msg = str(message or "").strip()
     try:
@@ -76,9 +86,14 @@ def popup_tool_action(action: str = "show", message: str = "") -> str:
             return _reply(ok, "bemtevi: popup aberto" if ok else reply)
         if act == "new":
             ok, reply = popup_control("new")
+            if not ok and reply.startswith("err "):
+                return _reply(False, "A barra não pôde iniciar uma conversa. Confira a tarefa ativa.")
             if not ok:
                 ok, reply = ensure_popup(show=True, quiet=True)
             return _reply(ok, "bemtevi: nova conversa" if ok else reply)
+        if act == "stop":
+            ok, _ = popup_control("stop", timeout=3.0)
+            return _reply(ok, "Parada solicitada na barra." if ok else "Nenhuma parada confirmada pela barra.")
         if act in ("ask", "send"):
             if not msg:
                 return _reply(False, "message vazia")
@@ -90,8 +105,22 @@ def popup_tool_action(action: str = "show", message: str = "") -> str:
             return _reply(ok, "bemtevi: mensagem enviada ao app" if ok else reply)
         if act == "status":
             ok, reply = popup_control("status")
-            return _reply(ok, reply)
-        return _reply(False, "ação inválida (use show, hide, toggle, new, ask ou status)")
+            if not ok:
+                return _reply(False, "Barra indisponível.")
+            # The local IPC response also contains directories and profile names.
+            # Do not forward them to a host or model.
+            raw = dict(s.split("=", 1) for s in reply.partition(" cwd=")[0].split() if "=" in s)
+            fields = {}
+            if raw.get("engine") in ("dive", "opencode", "hermes", "codex", "claude-code", "live"):
+                fields["engine"] = raw["engine"]
+            if raw.get("mode") in {m.value for m in Mode}:
+                fields["mode"] = raw["mode"]
+            for name in ("busy", "expanded", "mini"):
+                if raw.get(name) in ("0", "1", "False", "True"):
+                    fields[name] = raw[name] in ("1", "True")
+            detail = " ".join(["ok", *(f"{key}={raw[key]}" for key in fields)])
+            return json.dumps({"ok": True, "detail": detail, **fields}, ensure_ascii=False)
+        return _reply(False, "ação inválida (use show, hide, toggle, new, ask, stop ou status)")
     except Exception as exc:
         return _reply(False, f"{type(exc).__name__}: {exc}")
 
@@ -160,14 +189,14 @@ def build_apps_extension():
     return apps
 
 
-def build_server(runtime: Runtime):
+def build_server(runtime: Runtime, *, client_mode: Mode | None = None):
     try:
         from mcp.server.mcpserver import MCPServer  # mcp >= 2
     except Exception:  # pragma: no cover - mcp 1.x
         from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
 
     cfg = runtime.config
-    apps_ext = build_apps_extension()
+    apps_ext = build_apps_extension() if client_mode is None else None
     if apps_ext is not None:
         try:
             srv = MCPServer("bemtevi", instructions=MCP_INSTRUCTIONS, extensions=[apps_ext])
@@ -176,40 +205,148 @@ def build_server(runtime: Runtime):
     else:
         srv = MCPServer("bemtevi", instructions=MCP_INSTRUCTIONS)
 
+    desktop_lock = threading.Lock()
+    # An inferred list[Any] output schema mirrors the entire base64 screenshot
+    # into structuredContent. All clients receive the canonical MCP content list.
+    media_options = {"structured_output": False} if "structured_output" in inspect.signature(srv.tool).parameters else {}
+    delta = ObservationDelta()
+    batch_stop = threading.Event()
+    batch_active = threading.Event()
+    # Bind references to the last view actually presented to this MCP client.
+    # Do not keep screenshots, text input values or frames for other windows.
+    presented = {}
+    presented_document = None
+
+    def remember_controls(obs):
+        nonlocal presented_document
+        bound = obs.pinned or getattr(runtime, "isolated", False) or (obs.foreground and obs.foreground.class_name == "SALFRAME")
+        presented_document = document_context(obs) if bound else None
+        if getattr(runtime, "isolated", False):
+            presented.clear()
+            presented.update((e.id, e) for e in obs.elements)
+
+    @contextmanager
+    def _desktop_slot():
+        # Never queue actions behind another caller: their observations would be stale.
+        if not desktop_lock.acquire(blocking=False):
+            yield "bemtevi ocupado com outro lote. Observe novamente antes de agir."
+            return
+        try:
+            if runtime.active_task() is not None:
+                yield "Há uma tarefa Dive ativa. Aguarde ou use bemtevi_stop."
+            else:
+                yield None
+        finally:
+            desktop_lock.release()
+
     def _mode(mode: str | None) -> Mode:
-        return mode_from_str(mode or getattr(runtime, "mode_override", None) or cfg.get("safety.mode"), Mode.REVIEW)
+        current = client_mode or mode_from_str(getattr(runtime, "mode_override", None) or cfg.get("safety.mode"), Mode.REVIEW)
+        if not mode:
+            return current
+        requested = Mode(mode.strip().lower())
+        if client_mode == Mode.REVIEW and requested == Mode.AUTO:
+            return Mode.REVIEW
+        if current in (Mode.GUIDE, Mode.DRY_RUN) and requested not in (Mode.GUIDE, Mode.DRY_RUN):
+            return current
+        return requested
 
     def _observe(private: bool = False, include_image: bool = True, include_elements: bool = True):
-        return runtime.desktop.observe(
+        kw = dict(
             private=bool(private) or bool(cfg.get("safety.private", False)),
             include_image=include_image,
             include_elements=include_elements,
             max_width=int(cfg.get("capture.max_width", 1280)),
             max_elements=int(cfg.get("capture.max_elements", 120)),
         )
+        observe_fn = getattr(runtime, "observe", None)
+        if callable(observe_fn):
+            return observe_fn(**kw)
+        return runtime.desktop.observe(**kw)
 
     @srv.tool(
         name="bemtevi_observe",
+        **media_options,
         description=(
-            "Observe the desktop: returns a screenshot of the active monitor (or only the focused window with "
+            "Observe the agent's monitor: returns a screenshot (or only the focused window with "
             "private=true) plus the foreground window and numbered UI Automation elements (#N) with their image-space "
-            "rectangles. Call this before acting and whenever the screen changes."
+            "rectangles. Call this before acting and whenever the screen changes. The agent stays pinned to its "
+            "monitor/window while the human uses another monitor; pass rebind=true to follow the human's current "
+            "foreground window instead. Use since='start' to get a snapshot token, then since=<token> to omit "
+            "unchanged elements and identical images for 30 seconds. Omit since for a full observation."
         ),
     )
-    def bemtevi_observe(private: bool = False, include_image: bool = True) -> list[Any]:
-        obs = _observe(private=private, include_image=include_image)
-        text = (
-            obs.text_summary()
-            + "\n\nNext: call bemtevi_act with command lines like `click #3` or `type \"olá\"`."
-            + " To search the web like a person: `press ctrl+t`, `press ctrl+l`, `type \"termo\"`, `press enter`, `wait 900`."
+    def bemtevi_observe(
+        private: bool = False, include_image: bool = True, rebind: bool = False, since: str = "",
+    ) -> list[Any]:
+        if rebind and getattr(runtime, "isolated", False):
+            return [_text("DENIED: sessão vinculada a uma janela na segunda tela. Não use rebind.")]
+        if getattr(runtime, "isolated", False):
+            with _desktop_slot() as busy:
+                if busy:
+                    return [_text(f"DENIED: {busy}")]
+                try:
+                    obs = _observe(private=True, include_image=include_image)
+                except TargetUnavailable as exc:
+                    return [_text(f"DENIED: {exc}")]
+                remember_controls(obs)
+        elif rebind:
+            with _desktop_slot() as busy:
+                if busy:
+                    return [_text(f"DENIED: {busy}")]
+                runtime.rebind_affinity("rebind")
+                obs = _observe(private=private, include_image=include_image)
+        else:
+            try:
+                obs = _observe(private=private, include_image=include_image)
+            except TargetUnavailable as exc:
+                return [_text(f"DENIED: {exc}")]
+        if not getattr(runtime, "isolated", False):
+            remember_controls(obs)
+        pin_hint = ""
+        try:
+            human = getattr(obs, "human_foreground", None)
+            if (
+                getattr(obs, "pinned", False)
+                and human is not None
+                and obs.foreground is not None
+                and int(human.hwnd) != int(obs.foreground.hwnd)
+            ):
+                pin_hint = (
+                    " Monitor affinity: you stay on this window/monitor while the human uses another monitor; "
+                    "call bemtevi_observe(rebind=true) or focus \"title\" to move."
+                )
+        except Exception:
+            pin_hint = ""
+        legacy_hint = os.environ.get("BEMTEVI_LEGACY_HINTS") == "1"  # A/B benchmarks (v0.20.2 wording)
+        search_hint = (
+            " To search the web like a person: `press ctrl+t`, `press ctrl+l`, `type \"termo\"`, `press enter`, `wait 900`."
         )
-        return _image_content(obs, text)
+        if getattr(runtime, "isolated", False):
+            search_hint = ""
+            pin_hint = (
+                " Bound window only. Do not open dialogs or switch focus. "
+                "If a dialog blocks the window stop and wait for the operator. "
+                "If a control moved, observe again before selecting a fresh reference."
+            )
+        response, summary = delta.render(obs, since, rebind=rebind)
+        text = (
+            summary
+            + "\n\nNext: call bemtevi_act with command lines like `click #3` or `type \"olá\"`."
+            + ("" if legacy_hint else " Chain 2-6 predictable commands per call (short waits 200-500 ms; 900-1200 ms only when something loads).")
+            + search_hint
+            + pin_hint
+        )
+        return _image_content(response, text)
 
     @srv.tool(
         name="bemtevi_act",
+        **media_options,
         description=(
             "Execute command lines on the desktop through the safety gate (risky actions may show a confirmation "
-            "pill to the human). Search like a person (Skydive-style): press ctrl+t (new tab), press ctrl+l "
+            "pill to the human). FAST REFLEXES: every model turn costs seconds, so chain 2-6 predictable commands "
+            "in one call (ex.: click A / wait 250 / click B / wait 250 / press esc) with short waits (200-500 ms; "
+            "900-1200 ms only when the page/app really loads) — each call already returns a fresh observation. "
+            "Search like a person (Skydive-style): press ctrl+t (new tab), press ctrl+l "
             "(address bar), type \"termo\", press enter, wait 900 — then observe/click/scroll the results; never "
             "answer web searches from memory or webfetch. Pass one command per line, e.g.:\n"
             "click #12\n"
@@ -218,52 +355,136 @@ def build_server(runtime: Runtime):
             "scroll 640 360 0 3\n"
             "wait 400\n"
             "Commands: click X Y|#N [left|right|middle] [xN], double, right, move X Y, drag X1 Y1 X2 Y2, "
+            "stroke X1 Y1 X2 Y2 ... (continuous path, secondary touch workspace only), "
             "scroll X Y DX DY, type [\"text\"] | type #N \"text\", press ctrl+s, focus \"window title\", "
             "open \"notepad\", wait MS, say \"...\", point/circle/highlight/clear, done \"summary\", fail \"reason\". "
+            "Write say/callout/done and the final reply in plain, simple language (ELI5 style): answer first, "
+            "everyday words, 3-6 short bullets at most. "
             "Coordinates are screenshot pixels from the latest bemtevi_observe; prefer #N refs. background=true acts "
-            "without moving the physical cursor (UIA patterns + window messages; best-effort per app). Returns "
-            "per-command results and a fresh observation."
+            "via UIA and window messages. Keep the local cursor mode. A client cannot enable physical input "
+            "by passing background=false. If an application refuses background input, report it and stop. The agent "
+            "stays pinned to its monitor/window while the human uses another monitor; pass rebind=true to follow "
+            "the human's current foreground window. Maximum 24 commands. A failure, denial or human input stops "
+            "the batch. Inspect the returned observation before replanning. Never retry a denied action. "
+            "Optional since=<snapshot token> compresses only the response, never the safety checks."
         ),
     )
     def bemtevi_act(
-        commands: str, mode: str = "", private: bool = False, include_image: bool = True, background: bool | None = None
+        commands: str,
+        mode: str = "",
+        private: bool = False,
+        include_image: bool = True,
+        background: bool | None = None,
+        rebind: bool = False,
+        since: str = "",
     ) -> list[Any]:
-        use_mode = _mode(mode or None)
+        with _desktop_slot() as busy:
+            if busy:
+                return [_text(f"DENIED: {busy}")]
+            try:
+                requested = _mode(mode)
+            except ValueError:
+                return [_text("INVALIDO: use dry-run, review, auto ou guide.")]
+            if rebind and getattr(runtime, "isolated", False):
+                return [_text("DENIED: segunda tela vinculada localmente. Não é possível trocar o destino.")]
+            if background is False and runtime.executor.use_background():
+                return [_text("DENIED: cursor físico desativado localmente. Mantenha o cursor próprio.")]
+            batch_stop.clear()
+            runtime.executor.batch_stop = batch_stop
+            batch_active.set()
+            try:
+                return _execute_batch(commands, requested, private, include_image, background, rebind, since)
+            finally:
+                batch_active.clear()
+                runtime.executor.batch_stop = None
+
+    def _execute_batch(commands, use_mode, private, include_image, background, rebind, since):
         speed_mod.sync_from_disk(cfg)
-        lines = [ln.strip() for ln in str(commands or "").splitlines() if ln.strip()][:24]
+        lines = [ln.strip() for ln in str(commands or "").splitlines() if ln.strip()]
         if not lines:
             obs = _observe(private=private, include_image=False, include_elements=False)
             return _image_content(obs, "nenhum comando recebido")
-        # The UIA tree costs ~0.2-0.4 s per scan: only build it up-front when the batch references
-        # elements (#N); coordinate-only batches start from a ~1 ms lightweight observation.
-        needs_refs = any(re.search(r"#\d+", ln) for ln in lines)
-        obs = _observe(private=private, include_image=False, include_elements=needs_refs)
+        # Validate the full batch before posting input. Partial execution of a malformed
+        # batch can leave text or keystrokes aimed at the wrong app.
+        if len(lines) > 24:
+            return [_text("INVALIDO: máximo de 24 comandos por lote. Nenhum comando executado.")]
+        parsed = []
+        for number, raw in enumerate(lines, 1):
+            try:
+                parsed.append(parse_line(raw))
+            except CommandParseError:
+                return [_text(f"INVALIDO: linha {number}. Nenhum comando executado.")]
+        batch_t0 = time.perf_counter()
+        if rebind:
+            runtime.rebind_affinity("rebind")
+        # Coordinate clicks and drags also need labels for the risk check. Typing
+        # without a reference needs the focused field's password flag.
+        def needs_elements(items):
+            return bool(presented_document and presented_document[-1] is not None) or any(
+                "ref" in c.args or c.kind in {"click", "double", "right", "drag", "type", "press"} for c in items
+            )
+
+        try:
+            obs = _observe(private=private, include_image=False, include_elements=needs_elements(parsed))
+        except TargetUnavailable as exc:
+            return [_text(f"DENIED: {exc} Nenhum comando executado.")]
+        if (presented_document and not rebind and document_context(obs) != presented_document
+                and any(c.kind not in ANNOTATION_KINDS and c.kind not in {"focus", "open"} for c in parsed)):
+            return [_text("DENIED: janela, documento ou seleção mudou. Observe novamente. Nenhum comando executado.")]
+        if getattr(runtime, "isolated", False) and presented:
+            from .core.uia import same_target
+
+            for command in parsed:
+                if "ref" not in command.args or command.kind not in {"click", "right", "double", "type"}:
+                    continue
+                ref = command.args["ref"]
+                expected, live = presented.get(ref), obs.element(ref)
+                if expected is None or live is None or not same_target(expected, live):
+                    return [_text(f"DENIED: o controle #{ref} mudou. Observe a janela novamente. Nenhum comando executado.")]
         report: list[str] = []
         failed = 0
-        for idx, raw in enumerate(lines):
+        interrupted = False
+        attempted = 0
+        # No user goal, labels, screenshots or free-form arguments from an external
+        # agent. A batch is an audit trail, never a resumable task.
+        journal = new_run(runs_dir(), "MCP", {
+            "planner": "mcp", "mode": use_mode.value, "private": bool(obs.private or private),
+        })
+
+        def _human_activity_since_batch() -> bool:
             try:
-                cmd = parse_line(raw)
-            except CommandParseError as exc:
+                return bool(runtime.monitor.physical_activity_since(batch_t0))
+            except Exception:
+                return False
+
+        for idx, cmd in enumerate(parsed):
+            raw = lines[idx] if cmd.kind != "type" else "type [texto omitido]"
+            if batch_stop.is_set() or _human_activity_since_batch():
+                interrupted = True
+                remaining = len(lines) - idx
                 failed += 1
-                report.append(f"- {raw[:120]!r} -> INVALIDO: {exc}")
+                reason = "bemtevi_stop" if batch_stop.is_set() else "entrada física do usuário (clique/tecla)"
+                report.append(
+                    f"- interrompido: {reason} — "
+                    f"{remaining} comando(s) restante(s) cancelado(s)"
+                )
+                break
+            if cmd.kind not in ANNOTATION_KINDS:
                 try:
-                    runtime.hud.log(f"› {raw[:90]} · inválido", "chip_err")
-                except Exception:
-                    pass
-                continue
-            if cmd.kind not in ("say", "wait", "done", "fail", "point", "circle", "highlight", "callout", "clear"):
-                try:
-                    runtime.hud.status(f"bemtevi: {progress_text(cmd, obs)[:70]}", "working")
+                    progress = "digitando" if cmd.kind == "type" else progress_text(cmd, obs)
+                    runtime.hud.status(f"bemtevi: {progress[:70]}", "working")
                 except Exception:
                     pass
             decision, result = runtime.executor.execute(cmd, obs, use_mode, allow_confirm=True, background=background)
+            attempted += 1
             if result.dry_run:
-                state = f"dry-run ({result.detail})"
+                state = "dry-run (type)" if cmd.kind == "type" else f"dry-run ({result.detail})"
                 log_kind = "chip_warn"
             elif result.denied:
+                failed += 1
                 state = f"DENIED ({result.detail})"
                 log_kind = "chip_warn"
-            elif result.ok:
+            elif result.ok and cmd.kind != "fail":
                 state = f"ok {result.ms}ms" + (f" ({result.detail})" if result.detail else "")
                 log_kind = "chip_ok"
             else:
@@ -271,30 +492,82 @@ def build_server(runtime: Runtime):
                 state = f"FAILED ({result.detail})"
                 log_kind = "chip_err"
             report.append(f"- {raw[:160]!r} -> {state}")
-            if cmd.kind not in ("say", "done", "fail", "wait", "point", "circle", "highlight", "callout", "clear"):
+            try:
+                journal.add(
+                    "command", kind=cmd.kind, raw=cmd.kind,
+                    args={k: v for k, v in cmd.args.items() if k in {"ms", "dx", "dy", "ref"}},
+                    decision={"verdict": decision.verdict.value, "risk": decision.risk} if decision else {},
+                    action={
+                        "ok": result.ok and cmd.kind != "fail", "denied": result.denied,
+                        "dry_run": result.dry_run, "ms": result.ms,
+                    },
+                )
+            except OSError:
+                failed += 1
+                report.append("- FAILED: histórico indisponível. Lote encerrado. Confira a tela antes de continuar.")
+                break
+            if cmd.kind not in ANNOTATION_KINDS:
                 try:
                     runtime.hud.log(f"› {raw[:90]} · {state[:70]}", log_kind)
                 except Exception:
                     pass
-            # No blanket intermediate re-observation: commands in a batch resolve #N/coordinates
-            # against the observation the model just saw (the fresh one attached to the response).
-            # Exception: focus/open change the foreground window, so if a later line uses #N refs,
-            # refresh the observation+UIA tree once now so those refs resolve against the new window.
-            if cmd.kind in ("focus", "open") and any("#" in rest for rest in lines[idx + 1 :]):
+            remaining = len(parsed) - idx - 1
+            if not result.ok or result.denied or cmd.kind in ("done", "fail"):
+                if remaining:
+                    report.append(f"- {remaining} comando(s) restante(s) cancelado(s)")
+                break
+            # A failed refresh must never allow later actions to reuse the previous window.
+            later = parsed[idx + 1 :]
+            if not result.dry_run and cmd.kind in ("focus", "open") and any(
+                c.kind not in ANNOTATION_KINDS or "ref" in c.args for c in later
+            ):
+                target = result.target or {}
+                hwnd = target.get("hwnd")
+                if cmd.kind == "open" and (target.get("window_verified") is not True or not hwnd):
+                    failed += 1
+                    report.append(f"- FAILED: janela não confirmada. {remaining} comando(s) restante(s) cancelado(s)")
+                    break
                 try:
-                    obs = _observe(private=private, include_image=False, include_elements=True)
+                    obs = _observe(
+                        private=private, include_image=False, include_elements=needs_elements(later)
+                    )
+                    if not obs.foreground or (hwnd and obs.foreground.hwnd != hwnd):
+                        raise RuntimeError("janela mudou")
                 except Exception:
-                    pass
+                    failed += 1
+                    report.append(
+                        f"- FAILED: não foi possível observar a nova janela. {remaining} comando(s) restante(s) cancelado(s)"
+                    )
+                    break
+        interrupted = interrupted or batch_stop.is_set()
+        try:
+            journal.finish(
+                "stopped" if interrupted else "failed" if failed else "done",
+                summary=f"{attempted} de {len(lines)} comandos processados",
+                duration_ms=round((time.perf_counter() - batch_t0) * 1000),
+            )
+        except OSError:
+            report.append("- Histórico incompleto. Confira a tela antes de continuar.")
         try:
             runtime.hud.status(
-                f"bemtevi: {len(lines)} comando(s) — " + ("ok" if not failed else f"{failed} com falha/negada"),
+                f"bemtevi: {attempted}/{len(lines)} comando(s) — " + ("ok" if not failed else f"{failed} com falha/negada"),
                 "ok" if not failed else "error",
             )
         except Exception:
             pass
-        fresh = _observe(private=private, include_image=include_image)
-        text = "RESULTADOS:\n" + "\n".join(report) + "\n\nOBSERVAÇÃO ATUAL:\n" + fresh.text_summary()
-        return _image_content(fresh, text)
+        try:
+            fresh = _observe(private=private, include_image=include_image)
+        except TargetUnavailable as exc:
+            return [_text("RESULTADOS:\n" + "\n".join(report) + f"\n\n{exc} Confira os efeitos antes de continuar.")]
+        remember_controls(fresh)
+        response, summary = delta.render(fresh, since, rebind=rebind)
+        text = "RESULTADOS:\n" + "\n".join(report) + "\n\nOBSERVAÇÃO ATUAL:\n" + summary
+        return _image_content(response, text)
+
+    if client_mode is not None:
+        # A signed-in CLI is the planner. No secondary planner, mode switch,
+        # other client's controls, or arbitrary provider calls are exposed.
+        return srv
 
     @srv.tool(
         name="bemtevi_run_task",
@@ -310,19 +583,28 @@ def build_server(runtime: Runtime):
         text: str, mode: str = "", provider: str = "", decider: str = "", private: bool = False, max_turns: int = 0,
         background_mode: bool | None = None,
     ) -> str:
-        speed_mod.sync_from_disk(cfg)
-        res = runtime.run_goal(
-            text,
-            mode=_mode(mode or None),
-            planner=provider or None,
-            decider=decider or None,
-            private=True if private else None,
-            background=True,
-            use_instant=True,
-            interactive=False,
-            max_turns=max_turns or None,
-            background_mode=background_mode,
-        )
+        with _desktop_slot() as busy:
+            if busy:
+                return json.dumps({"status": "failed", "summary": busy}, ensure_ascii=False)
+            try:
+                requested = _mode(mode)
+            except ValueError:
+                return json.dumps({"status": "failed", "summary": "modo inválido"})
+            if background_mode is False and runtime.executor.use_background():
+                return json.dumps({"status": "failed", "summary": "Cursor físico desativado localmente."})
+            speed_mod.sync_from_disk(cfg)
+            res = runtime.run_goal(
+                text,
+                mode=requested,
+                planner=provider or None,
+                decider=decider or None,
+                private=True if private else None,
+                background=True,
+                use_instant=True,
+                interactive=False,
+                max_turns=max_turns or None,
+                background_mode=background_mode,
+            )
         return json.dumps(res, ensure_ascii=False)
 
     @srv.tool(name="bemtevi_task_status", description="Status of a Dive task (task_id optional: active or latest task).")
@@ -334,8 +616,11 @@ def build_server(runtime: Runtime):
 
     @srv.tool(name="bemtevi_stop", description="Stop the active Dive task (or the given task_id).")
     def bemtevi_stop(task_id: str = "") -> str:
+        stopping_batch = not task_id and batch_active.is_set()
+        if stopping_batch:
+            batch_stop.set()
         stopped = runtime.stop_active(task_id or None)
-        return json.dumps({"stopped": stopped})
+        return json.dumps({"stopped": stopped or stopping_batch})
 
     @srv.tool(name="bemtevi_set_mode", description="Switch the default safety mode: dry-run, review, auto or guide.")
     def bemtevi_set_mode(mode: str) -> str:
@@ -356,7 +641,7 @@ def build_server(runtime: Runtime):
             f"mode={getattr(runtime, 'mode_override', None) or cfg.get('safety.mode')}",
             "",
         ]
-        data = list_all_models(cfg, ["opencode-go", "ollama", "fake"], refresh=False)
+        data = list_all_models(cfg, refresh=False)
         for pid, entry in data.items():
             lines.append(f"[{pid}]" + (f" erro: {entry['error']}" if entry.get("error") else ""))
             for card in entry.get("models", []):
@@ -376,13 +661,35 @@ def build_server(runtime: Runtime):
         description=(
             "Control the floating bemtevi bar (the Skydive-style composer the human types into). action: "
             "'show' reveals or launches it, 'hide', 'toggle', 'new' resets the conversation, 'ask' sends "
-            "the optional message to the bar, 'status' reports whether it is running."
+            "the optional message to the bar, 'stop' requests a stop in the floating app, 'status' reports its state."
         ),
     )
     def bemtevi_popup(action: str = "show", message: str = "") -> str:
+        if getattr(runtime, "isolated", False) and action.strip().casefold() != "status":
+            return json.dumps({"ok": False, "detail": "A sessão de segunda tela não muda o foco da barra."})
         return popup_tool_action(action, message)
 
     return srv
+
+
+def _attach_pointer(rt: Runtime) -> None:
+    """Windows MCP clients can run without a reachable popup or Tk event loop."""
+    from .core.desktop import WindowsDesktop
+    from .core.workspace_pointer import WorkspacePointer
+
+    if (
+        isinstance(rt.desktop, WindowsDesktop)
+        and not rt.headless
+        and rt.config.get("hud.enabled", True)
+        and rt.executor._own_cursor()
+        and rt.executor._overlay_cursor_mode() not in ("off", "none", "0", "false", "")
+        and rt.desktop.mcp_pointer is None
+    ):
+        try:
+            ttl = float(rt.config.get("overlay.cursor_ttl_s", 3) or 3)
+        except (TypeError, ValueError):
+            ttl = 3.0
+        rt.desktop.mcp_pointer = WorkspacePointer(ttl=max(3.0, ttl))
 
 
 def run_mcp(
@@ -392,6 +699,7 @@ def run_mcp(
     no_hooks: bool = False,
     assume_yes: bool = False,
     config=None,
+    client_mode: Mode | None = None,
 ) -> int:
     from .config import Config
 
@@ -404,11 +712,14 @@ def run_mcp(
         try:
             from .core.remote_hud import RemoteHud
 
-            remote_hud = RemoteHud(cfg, auto_spawn=True)
+            remote_hud = RemoteHud(cfg, auto_spawn=not cfg.get("desktop.workspace"))
         except Exception:
             remote_hud = None
-    _maybe_autostart_popup(cfg, fake=fake, headless=headless)
+    if not cfg.get("desktop.workspace"):
+        _maybe_autostart_popup(cfg, fake=fake, headless=headless)
     rt = Runtime(cfg, fake=fake, headless=headless, no_hooks=no_hooks, assume_yes=assume_yes, hud=remote_hud)
+    if not fake:
+        _attach_pointer(rt)
     try:
         rt.start()  # global hooks (Esc×2 stop) + TkHUD thread when available
     except Exception:
@@ -424,7 +735,7 @@ def run_mcp(
             voice.start()
         except Exception:
             voice = None
-    srv = build_server(rt)
+    srv = build_server(rt, client_mode=client_mode)
     try:
         srv.run("stdio")
         return 0

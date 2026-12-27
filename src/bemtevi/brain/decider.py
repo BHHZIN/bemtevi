@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from ..config import Config, split_spec
+from ..core.consent import ensure_consent
 from .providers.base import user_message
 from .providers.registry import create_provider, new_session_id
 
@@ -53,6 +54,7 @@ class ChatDecider(BaseDecider):
         self.name = spec
         self._provider = None
         self._sid = new_session_id()
+        self.verification_error = ""
 
     def _provider_or_none(self):
         if self._provider is None:
@@ -63,6 +65,9 @@ class ChatDecider(BaseDecider):
         return self._provider or None
 
     def _ask(self, prompt: str, image_jpeg: bytes | None = None, max_tokens: int = 100) -> dict[str, Any]:
+        # The decider may use a different host than the planner.
+        if not ensure_consent(self.spec, config=self.config, interactive=False):
+            return {}
         provider = self._provider_or_none()
         if provider is None:
             return {}
@@ -94,10 +99,12 @@ class ChatDecider(BaseDecider):
         )
         img = getattr(obs, "image", None) if obs is not None else None
         ans = self._ask(prompt, image_jpeg=img, max_tokens=120)
-        if not ans:
-            return True, ""
-        a = str(ans.get("answer", "yes")).strip().lower()
-        return a not in ("no", "não", "nao", "false"), str(ans.get("reason", ""))[:200]
+        a = str(ans.get("answer", "")).strip().lower()
+        self.verification_error = ""
+        if a not in ("yes", "no"):
+            self.verification_error = "verificação indisponível ou inválida, confira o consentimento e o modelo decisor"
+            return False, self.verification_error
+        return a == "yes", str(ans.get("reason", ""))[:200]
 
 
 def make_decider(spec: str, config: Config) -> BaseDecider:

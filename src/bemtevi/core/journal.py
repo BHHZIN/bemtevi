@@ -42,6 +42,26 @@ class RunJournal:
         self.meta_path = self.run_dir / "run.json"
 
     def add(self, event_type: str, **fields: Any) -> dict[str, Any]:
+        if event_type == "command" and fields.get("kind") == "type":
+            # Text can also be nested in the review excerpt and visual target.
+            # Construct the public record from known-safe fields instead of mutating the action.
+            args = fields.get("args") or {}
+            decision = fields.get("decision") or {}
+            action = fields.get("action") or {}
+            target = action.get("target") or {}
+            fields["raw"] = "type [texto omitido]"
+            fields["args"] = {k: args[k] for k in ("ref",) if k in args}
+            fields["decision"] = {k: decision[k] for k in ("verdict", "risk") if k in decision}
+            fields["action"] = {
+                k: action[k] for k in ("ok", "denied", "dry_run", "ms", "simulated") if k in action
+            }
+            fields["action"]["target"] = {k: target[k] for k in ("kind", "x", "y", "rect") if k in target}
+            if action.get("denied"):
+                reason = str(action.get("detail", "")).casefold()
+                password = any(word in reason for word in ("senha", "password", "contraseña"))
+                fields["action"]["detail"] = "campo de senha protegido" if password else "digitação bloqueada"
+        if event_type == "replan" and str(fields.get("after", "")).lower().startswith("type "):
+            fields["after"] = "type [texto omitido]"
         ev = {"ts": round(time.time(), 3), "wall": datetime.now().isoformat(timespec="milliseconds"), "type": event_type}
         ev.update(fields)
         self.events.append(ev)
@@ -59,11 +79,15 @@ class RunJournal:
 
 def new_run(base_dir: Path, label: str, meta: dict[str, Any] | None = None) -> RunJournal:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    run_dir = Path(base_dir) / f"{stamp}-{_slug(label)}"
-    n = 2
-    while run_dir.exists():
-        run_dir = Path(base_dir) / f"{stamp}-{_slug(label)}-{n}"
-        n += 1
+    n = 1
+    while True:
+        suffix = f"-{n}" if n > 1 else ""
+        run_dir = Path(base_dir) / f"{stamp}-{_slug(label)}{suffix}"
+        try:
+            run_dir.mkdir(parents=True, exist_ok=False)
+            break
+        except FileExistsError:
+            n += 1
     meta = dict(meta or {})
     meta.setdefault("label", label)
     meta.setdefault("started_at", datetime.now().isoformat(timespec="seconds"))
@@ -150,7 +174,7 @@ def format_replay(events: list[dict[str, Any]]) -> str:
         elif t == "command":
             act = e.get("action") or {}
             dec = e.get("decision") or {}
-            state = "ok" if act.get("ok") else ("dry-run" if act.get("dry_run") else ("negado" if act.get("denied") else "falhou"))
+            state = "dry-run" if act.get("dry_run") else ("ok" if act.get("ok") else ("negado" if act.get("denied") else "falhou"))
             why = f" ({act.get('detail')})" if act.get("detail") else ""
             lines.append(f"    {e.get('raw', e.get('kind'))!r} -> {state} [{dec.get('verdict')}] {act.get('ms', '?')}ms{why}")
         elif t == "say":

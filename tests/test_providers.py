@@ -216,3 +216,19 @@ def test_ollama_unreachable_is_a_provider_error():
     p = OllamaProvider("ollama:qwen4", "qwen4", base_url="http://127.0.0.1:11434/v1", transport=httpx.MockTransport(handler))
     with pytest.raises(ProviderError):
         p.list_models()
+
+
+def test_interruption_stops_at_reasoning_only_sse_and_never_enters_body():
+    seen = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        assert "interrupted" not in body
+        seen.append(body)
+        return httpx.Response(200, content=(
+            b'data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\n'
+            b'data: {"choices":[{"delta":{"content":"click #1"}}]}\n\n'
+        ))
+
+    result = list(_provider(handler).stream_chat([], interrupted=lambda: bool(seen)))
+    assert not result and len(seen) == 1

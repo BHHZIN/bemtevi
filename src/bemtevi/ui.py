@@ -4,17 +4,34 @@ from __future__ import annotations
 
 from typing import Any
 
+
+def create_root():
+    """Recover a transient Windows Tcl theme read error after another root closes."""
+    import sys
+    import time
+    import tkinter as tk
+
+    for attempt in range(5):
+        try:
+            return tk.Tk()
+        except tk.TclError as exc:
+            transient = any(hint in str(exc) for hint in ("couldn't read file", "tcl_findLibrary", "usable init.tcl"))
+            if sys.platform != "win32" or not transient or attempt == 4:
+                raise
+            time.sleep(0.025 * (attempt + 1))
+
+
 PALETTES: dict[str, dict[str, str]] = {
     "midnight": {
-        "BG": "#0e1014", "PANEL": "#141821", "PANEL2": "#1c2230", "BORDER": "#2a3142", "FG": "#e9edf5",
-        "DIM": "#8b93a7", "ACCENT": "#ffb000", "USER_BG": "#22314d", "OK": "#5ad67d", "ERR": "#ff6b6b",
-        "WARN": "#ffd166", "GREEN": "#38d66b", "GREEN_FG": "#06210f",
-        "BAR": "#11151f", "BAR_INPUT": "#0b0f17", "BAR_HOVER": "#1a2130", "BAR_SHADOW": "#04060a",
-        "ACCENT_FG": "#1c1300", "MUTED": "#6d788e",
+        "BG": "#0d1119", "PANEL": "#141b27", "PANEL2": "#1b2535", "BORDER": "#303e52", "FG": "#f2f5fa",
+        "DIM": "#a9b5c9", "ACCENT": "#ffbf36", "USER_BG": "#213552", "OK": "#64e5b1", "ERR": "#ff8589",
+        "WARN": "#ffcf69", "GREEN": "#61dfac", "GREEN_FG": "#07291e",
+        "BAR": "#101721", "BAR_INPUT": "#1b2535", "BAR_HOVER": "#202d40", "BAR_SHADOW": "#04060a",
+        "ACCENT_FG": "#201504", "MUTED": "#95a5bd",
     },
     "aurora": {
         "BG": "#07110f", "PANEL": "#0d1d1a", "PANEL2": "#132b26", "BORDER": "#1f4a40", "FG": "#e6fff8",
-        "DIM": "#7fa39a", "ACCENT": "#37e6b0", "USER_BG": "#173f4a", "OK": "#4ade80", "ERR": "#ff7b72",
+        "DIM": "#a0c4ba", "ACCENT": "#37e6b0", "USER_BG": "#173f4a", "OK": "#4ade80", "ERR": "#ff7b72",
         "WARN": "#ffd166", "GREEN": "#35d07f", "GREEN_FG": "#04210f",
         "BAR": "#0a1a16", "BAR_INPUT": "#06110f", "BAR_HOVER": "#123029", "BAR_SHADOW": "#020706",
         "ACCENT_FG": "#022019", "MUTED": "#6e948a",
@@ -24,7 +41,7 @@ PALETTES: dict[str, dict[str, str]] = {
         "DIM": "#5b6578", "ACCENT": "#1d4ed8", "USER_BG": "#dbeafe", "OK": "#15803d", "ERR": "#b91c1c",
         "WARN": "#b45309", "GREEN": "#16a34a", "GREEN_FG": "#f0fff4",
         "BAR": "#ffffff", "BAR_INPUT": "#f3f6fb", "BAR_HOVER": "#e9eff8", "BAR_SHADOW": "#eef2f8",
-        "ACCENT_FG": "#ffffff", "MUTED": "#738097",
+        "ACCENT_FG": "#ffffff", "MUTED": "#596982",
     },
 }
 THEMES = tuple(PALETTES)

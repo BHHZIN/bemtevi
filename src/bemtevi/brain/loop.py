@@ -11,7 +11,7 @@ from ..config import Config
 from ..core.executor import Executor, progress_text
 from ..core.grammar import InstantGrammar, parse_line
 from ..core.journal import RunJournal
-from ..core.policy import ACTION_KINDS, ANNOTATION_KINDS
+from ..core.policy import ACTION_KINDS, SEND_BY_KEY_COMBOS, PolicyContext
 from ..core.screen import image_diff_score
 from ..core.stream import compose_strip
 from ..core.types import (
@@ -32,10 +32,12 @@ GUARDED_KINDS = {"click", "double", "right"}
 REACTIVE_KINDS = {"click", "double", "right", "drag", "open", "focus"}
 
 
-def iter_stream_lines(chunks: Iterable[str]) -> Iterator[str]:
+def iter_stream_lines(chunks: Iterable[str], interrupted: Callable[[], bool] | None = None) -> Iterator[str]:
     """Turn arbitrary text deltas into complete lines as soon as a newline arrives."""
     buf = ""
     for chunk in chunks:
+        if interrupted is not None and interrupted():
+            return
         if not chunk:
             continue
         buf += str(chunk)
@@ -46,7 +48,7 @@ def iter_stream_lines(chunks: Iterable[str]) -> Iterator[str]:
             line = buf[:idx]
             buf = buf[idx + 1 :]
             yield line
-    if buf.strip():
+    if buf.strip() and not (interrupted is not None and interrupted()):
         yield buf
 
 
@@ -72,6 +74,7 @@ class DiveRunner:
         context: list[str] | None = None,
         reactive: bool | None = None,
         background_mode: bool | None = None,
+        affinity: Any | None = None,
     ):
         self.goal = (goal or "").strip()
         self.instant_commands = instant_commands
@@ -83,6 +86,7 @@ class DiveRunner:
         self.desktop = desktop
         self.executor = executor
         self.config = config
+        self.affinity = affinity
         self.mode = mode
         self.provider = provider
         self.decider = decider or LocalDecider()
@@ -109,9 +113,8 @@ class DiveRunner:
         self._started_mono = 0.0
         self._paused = threading.Event()
         self._pause_reason = ""
-        self._force_obs = False
-        self._pending_strip: bytes | None = None
-        self._pending_strip_note = ""
+        self._sensitive: set[str] = set()
+        self._pending_window: tuple[str, int, int] | None = None
         self.takeover_count = 0
 
     # -- control -------------------------------------------------------------
@@ -121,7 +124,7 @@ class DiveRunner:
             return
         with self._lock:
             self._updates.append(t)
-        self._wake.set()
+            self._wake.set()
 
     @property
     def paused(self) -> bool:
@@ -147,11 +150,10 @@ class DiveRunner:
     def resume(self) -> bool:
         if not self._paused.is_set():
             return False
-        self._paused.clear()
-        self._force_obs = True
         self.inject_user_update(
             "o usuário assumiu o controle e devolveu; reobserve a tela (o que mudou foi feito por ele) e continue de onde faz sentido"
         )
+        self._paused.clear()
         self._emit("takeover", paused=False)
         if self.journal:
             try:
@@ -197,22 +199,28 @@ class DiveRunner:
         with self._lock:
             ups = list(self._updates)
             self._updates.clear()
+            self._wake.clear()
         return ups
 
     # -- observation helpers -------------------------------------------------
     def _observe(self, include_image: bool = True, include_elements: bool = True) -> Observation:
         cap = self.config
-        return self.desktop.observe(
+        kw = dict(
             private=self.private,
             include_image=include_image,
             include_elements=include_elements,
             max_width=int(cap.get("capture.max_width", 1280)),
             max_elements=int(cap.get("capture.max_elements", 120)),
         )
+        if self.affinity is not None:
+            from ..core.affinity import observe_with_affinity
+
+            return observe_with_affinity(self.desktop, self.affinity, task_active=True, **kw)
+        return self.desktop.observe(**kw)
 
     def _save_frame(self, obs: Observation) -> str:
         """Optionally store a small JPEG per observation (console.store_frames = true) for real-frame replay."""
-        if not obs.image or not bool(self.config.get("console.store_frames", False)) or not self.journal:
+        if self.private or obs.private or not obs.image or not bool(self.config.get("console.store_frames", False)) or not self.journal:
             return ""
         try:
             limit = int(self.config.get("console.max_frames", 120) or 120)
@@ -271,10 +279,10 @@ class DiveRunner:
 
     # -- command execution ---------------------------------------------------
     def _history_line(self, raw: str, cmd: Command, decision: PolicyDecision, result: ActionResult) -> str:
-        if result.dry_run:
-            state = f"dry-run: {result.detail}"
-        elif result.denied:
+        if result.denied:
             state = f"DENIED: {result.detail}"
+        elif result.dry_run and result.ok:
+            state = f"dry-run: {result.detail}"
         elif result.ok:
             state = f"ok ({result.ms}ms)" + (f" {result.detail}" if result.detail else "")
         else:
@@ -282,20 +290,91 @@ class DiveRunner:
         return f"- {raw[:160]} -> {state}"
 
     def _execute(self, cmd: Command, obs: Observation, turn: int) -> tuple[PolicyDecision, ActionResult]:
+        signature = format_command(cmd)
+        if cmd.kind == "press":
+            signature = signature.lower().replace(" ", "")
         if cmd.kind in GUARDED_KINDS:
-            key = format_command(cmd)
+            # A coordinate and an element reference can denote the same button.
+            a = cmd.args
+            el = obs.element(a["ref"]) if "ref" in a else obs.element_at(a["x"], a["y"])
+            if el and el.name:
+                signature = f"button:{el.name.casefold()}"
+        if signature in self._sensitive:
+            dec = PolicyDecision(Verdict.DENY, "ação sensível já realizada nesta tarefa", "high")
+            return dec, ActionResult(False, cmd.kind, dec.reason, denied=True)
+        if cmd.kind in GUARDED_KINDS:
+            key = f"{cmd.kind} #{cmd.args['ref']}" if "ref" in cmd.args else format_command(cmd)
             n = self._repeat.get(key, 0) + 1
             self._repeat[key] = n
             limit = int(self.config.get("safety.repeat_click_limit", 3))
             if n > limit:
                 dec = PolicyDecision(Verdict.DENY, f"repetição bloqueada ({limit}x o mesmo clique); tente outro caminho", "medium")
                 return dec, ActionResult(ok=False, kind=cmd.kind, detail=dec.reason, denied=True, ms=0)
-        return self.executor.execute(cmd, obs, self.mode, allow_confirm=True, background=self.background_mode)
+        sensitive = False
+        if self.mode == Mode.AUTO and cmd.kind in ACTION_KINDS:
+            # Auto skips soft confirmations. Only submit shortcuts need recent typing context.
+            ctx = PolicyContext(observation=obs)
+            if cmd.kind == "press" and str(cmd.args.get("keys", "")).lower().replace(" ", "") in SEND_BY_KEY_COMBOS:
+                ctx = self.executor.context(obs, Mode.REVIEW)
+            sensitive = self.executor.policy.evaluate(cmd, ctx).verdict == Verdict.CONFIRM
+        decision, result = self.executor.execute(cmd, obs, self.mode, allow_confirm=True, background=self.background_mode)
+        if result.ok and not result.denied and not result.dry_run:
+            if cmd.kind in ACTION_KINDS:
+                self._pending_window = None
+            elif cmd.kind == "wait" and self._pending_window:
+                kind, hwnd, _ = self._pending_window
+                self._pending_window = (kind, hwnd, turn)
+            if sensitive or decision.verdict == Verdict.CONFIRM or cmd.kind == "open":
+                self._sensitive.add(signature)
+            if cmd.kind in ("open", "focus"):
+                target = result.target or {}
+                verified = target.get("window_verified", cmd.kind == "focus") is True
+                hwnd = target.get("hwnd") if verified else 0
+                if type(hwnd) is not int:
+                    hwnd = 0
+                self._pending_window = (cmd.kind, hwnd, turn)
+        return decision, result
+
+    def _window_observation(self, obs: Observation, turn: int) -> Observation | None:
+        """Only a fresh snapshot of the executor's destination may authorize further input."""
+        if not self._pending_window:
+            return obs
+        kind, expected, origin = self._pending_window
+        if expected > 0:
+            # A new planner turn already observed the desktop. Instant batches use turn zero.
+            if origin == turn:
+                obs = self._observe(include_image=bool(obs.image))
+                self._log_obs(obs, turn)
+            if obs.foreground and obs.foreground.hwnd == expected:
+                return obs
+        self.summary = f"janela de destino não verificada após {kind}, ações restantes canceladas"
+        self.history.append(f"- {self.summary}")
+        self._emit("error", text=self.summary)
+        return None
+
+    def _interrupted(self) -> bool:
+        return self.stop_event.is_set() or self.paused or self._wake.is_set()
+
+    def _motion(self, before: bytes, after: bytes, line: str, score: float):
+        try:
+            width = int(self.config.get("planner.motion_strip_tile_w", 360) or 360)
+            strip = compose_strip(
+                [before, after], labels=[f"antes · {line[:26]}", "agora"],
+                tile_w=max(160, min(640, width)), quality=64,
+            )
+            return [strip], f"MOTION STRIP anexado: antes de '{line[:40]}' à esquerda e agora à direita (Δ={score:.2f})."
+        except Exception:
+            return None, ""
 
     def _quick_observe(self):
         """Cheap low-res capture for screen-change detection (no UIA, no full-size JPEG)."""
         try:
-            return self.desktop.observe(private=self.private, include_image=True, include_elements=False, max_width=480)
+            from ..core.affinity import observe_with_affinity
+
+            kw = dict(private=self.private, include_image=True, include_elements=False, max_width=480)
+            if self.affinity is not None:
+                return observe_with_affinity(self.desktop, self.affinity, task_active=True, **kw)
+            return self.desktop.observe(**kw)
         except Exception:
             return None
 
@@ -312,9 +391,11 @@ class DiveRunner:
     def _emit_action(self, raw: str, cmd: Command, result: ActionResult) -> None:
         if cmd.kind in ("wait", "done", "fail", "point", "circle", "highlight", "callout", "clear"):
             return
+        if cmd.kind == "type":
+            raw = "type [texto omitido]"
         self._emit(
             "action", raw=raw[:140], kind=cmd.kind, ok=result.ok, denied=result.denied,
-            dry_run=result.dry_run, detail=result.detail, ms=result.ms,
+            dry_run=result.dry_run, detail="" if cmd.kind == "type" and result.dry_run else result.detail, ms=result.ms,
         )
 
     # -- instant commands (no model) -----------------------------------------
@@ -323,7 +404,7 @@ class DiveRunner:
         status = "done"
         summary = "comando instantâneo"
         for cmd in cmds:
-            if self.stop_event.is_set():
+            if self._interrupted():
                 status, summary = "stopped", "parado pelo usuário"
                 break
             if cmd.kind in ACTION_KINDS:
@@ -332,6 +413,13 @@ class DiveRunner:
                     status, summary = "failed", limit_hit
                     if self.journal:
                         self.journal.add("limit", turn=0, reason=limit_hit, commands=self.command_count)
+                    break
+                obs = self._window_observation(obs, 0)
+                if obs is None:
+                    status, summary = "failed", self.summary
+                    break
+                if self._interrupted():
+                    status, summary = "stopped", "parado pelo usuário"
                     break
             # Instant grammar works in screen coordinates; the executor works in observation space.
             if "ref" not in cmd.args and "x" in cmd.args and "y" in cmd.args and cmd.kind in ("click", "double", "right", "move", "scroll"):
@@ -345,15 +433,17 @@ class DiveRunner:
                     "command", turn=0, raw=(cmd.raw or format_command(cmd))[:300], kind=cmd.kind, args=cmd.args,
                     decision=decision.to_dict(), action=result.to_dict(),
                 )
-            if cmd.kind == "say":
+            if cmd.kind == "say" and result.ok and not result.denied:
                 self.say_lines.append(str(cmd.args.get("text", "")))
                 self._speak(str(cmd.args.get("text", "")))
                 self._emit("say", text=str(cmd.args.get("text", "")))
             else:
                 self._emit_action(cmd.raw or format_command(cmd), cmd, result)
-            if cmd.kind == "fail" or (not result.ok and not result.dry_run):
+            if cmd.kind == "fail" or result.denied or not result.ok:
                 status, summary = "failed", result.detail or "comando falhou"
                 break
+        if self._interrupted():
+            status, summary = "stopped", "parado pelo usuário"
         self.status, self.summary = status, summary
         return {"status": status, "summary": summary, "instant": True, "turns": 0}
 
@@ -382,9 +472,6 @@ class DiveRunner:
         if self.hud:
             self.hud.status(f"bemtevi: {self.goal[:56]}", "working")
 
-        obs = self._observe()
-        self._log_obs(obs, 0)
-
         # 1) Instant grammar fast path (no model turn).
         instant_cmds = self.instant_commands
         if instant_cmds is None and self.instant_grammar is not None:
@@ -395,6 +482,9 @@ class DiveRunner:
             except Exception:
                 instant_cmds = None
         if instant_cmds:
+            # Preserve geometry, protected-field checks and opt-in frame replay.
+            obs = self._observe(include_image=self.private or bool(self.journal and self.config.get("console.store_frames", False)))
+            self._log_obs(obs, 0)
             return self._run_instant(instant_cmds, obs)
 
         if self.provider is None:
@@ -406,34 +496,28 @@ class DiveRunner:
 
         turn = 1
         completed = False
+        motion = None
         while turn <= self.max_turns:
+            self._wait_if_paused()
             if self.stop_event.is_set():
                 self.status, self.summary = "stopped", "parado pelo usuário"
                 break
-            if self._paused.is_set():
-                self._wait_if_paused()
-                self._force_obs = True
-                if self.stop_event.is_set():
-                    self.status, self.summary = "stopped", "parado pelo usuário"
-                    break
-            if self._force_obs:
-                self._force_obs = False
-                obs = self._observe()
-                self._log_obs(obs, turn)
+            generation = self.takeover_count
+            obs = self._observe()
             updates = self._drain_updates()
-            if updates:
-                self._wake.clear()
+            if self.paused or generation != self.takeover_count or self.stop_event.is_set():
+                with self._lock:
+                    self._updates[:0] = updates
+                continue
+            self._log_obs(obs, 0 if turn == 1 else turn)
             extra_images = None
             motion_note = ""
-            if self._pending_strip:
-                extra_images = [self._pending_strip]
-                motion_note = self._pending_strip_note or (
-                    "MOTION STRIP anexado: 2 quadros lado a lado (esquerda = antes da ação, direita = agora). "
-                    "Compare para ver o que mudou (barras de progresso, carregamento, diálogos). "
-                    "Se ainda estiver mudando, prefira `wait 500` e reavaliar antes de concluir."
-                )
-                self._pending_strip = None
-                self._pending_strip_note = ""
+            if motion and not updates and obs.image and self.config.get("planner.motion_strip", True):
+                before, after_line = motion
+                score = image_diff_score(before, obs.image)
+                if score >= self._change_threshold:
+                    extra_images, motion_note = self._motion(before, obs.image, after_line, score)
+            motion = None
             messages = build_turn_messages(
                 self.goal, turn, self.max_turns, self.mode.value, obs, self.history, updates, self.max_lines,
                 context=self.context, extra_images=extra_images, motion_note=motion_note,
@@ -447,19 +531,18 @@ class DiveRunner:
             lines_count = 0
             usage: dict[str, Any] = {}
             baseline_img = obs.image
+            planner_image_bytes = len(obs.image or b"") + sum(map(len, extra_images or []))
+            changed = False
+            verify = getattr(self.decider, "name", "local") != "local" and self.mode != Mode.DRY_RUN
+            probes = probe_bytes = 0
             stream = None
             try:
                 stream = self.provider.stream_chat(
-                    messages, max_tokens=max_tokens, reasoning_effort=eff, timeout_s=timeout_s
+                    messages, max_tokens=max_tokens, reasoning_effort=eff, timeout_s=timeout_s,
+                    interrupted=self._interrupted,
                 )
-                for raw_line in iter_stream_lines(stream):
-                    if self.stop_event.is_set() or self._wake.is_set():
-                        break
-                    if self._paused.is_set():
-                        self._wait_if_paused()
-                        if self._paused.is_set() or self.stop_event.is_set():
-                            break
-                        self.history.append("- [usuário assumiu o controle; plano restante cancelado — reobservando]")
+                for raw_line in iter_stream_lines(stream, self._interrupted):
+                    if self._interrupted():
                         break
                     line = raw_line.strip().strip("`").strip()
                     if not line or line.startswith("```"):
@@ -479,7 +562,37 @@ class DiveRunner:
                                 "command", turn=turn, raw=line[:200], kind="?", decision={"verdict": "deny", "reason": "parse"},
                                 action={"ok": False, "detail": f"parse: {exc}", "denied": False},
                             )
-                        continue
+                        break
+                    refreshed = False
+                    if cmd.kind in ACTION_KINDS and self._pending_window:
+                        previous = obs
+                        obs = self._window_observation(obs, turn)
+                        if obs is None:
+                            self.status = "failed"
+                            break
+                        refreshed = obs is not previous
+                        if self._interrupted():
+                            break
+                    # At EOF the next turn's full observation already provides the after frame.
+                    if motion and not (cmd.kind == "done" and verify) and not (
+                        self._pending_window and cmd.kind in ("say", "wait")
+                    ):
+                        before, after_line = motion
+                        quick = obs if refreshed else self._quick_observe()
+                        if not refreshed:
+                            probes += 1
+                            probe_bytes += len(quick.image or b"") if quick else 0
+                        if self._interrupted() or quick is None or not quick.image:
+                            self.history.append("- [verificação visual interrompida; lote cancelado]")
+                            break
+                        score = image_diff_score(before, quick.image)
+                        if score >= self._change_threshold:
+                            self.history.append(f"- [a tela mudou após '{after_line[:60]}' (Δ={score:.2f}); lote cancelado]")
+                            if self.journal:
+                                self.journal.add("replan", turn=turn, reason="screen_changed", after=after_line[:120], score=score)
+                            break
+                        baseline_img = quick.image
+                        motion = None
                     if cmd.kind not in ("say", "wait") and first_action_ms is None:
                         first_action_ms = int((time.perf_counter() - t_req) * 1000)
                     if cmd.kind in ACTION_KINDS:
@@ -492,7 +605,10 @@ class DiveRunner:
                             self._emit("error", text=limit_hit)
                             break
                     if self.hud and cmd.kind not in ("say", "done", "fail", "wait", "point", "circle", "highlight", "callout", "clear"):
-                        self.hud.status(f"bemtevi: {progress_text(cmd, obs)[:70]}", "working")
+                        progress = "digitando" if cmd.kind == "type" else progress_text(cmd, obs)
+                        self.hud.status(f"bemtevi: {progress[:70]}", "working")
+                    if self._interrupted():
+                        break
                     decision, result = self._execute(cmd, obs, turn)
                     self.command_count += 1
                     self.history.append(self._history_line(line, cmd, decision, result))
@@ -501,7 +617,7 @@ class DiveRunner:
                             "command", turn=turn, raw=line[:300], kind=cmd.kind, args=cmd.args,
                             decision=decision.to_dict(), action=result.to_dict(),
                         )
-                    if cmd.kind == "say":
+                    if cmd.kind == "say" and result.ok and not result.denied:
                         text = str(cmd.args.get("text", ""))
                         self.say_lines.append(text)
                         self._speak(text)
@@ -510,11 +626,29 @@ class DiveRunner:
                         self._emit("say", text=text)
                     else:
                         self._emit_action(line, cmd, result)
+                    if not result.ok or result.denied:
+                        self.status, self.summary = "failed", result.detail or "comando falhou"
+                        break
+                    if self._interrupted():
+                        break
                     if cmd.kind == "done":
                         text = str(cmd.args.get("text", "")) or "Concluído"
                         ok_done, why = True, ""
-                        if self.decider is not None and getattr(self.decider, "name", "local") != "local":
+                        if verify:
+                            if changed:
+                                obs = self._observe()
+                                self._log_obs(obs, turn)
+                            if self._interrupted():
+                                break
+                            if not obs.image:
+                                self.status, self.summary = "failed", "sem imagem para verificar o resultado"
+                                break
                             ok_done, why = self.decider.verify_done(self.goal, text, obs)
+                            if self._interrupted():
+                                break
+                            if getattr(self.decider, "verification_error", ""):
+                                self.status, self.summary = "failed", why
+                                break
                         if ok_done:
                             self.status, self.summary, completed = "done", text, True
                         else:
@@ -529,45 +663,13 @@ class DiveRunner:
                         self.summary = str(cmd.args.get("text", "")) or "tarefa falhou"
                         completed = True
                         break
-                    # Reactive loop: stop the rest of this plan when an action failed/was denied or when
-                    # the screen visibly changed (re-observe happens before the next turn).
-                    if self.provider is not None and self.reactive and not result.dry_run:
-                        if (result.denied or not result.ok) and cmd.kind not in ANNOTATION_KINDS:
-                            self.history.append(f"- [replanejando: '{cmd.kind}' não foi executado ({result.detail[:80]})]")
-                            break
-                        if cmd.kind in REACTIVE_KINDS and result.ok and baseline_img and not self._wake.is_set():
-                            quick = self._quick_observe()
-                            if quick is not None and quick.image:
-                                try:
-                                    score = image_diff_score(baseline_img, quick.image)
-                                except Exception:
-                                    score = 0.0
-                                baseline_img = quick.image
-                                if score >= self._change_threshold:
-                                    self.history.append(
-                                        f"- [a tela mudou após '{line[:60]}' (Δ={score:.2f}); resto do plano cancelado — replanejando com a nova observação]"
-                                    )
-                                    if self.journal:
-                                        self.journal.add("replan", turn=turn, reason="screen_changed", after=line[:120], score=score)
-                                    if bool(self.config.get("planner.motion_strip", True)) and obs.image and quick.image:
-                                        try:
-                                            tile_w = int(self.config.get("planner.motion_strip_tile_w", 360) or 360)
-                                            self._pending_strip = compose_strip(
-                                                [obs.image, quick.image],
-                                                labels=[f"antes · {line[:26]}", "agora"],
-                                                tile_w=max(160, min(640, tile_w)),
-                                                quality=64,
-                                            )
-                                            self._pending_strip_note = (
-                                                f"MOTION STRIP anexado: ANTES (logo após '{line[:40]}') à esquerda e AGORA à direita "
-                                                f"(Δ={score:.2f} da tela mudou). Compare os dois quadros; se algo ainda estiver "
-                                                "carregando/mudando, use `wait 500` e reavalie antes de concluir."
-                                            )
-                                        except Exception:
-                                            self._pending_strip = None
-                                    break
-                    if self._wake.is_set() and self._updates:
-                        break  # barge-in: leave the stream and pick up the update next turn
+                    if not result.dry_run and (cmd.kind in ACTION_KINDS or cmd.kind == "wait"):
+                        changed = True
+                        if self.reactive and cmd.kind in REACTIVE_KINDS:
+                            if not baseline_img:
+                                self.history.append("- [sem imagem para verificar a ação; lote cancelado]")
+                                break
+                            motion = (baseline_img, line)
             except ProviderError as exc:
                 self.status = "failed"
                 self.summary = f"erro do provedor: {exc}"
@@ -594,6 +696,8 @@ class DiveRunner:
                     self.journal.add(
                         "planner_turn", turn=turn, ttft_ms=ttft_ms, total_ms=total_ms, first_action_ms=first_action_ms,
                         lines=lines_count, usage=usage.get("usage"), allowance=usage.get("allowance"),
+                        probes=probes, probe_bytes=probe_bytes,
+                        planner_image_bytes=planner_image_bytes,
                     )
 
             if self.stop_event.is_set():
@@ -601,13 +705,7 @@ class DiveRunner:
                 break
             if completed or self.status == "failed":
                 break
-            if turn >= self.max_turns:
-                turn += 1
-                break
             turn += 1
-            # Fresh observation for the next turn.
-            obs = self._observe()
-            self._log_obs(obs, turn)
 
         if self.status == "running" or self.status == "pending":
             self.status = "failed"

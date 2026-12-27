@@ -14,14 +14,17 @@ from __future__ import annotations
 
 import ctypes
 import time
-from ctypes import wintypes
 from typing import Any
 
+from .uia import TypingBlocked, check_typing_control, check_typing_focus, runtime_key
 from .winapi import IS_WINDOWS
 
 if IS_WINDOWS:
+    from ctypes import wintypes
+
     user32 = ctypes.WinDLL("user32", use_last_error=True)
 else:  # pragma: no cover
+    wintypes = None
     user32 = None
 
 WM_MOUSEMOVE = 0x0200
@@ -94,6 +97,40 @@ def _is_chromium_window(hwnd: int) -> bool:
         return False
 
 
+def _winui_content_window(hwnd: int) -> bool:
+    """True for WinUI 3 / Microsoft Paint windows that ignore synthetic WM_* drag messages."""
+    if not IS_WINDOWS or not hwnd:
+        return False
+    try:
+        import win32con
+        import win32gui
+
+        h = int(hwnd)
+        root = int(win32gui.GetAncestor(h, win32con.GA_ROOT) or h)
+        cls = str(win32gui.GetClassName(root) or "")
+        if cls.startswith("MSPaint"):
+            return True
+        found = {"winui": False}
+
+        def _cb(child, _extra):
+            try:
+                c = str(win32gui.GetClassName(child) or "")
+                if c.startswith("Microsoft.UI.Content.DesktopChildSiteBridge"):
+                    found["winui"] = True
+                    return False
+            except Exception:
+                pass
+            return True
+
+        try:
+            win32gui.EnumChildWindows(root, _cb, None)
+        except Exception:
+            pass
+        return bool(found["winui"])
+    except Exception:
+        return False
+
+
 def _point_on_window(hwnd: int, x: int, y: int) -> bool:
     """True when the top-most window at (x, y) belongs to hwnd's root window."""
     try:
@@ -159,6 +196,19 @@ def _deepest_child_at(hwnd: int, sx: int, sy: int) -> int:
     return best
 
 
+def _belongs_to(hwnd: int, child: int) -> bool:
+    """A GUI thread may own unrelated top-level windows."""
+    if not hwnd or not child:
+        return False
+    try:
+        import win32con
+        import win32gui
+
+        return int(win32gui.GetAncestor(child, win32con.GA_ROOT)) == int(hwnd)
+    except Exception:
+        return False
+
+
 def _focused_hwnd(hwnd: int) -> int:
     """HWND that has keyboard focus inside the target window's GUI thread (works while it is in background)."""
     if not IS_WINDOWS or not hwnd:
@@ -179,7 +229,8 @@ def _focused_hwnd(hwnd: int) -> int:
         gti = GUITHREADINFO()
         gti.cbSize = ctypes.sizeof(GUITHREADINFO)
         if user32.GetGUIThreadInfo(int(tid), ctypes.byref(gti)):
-            return int(gti.hwndFocus or 0)
+            focus = int(gti.hwndFocus or 0)
+            return focus if _belongs_to(hwnd, focus) else 0
     except Exception:
         pass
     return 0
@@ -205,7 +256,7 @@ def _uia_find(hwnd: int, runtime_id: str):
             ctrl, depth = stack.pop()
             seen += 1
             try:
-                if str(ctrl.GetRuntimeId()) == str(runtime_id):
+                if runtime_key(ctrl.GetRuntimeId()) == runtime_key(runtime_id):
                     return ctrl
                 if depth < 14:
                     try:
@@ -221,7 +272,7 @@ def _uia_find(hwnd: int, runtime_id: str):
     return None
 
 
-def _uia_click(ctrl: Any) -> str | None:
+def _uia_click(ctrl: Any, abort_check=None) -> str | None:
     """Try UIA click-like patterns on ctrl; return the pattern name used or None."""
     if ctrl is None:
         return None
@@ -240,19 +291,21 @@ def _uia_click(ctrl: Any) -> str | None:
             pat = fn()
             if pat is None:
                 continue
-            action(pat)
-            return label
         except Exception:
             continue
+        if abort_check is not None and abort_check():
+            return None
+        action(pat)
+        return label
     return None
 
 
-def _uia_click_or_ancestor(ctrl: Any) -> str | None:
+def _uia_click_or_ancestor(ctrl: Any, abort_check=None) -> str | None:
     cur = ctrl
     for _ in range(4):
         if cur is None:
             break
-        used = _uia_click(cur)
+        used = _uia_click(cur, abort_check)
         if used:
             return used
         try:
@@ -268,6 +321,7 @@ def _uia_click_or_ancestor(ctrl: Any) -> str | None:
 
 def click_background(
     hwnd: int, x: int, y: int, button: str = "left", count: int = 1, element: Any = None, abort_check=None,
+    *, patterns: bool = True,
 ) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "background requer Windows"
@@ -275,9 +329,9 @@ def click_background(
     if abort_check is not None and abort_check():
         return False, "background interrompido"
     ctrl = None
-    if element is not None and getattr(element, "runtime_id", ""):
+    if patterns and element is not None and getattr(element, "runtime_id", ""):
         ctrl = _uia_find(hwnd, element.runtime_id)
-    if ctrl is None and _point_on_window(hwnd, x, y):
+    if patterns and ctrl is None and _point_on_window(hwnd, x, y):
         # Only use the global point lookup when the target window is really on top at (x, y); otherwise it
         # could resolve a control of a covering window and report a fake success.
         try:
@@ -285,6 +339,8 @@ def click_background(
 
             auto.SetGlobalSearchTimeout(0.4)
             ctrl = auto.ControlFromPoint(x, y)
+            if not _point_on_window(hwnd, x, y):
+                ctrl = None
         except Exception:
             ctrl = None
     if ctrl is not None and element is not None:
@@ -296,114 +352,123 @@ def click_background(
                 ctrl = None
         except Exception:
             pass
-    if ctrl is not None:
-        used = _uia_click_or_ancestor(ctrl)
+    if ctrl is not None and button == "left" and count == 1:
+        used = _uia_click_or_ancestor(ctrl, abort_check)
         if used:
-            if count > 1:
-                # Double click on a pattern-driven control: toggle twice when possible.
-                used2 = _uia_click_or_ancestor(ctrl)
-                if used2:
-                    used += " x2"
             return True, f"UIA {used}"
     down, up, mk, dbl = _BUTTONS.get(button, _BUTTONS["left"])
-    # 1) Synchronous messages (works for Chromium/Electron web content, never moves the real cursor).
+    if abort_check is not None and abort_check():
+        return False, "background interrompido"
+    # Only switch transports before BUTTONDOWN. A timeout after it is ambiguous:
+    # the application may have already handled the click.
     target, lp = _mouse_target(hwnd, x, y)
-    if lp is not None and target:
-        timeout = 260 if _is_chromium_window(hwnd) else 160
-        ok = True
-        clicks = max(1, int(count))
-        for i in range(clicks):
-            if abort_check is not None and abort_check():
-                return False, "background interrompido"
-            if i == 1:
-                # second press of a double click
-                ok = _sendmsg(target, WM_MOUSEMOVE, 0, lp, timeout) and ok
-                ok = _sendmsg(target, dbl, mk, lp, timeout) and ok
-            else:
-                ok = _sendmsg(target, WM_MOUSEMOVE, 0, lp, timeout) and ok
-                ok = _sendmsg(target, down, mk, lp, timeout) and ok
-            time.sleep(0.02)
-            ok = _sendmsg(target, up, 0, lp, timeout) and ok
-            if i + 1 < clicks:
-                time.sleep(0.045)
-        if ok:
-            return True, "SendMessage mouse"
-    # 2) Fallback: post mouse messages to the deepest child window at the point (does not move the cursor).
-    target = _deepest_child_at(hwnd, x, y)
-    lp = _client_lparam(target, x, y)
-    if lp is None:
+    if lp is None or not target:
         return False, "background: ponto fora da janela alvo"
-    ok = True
-    for i in range(max(1, int(count))):
+    timeout = 260 if _is_chromium_window(hwnd) else 160
+    use_send = _sendmsg(target, WM_MOUSEMOVE, 0, lp, timeout)
+    if not use_send:
+        target = _deepest_child_at(hwnd, x, y)
+        lp = _client_lparam(target, x, y)
+        if lp is None or not _post(target, WM_MOUSEMOVE, 0, lp):
+            return False, "background: ponto indisponível"
+    dispatch = _sendmsg if use_send else _post
+    clicks = max(1, int(count))
+    for i in range(clicks):
         if abort_check is not None and abort_check():
             return False, "background interrompido"
-        ok = _post(target, WM_MOUSEMOVE, 0, lp) and ok
-        ok = _post(target, down, mk, lp) and ok
-        time.sleep(0.02)
-        ok = _post(target, up, 0, lp) and ok
-        if i + 1 < int(count):
-            time.sleep(0.05)
-    if not ok:
-        return False, "background: PostMessage de clique falhou"
-    return True, "PostMessage mouse"
+        try:
+            if not dispatch(target, dbl if i == 1 else down, mk, lp):
+                raise RuntimeError("background: clique não confirmado")
+            # A synchronous dispatch has already run the handler. Give posted
+            # events a turn, without imposing a fixed delay on every control.
+            if not use_send:
+                time.sleep(0.005)
+        finally:
+            if not dispatch(target, up, 0, lp):
+                raise RuntimeError("background: falha ao soltar botão")
+        if i + 1 < clicks:
+            time.sleep(0.045)
+    return True, "SendMessage mouse" if use_send else "PostMessage mouse"
 
 
-def _post_chars(hwnd: int, text: str, abort_check=None) -> bool:
+def _post_chars(hwnd: int, text: str, abort_check=None, *, after_first=None) -> bool:
     if not hwnd:
         return False
-    units = str(text).encode("utf-16-le")
-    ok = True
+    units = str(text).replace("\r\n", "\n").encode("utf-16-le")
     for i in range(0, len(units), 2):
         if abort_check is not None and abort_check():
-            return False
+            raise InterruptedError("background interrompido")
         code = int.from_bytes(units[i : i + 2], "little")
         if code == 0x0A:  # newline → CR for edit controls
             code = 0x0D
-        ok = _post(hwnd, WM_CHAR, code, 1) and ok
-        time.sleep(0.003)
-    return ok
+        if not _post(hwnd, WM_CHAR, code, 1):
+            if i:
+                raise RuntimeError("WM_CHAR: digitação parcial, envio cancelado")
+            return False
+        if i == 0 and after_first is not None and len(units) > 2 and code == ord("="):
+            after_first()
+        # Preserve the per-unit takeover / password check, but yield in small
+        # groups instead of incurring Windows timer granularity for each unit.
+        if (i + 2) % 16 == 0 and i + 2 < len(units):
+            time.sleep(.001)
+    return True
 
 
-def type_background(hwnd: int, text: str, element: Any = None, abort_check=None) -> tuple[bool, str]:
+def type_background(hwnd: int, text: str, element: Any = None, abort_check=None, *,
+                    patterns: bool = True, after_first=None) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "background requer Windows"
     text = str(text or "")
     if not text:
         return True, ""
-    ctrl = None
-    if element is not None and getattr(element, "runtime_id", ""):
-        ctrl = _uia_find(hwnd, element.runtime_id)
-    if ctrl is not None:
-        # 1) native edit control of the element: WM_CHAR appends at the caret just like typing.
-        target_hwnd = 0
+    if abort_check is not None and abort_check():
+        return False, "background interrompido"
+    if element is not None:
+        ctrl = _uia_find(hwnd, getattr(element, "runtime_id", ""))
+        if ctrl is None:
+            return False, "background: campo não localizado"
+        check_typing_control(ctrl)
         try:
             target_hwnd = int(ctrl.NativeWindowHandle or 0)
         except Exception:
             target_hwnd = 0
-        if target_hwnd and _post_chars(target_hwnd, text, abort_check):
-            return True, "WM_CHAR (elemento)"
-        # 2) value pattern (replaces/appends the field value without keyboard focus).
+        if target_hwnd and target_hwnd != hwnd and _belongs_to(hwnd, target_hwnd):
+            def check_field():
+                if abort_check is not None and abort_check():
+                    return True
+                if not _belongs_to(hwnd, target_hwnd):
+                    raise TypingBlocked(password=False)
+                check_typing_control(ctrl, element)
+                return False
+
+            if _post_chars(target_hwnd, text, check_field, after_first=after_first):
+                return True, "WM_CHAR (elemento)"
+        if not patterns:
+            return False, "O controle exige foco para receber texto. Ação adiada."
         try:
             vp = ctrl.GetValuePattern()
-            if vp is not None:
-                try:
-                    if vp.IsReadOnly:
-                        return False, "background: campo somente leitura"
-                except Exception:
-                    pass
-                cur = str(vp.Value or "")
-                vp.SetValue(cur + text)
-                return True, "UIA ValuePattern"
+            if vp is None or vp.IsReadOnly:
+                return False, "background: campo sem suporte à escrita"
+            cur = str(vp.Value or "")
         except Exception:
-            pass
-        # 3) click/focus the element through UIA, then post chars to the thread's focused control.
-        _uia_click_or_ancestor(ctrl)
-        time.sleep(0.05)
-        focus = _focused_hwnd(hwnd)
-        if focus and _post_chars(focus, text, abort_check):
-            return True, "WM_CHAR (foco após UIA)"
+            return False, "background: campo sem ValuePattern"
+        if abort_check is not None and abort_check():
+            return False, "background interrompido"
+        # A failed SetValue may already have modified the field. Never replay the text.
+        vp.SetValue(cur + text)
+        return True, "UIA ValuePattern"
+    # Only unqualified typing can intentionally address the focused control.
     focus = _focused_hwnd(hwnd)
-    if focus and _post_chars(focus, text, abort_check):
+
+    def stop_typing() -> bool:
+        if abort_check is not None and abort_check():
+            return True
+        if _focused_hwnd(hwnd) != focus:
+            raise TypingBlocked(password=False)
+        check_typing_focus(hwnd, focus)
+        return bool(abort_check is not None and abort_check())
+
+    if focus and _post_chars(focus, text, stop_typing, after_first=after_first):
         return True, "WM_CHAR (foco da janela)"
     return False, "background: não achei campo editável (use o modo foreground ou aponte um EditControl)"
 
@@ -419,7 +484,16 @@ def press_background(hwnd: int, keys: str, abort_check=None) -> tuple[bool, str]
         return False, str(exc)
     if abort_check is not None and abort_check():
         return False, "background interrompido"
-    target = _focused_hwnd(hwnd) or int(hwnd)
+    focused = _focused_hwnd(hwnd)
+    if not focused:
+        try:
+            import win32gui
+
+            if win32gui.GetClassName(hwnd) == "SALFRAME":
+                return False, "O editor ativo pertence a outro documento. Observe novamente."
+        except Exception:
+            pass
+    target = focused or int(hwnd)
 
     def _send_key(vk: int, up: bool = False) -> bool:
         scan = int(user32.MapVirtualKeyW(int(vk), 0))
@@ -430,32 +504,31 @@ def press_background(hwnd: int, keys: str, abort_check=None) -> tuple[bool, str]
 
     pressed: list[int] = []
     try:
-        for tok in tokens[:-1]:
-            vk, _ = act._vk_and_shift(tok)
-            _send_key(vk)
-            pressed.append(vk)
-            time.sleep(0.004)
+        modifiers = [act._vk_and_shift(tok)[0] for tok in tokens[:-1]]
         key_vk, need_shift = act._vk_and_shift(tokens[-1])
-        if need_shift:
-            _send_key(0x10)
-            pressed.append(0x10)
-        _send_key(key_vk)
-        time.sleep(0.02)
-        _send_key(key_vk, up=True)
-        for mod in reversed(pressed):
-            _send_key(mod, up=True)
-            time.sleep(0.004)
-        return True, "PostMessage teclas"
-    except Exception as exc:
-        for mod in reversed(pressed):
-            try:
-                _send_key(mod, up=True)
-            except Exception:
-                pass
-        return False, f"background teclas: {exc}"
+        if need_shift and 0x10 not in modifiers:
+            modifiers.append(0x10)
+        for vk in [*modifiers, key_vk]:
+            if abort_check is not None and abort_check():
+                raise InterruptedError("background interrompido")
+            if focused and _focused_hwnd(hwnd) != focused:
+                raise InterruptedError("O campo mudou durante a sequência de teclas")
+            if not _send_key(vk):
+                if pressed:
+                    raise RuntimeError("background: envio parcial de teclas")
+                return False, "background: falha ao enviar tecla"
+            pressed.append(vk)
+            time.sleep(0.02 if vk == key_vk else 0.004)
+    finally:
+        released = True
+        for vk in reversed(pressed):
+            released = _send_key(vk, up=True) and released
+        if not released:
+            raise RuntimeError("background: falha ao soltar tecla")
+    return True, "PostMessage teclas"
 
 
-def scroll_background(hwnd: int, x: int, y: int, dx: int, dy: int) -> tuple[bool, str]:
+def scroll_background(hwnd: int, x: int, y: int, dx: int, dy: int, *, abort_check=None) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "background requer Windows"
     x, y, dx, dy = int(x), int(y), int(dx), int(dy)
@@ -463,68 +536,71 @@ def scroll_background(hwnd: int, x: int, y: int, dx: int, dy: int) -> tuple[bool
         return True, "nada a rolar"
     target, _lp = _mouse_target(hwnd, x, y)
     lp = _lparam_xy(x, y)  # wheel messages take screen coordinates
-    ok = True
-    sent = 0
-    if dy:
-        delta = -WHEEL_DELTA if dy > 0 else WHEEL_DELTA  # dy>0 = scroll down (negative wheel delta)
+    if not target:
+        return False, "background: janela de rolagem indisponível"
+    # Once dispatched, a timeout does not tell us whether the wheel step was
+    # consumed. Never post it again or let the executor replay the whole scroll.
+    for message, steps in ((WM_MOUSEWHEEL, -dy), (WM_MOUSEHWHEEL, dx)):
+        delta = WHEEL_DELTA if steps > 0 else -WHEEL_DELTA
         wp = (delta & 0xFFFF) << 16
-        for _ in range(abs(dy)):
-            if _sendmsg(target, WM_MOUSEWHEEL, wp, lp):
-                sent += 1
-            else:
-                ok = _post(target, WM_MOUSEWHEEL, wp, lp) and ok
-            if not ok:
-                break
+        for _ in range(abs(steps)):
+            if abort_check is not None and abort_check():
+                raise InterruptedError("background interrompido")
+            if not _sendmsg(target, message, wp, lp):
+                raise RuntimeError("background: entrega da rolagem não confirmada")
             time.sleep(0.025)
-    if ok and dx:
-        delta = WHEEL_DELTA if dx > 0 else -WHEEL_DELTA  # positive horizontal wheel = scroll right
-        wp = (delta & 0xFFFF) << 16
-        for _ in range(abs(dx)):
-            if _sendmsg(target, WM_MOUSEHWHEEL, wp, lp):
-                sent += 1
-            else:
-                ok = _post(target, WM_MOUSEHWHEEL, wp, lp) and ok
-            if not ok:
-                break
-            time.sleep(0.025)
-    if not ok:
-        return False, "background: PostMessage de scroll falhou"
-    return True, ("SendMessage wheel" if sent else "PostMessage wheel")
+    if abort_check is not None and abort_check():
+        raise InterruptedError("background interrompido")
+    return True, "SendMessage wheel"
 
 
 def drag_background(
-    hwnd: int, x1: int, y1: int, x2: int, y2: int, abort_check=None,
+    hwnd: int, x1: int, y1: int, x2: int, y2: int, abort_check=None, *, on_sample=None,
 ) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "background requer Windows"
     x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
     if abort_check is not None and abort_check():
         return False, "background interrompido"
+    if _winui_content_window(hwnd):
+        # Paint/WinUI content ignores synthetic mouse messages (SendMessage returns TRUE without
+        # drawing). Do not claim success or silently switch to physical input.
+        return False, "background: arrasto não suportado nesta janela (WinUI/Paint)"
     target, lp1 = _mouse_target(hwnd, x1, y1)
     _, lp2 = _mouse_target(hwnd, x2, y2)
     if lp1 is None or lp2 is None:
         return False, "background: pontos do arrasto fora da janela alvo"
     timeout = 200 if _is_chromium_window(hwnd) else 120
-    use_send = _sendmsg(target, WM_MOUSEMOVE, 0, lp1, timeout) and _sendmsg(target, WM_LBUTTONDOWN, MK_LBUTTON, lp1, timeout)
+    if on_sample is not None:
+        on_sample((x1,y1))
+    use_send = _sendmsg(target, WM_MOUSEMOVE, 0, lp1, timeout)
     dispatch = _sendmsg if use_send else _post
-    if not use_send:
-        _post(target, WM_MOUSEMOVE, 0, lp1)
-        _post(target, WM_LBUTTONDOWN, MK_LBUTTON, lp1)
-    time.sleep(0.03)
-    steps = 14
-    for i in range(1, steps + 1):
-        if abort_check is not None and abort_check():
-            dispatch(target, WM_LBUTTONUP, 0, lp2)
-            return False, "background interrompido"
-        ix = int(round(x1 + (x2 - x1) * i / steps))
-        iy = int(round(y1 + (y2 - y1) * i / steps))
-        lp = _client_lparam(target, ix, iy)
-        if lp is not None:
-            dispatch(target, WM_MOUSEMOVE, MK_LBUTTON, lp)
-        time.sleep(0.012)
-    ok = dispatch(target, WM_LBUTTONUP, 0, lp2)
-    label = "SendMessage drag" if use_send else "PostMessage drag"
-    return (True, label) if ok else (False, "background: PostMessage de drag falhou")
+    if not use_send and not _post(target, WM_MOUSEMOVE, 0, lp1):
+        return False, "background: falha ao iniciar arrasto"
+    if abort_check is not None and abort_check():
+        return False, "background interrompido"
+    last = lp1
+    try:
+        if not dispatch(target, WM_LBUTTONDOWN, MK_LBUTTON, lp1):
+            raise RuntimeError("background: início do arrasto não confirmado")
+        time.sleep(0.03)
+        steps = 14
+        for i in range(1, steps + 1):
+            if abort_check is not None and abort_check():
+                return False, "background interrompido"
+            ix = int(round(x1 + (x2 - x1) * i / steps))
+            iy = int(round(y1 + (y2 - y1) * i / steps))
+            if on_sample is not None:
+                on_sample((ix,iy))
+            lp = _client_lparam(target, ix, iy)
+            if lp is None or not dispatch(target, WM_MOUSEMOVE, MK_LBUTTON, lp):
+                raise RuntimeError("background: arrasto parcial")
+            last = lp
+            time.sleep(0.012)
+    finally:
+        if not dispatch(target, WM_LBUTTONUP, 0, last):
+            raise RuntimeError("background: falha ao soltar botão")
+    return True, "SendMessage drag" if use_send else "PostMessage drag"
 
 
 __all__ = [

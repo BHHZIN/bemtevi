@@ -15,9 +15,9 @@ from ..config import Config
 from ..core.consent import ensure_consent
 from ..core.executor import progress_text
 from ..core.grammar import parse_line
-from ..core.policy import mode_from_str
+from ..core.policy import ACTION_KINDS, mode_from_str
 from ..core.stream import Frame, LiveFrameSource
-from ..core.types import CommandParseError, Mode
+from ..core.types import CommandParseError, Mode, Verdict, format_command
 from .backends import RealtimeBackendError, make_backend
 from .protocol import split_realtime_spec
 
@@ -52,7 +52,7 @@ class RealtimeSession:
             self.mode = mode
         else:
             self.mode = mode_from_str(str(mode or self.cfg.get("safety.mode", "review")), Mode.REVIEW)
-        self.private = bool(private)
+        self.private = bool(private or self._private_config())
         self.background = background
         self.backend = backend
         self.audio = audio
@@ -71,12 +71,25 @@ class RealtimeSession:
         self._ready = False
         self._state_lock = threading.Lock()
         self._calls_lock = threading.Lock()
+        self._desktop_lock = threading.Lock()
+        self._cancel = threading.Event()
+        self._resume_at = 0.0
+        self._needs_user = False
+        self._sent: set[str] = set()
+        self._clicks: dict[str, int] = {}
+        self._expected_hwnd: int | None = None
         self._seen_calls: set[str] = set()
         self._tool_threads: list[threading.Thread] = []
         self._screen_thread: threading.Thread | None = None
         self._assistant_delta_seen = False
 
     # ------------------------------------------------------------------ emit / status
+    def _private_config(self) -> bool:
+        return bool(
+            self.cfg.get("safety.private", False)
+            or getattr(self.runtime, "config", self.cfg).get("safety.private", False)
+        )
+
     def _emit(self, ev: dict[str, Any]) -> None:
         cb = self.on_event
         if cb is None:
@@ -94,6 +107,10 @@ class RealtimeSession:
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
+        try:
+            self.runtime.rebind_affinity("live")
+        except Exception:
+            pass
         if self._started:
             return
         if self.provider != "fake":
@@ -160,6 +177,9 @@ class RealtimeSession:
         self._status(f"Live {self.provider}:{self.model} — fale ou digite…", "working")
 
     def _want_video(self) -> bool:
+        # Neither native nor Python video guarantees window isolation on capture failure.
+        if self.private or self._private_config():
+            return False
         try:
             if not bool(self.cfg.get("realtime.send_screen", True)):
                 return False
@@ -228,14 +248,11 @@ class RealtimeSession:
             motion_threshold = float(cfg.get("stream.motion_threshold", 0.01) or 0.01)
         except Exception:
             motion_threshold = 0.01
+        if self._stop.is_set() or not self._want_video():
+            return
         src = self._make_source()
         self._source = src
-        try:
-            src.start()
-        except Exception as exc:
-            self._emit({"type": "warning", "message": f"stream de tela indisponível: {exc}"})
-            self._source = None
-            return
+        running = False
         last_send = 0.0
         last_keyframe = 0.0
         last_sent_seq = -1
@@ -244,9 +261,22 @@ class RealtimeSession:
         try:
             while not self._stop.is_set():
                 time.sleep(0.015)
-                if self._paused_for_human.is_set():
+                if self._stop.is_set() or not self._want_video():
+                    break
+                if self.paused:
+                    if running:
+                        src.stop()
+                        src.ring.clear()
+                        running = False
                     last_send = 0.0  # on resume, send a fresh frame immediately
                     continue
+                if not running:
+                    try:
+                        src.start()
+                        running = True
+                    except Exception:
+                        self._emit({"type": "warning", "message": "stream de tela indisponível"})
+                        return
                 if not self._ready or self.backend is None:
                     continue
                 now = time.monotonic()
@@ -268,7 +298,7 @@ class RealtimeSession:
                     should = (last_send == 0.0) or (new and due) or (keyframe_due and due)
                 else:
                     should = due
-                if should:
+                if should and not self.paused and not self._stop.is_set() and self._want_video() and frame.ts >= self._resume_at:
                     try:
                         self.backend.send_video(frame.image)
                         last_send = now
@@ -307,6 +337,7 @@ class RealtimeSession:
             return False
         first = not self._paused_for_human.is_set()
         self._paused_for_human.set()
+        self._cancel.set()
         self.obs = None  # element refs are stale after the human touched the screen
         if self.audio is not None:
             try:
@@ -325,6 +356,8 @@ class RealtimeSession:
     def resume(self) -> bool:
         if not self._paused_for_human.is_set():
             return False
+        self._resume_at = time.monotonic()
+        self._cancel = threading.Event()
         self._paused_for_human.clear()
         self._emit({"type": "takeover", "paused": False})
         return True
@@ -336,6 +369,8 @@ class RealtimeSession:
     def stop(self) -> None:
         was_stopped = self._stop.is_set()
         self._stop.set()
+        self._cancel.set()
+        self.obs = None
         audio = self.audio
         self.audio = None
         if audio is not None:
@@ -386,6 +421,7 @@ class RealtimeSession:
             return
         if self._paused_for_human.is_set():
             self.resume()
+        self._new_request()
         self._assistant_delta_seen = False
         try:
             self.backend.send_text(text)
@@ -416,6 +452,8 @@ class RealtimeSession:
                 self._assistant_delta_seen = True
             self._emit({"type": "assistant_transcript", "text": text, "final": bool(final)})
         else:
+            if final and text.strip():
+                self._new_request()
             self._emit({"type": "user_transcript", "text": text, "final": bool(final)})
 
     def on_assistant_done(self, text: str) -> None:
@@ -441,47 +479,92 @@ class RealtimeSession:
         if fatal:
             self._status(f"Live erro: {str(message)[:80]}", "error")
 
+    def _new_request(self) -> None:
+        # A delayed transcript must not unlock a batch that is still running.
+        if self._desktop_lock.acquire(blocking=False):
+            try:
+                self._needs_user = False
+                self._sent.clear()
+                self._clicks.clear()
+                self._expected_hwnd = None
+            finally:
+                self._desktop_lock.release()
+
     def on_tool_call(self, call_id: str, name: str, args: dict[str, Any]) -> None:
         cid = str(call_id or f"{name}-{time.time_ns()}")
         with self._calls_lock:
-            if cid in self._seen_calls:
+            if self._stop.is_set() or cid in self._seen_calls:
                 return
             self._seen_calls.add(cid)
-        t = threading.Thread(target=self._tool_worker, args=(cid, str(name), args or {}), name="bemtevi-live-tool", daemon=True)
+            cancel = self._cancel
+            # Reserve before starting the worker. A second request must never overtake it.
+            reserved = self._desktop_lock.acquire(blocking=False)
+        t = threading.Thread(
+            target=self._tool_worker, args=(cid, str(name), args or {}, cancel, reserved),
+            name="bemtevi-live-tool", daemon=True,
+        )
         self._tool_threads.append(t)
-        t.start()
+        try:
+            t.start()
+        except RuntimeError:
+            if reserved:
+                self._desktop_lock.release()
+            raise
 
-    def _tool_worker(self, call_id: str, name: str, args: dict[str, Any]) -> None:
-        result = self._run_tool(name, args)
+    def _blocked(self, cancel: threading.Event) -> dict[str, Any] | None:
+        stopped = self._stop.is_set()
+        if not (stopped or self.paused or cancel.is_set() or self.runtime.human_paused.is_set()):
+            return None
+        return {
+            "status": "stopped" if stopped else "paused", "retryable": False,
+            "paused_by_user": not stopped, "wait_for_user": True, "results": [],
+            "message": "Interrompido pelo usuário. Aguarde nova instrução e não repita ações.",
+        }
+
+    def _tool_worker(self, call_id, name, args, cancel, reserved) -> None:
+        result = self._run_tool(name, args, cancel, reserved)
         if self._stop.is_set() or self.backend is None:
             return
         try:
-            self.backend.send_tool_result(call_id, name, result)
-        except Exception as exc:
-            self.on_error(f"falha ao devolver resultado da ferramenta {name}: {exc}", fatal=False)
+            self.backend.send_tool_result(call_id, name, self._blocked(cancel) or result)
+        except Exception:
+            self.on_error("falha ao devolver resultado da ferramenta", fatal=False)
 
     # ------------------------------------------------------------------ tools
-    def _observe(self, *, include_image: bool = False):
-        obs = self.runtime.desktop.observe(
-            private=self.private,
-            include_image=include_image,
-            include_elements=True,
+    def _observe(self, cancel, *, private=False):
+        if self._blocked(cancel):
+            return None
+        kw = dict(
+            private=bool(private or self.private or self._private_config()),
+            include_image=False, include_elements=True,
             max_width=int(self.cfg.get("capture.max_width", 1280)),
             max_elements=int(self.cfg.get("capture.max_elements", 120)),
         )
+        self.obs = None
+        observe_fn = getattr(self.runtime, "observe", None)
+        obs = observe_fn(task_active=True, **kw) if callable(observe_fn) else self.runtime.desktop.observe(**kw)
+        if self._blocked(cancel):
+            return None
+        if kw["private"] and not obs.private:
+            raise RealtimeError("observação sem isolamento")
         self.obs = obs
         return obs
 
-    def _run_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
-        if name == "observe_screen":
-            try:
-                priv = bool(args.get("private", self.private))
-                obs = self.runtime.desktop.observe(
-                    private=priv, include_image=False, include_elements=True,
-                    max_width=int(self.cfg.get("capture.max_width", 1280)),
-                    max_elements=int(self.cfg.get("capture.max_elements", 120)),
-                )
-                self.obs = obs
+    def _run_tool(self, name, args, cancel=None, reserved=None) -> dict[str, Any]:
+        cancel = cancel or self._cancel
+        if reserved is None:
+            reserved = self._desktop_lock.acquire(blocking=False)
+        if not reserved:
+            return self._blocked(cancel) or self._error("Lote em andamento. Não repita ações.")
+        try:
+            if blocked := self._blocked(cancel):
+                return blocked
+            if self.runtime.active_task() is not None or self.runtime.executor.batch_stop is not None:
+                return self._error("Desktop ocupado. Aguarde o término da tarefa.")
+            if name == "observe_screen":
+                obs = self._observe(cancel, private=args.get("private", False))
+                if blocked := self._blocked(cancel):
+                    return blocked
                 self._emit({"type": "observation", "foreground": obs.foreground.title[:80] if obs.foreground else ""})
                 out = {
                     "status": "ok", "retryable": False,
@@ -490,126 +573,155 @@ class RealtimeSession:
                 }
                 if self._want_video():
                     out["motion"] = self.motion_state()
-                return out
-            except Exception as exc:
-                return {"status": "error", "retryable": True, "message": f"falha ao observar: {exc}"}
-        if name == "act":
-            return self._run_act(args)
-        return {"status": "error", "retryable": False, "message": f"ferramenta desconhecida: {name}"}
+            elif name == "act":
+                if self._needs_user:
+                    return {**self._error("Aguarde nova instrução do usuário."), "wait_for_user": True}
+                self.runtime.executor.batch_stop = cancel
+                try:
+                    out = self._execute_batch(args, cancel)
+                finally:
+                    if self.runtime.executor.batch_stop is cancel:
+                        self.runtime.executor.batch_stop = None
+                if out["status"] in ("denied", "failed", "error"):
+                    self._needs_user = True
+                    out["wait_for_user"] = True
+            else:
+                return self._error("ferramenta desconhecida")
+            return self._blocked(cancel) or out
+        except Exception:
+            if name == "act":
+                self._needs_user = True
+            return self._blocked(cancel) or self._error("Falha na ferramenta. Confira a tela antes de continuar.")
+        finally:
+            self._desktop_lock.release()
+
+    @staticmethod
+    def _error(message):
+        return {"status": "error", "retryable": False, "results": [], "message": message}
 
     def _run_act(self, args: dict[str, Any]) -> dict[str, Any]:
-        raw_cmds = str(args.get("commands") or "").strip()
-        lines = [ln.strip() for ln in raw_cmds.splitlines() if ln.strip()]
-        if not lines:
-            return {"status": "error", "retryable": False, "message": "nenhum comando em commands"}
-        mode_arg = str(args.get("mode") or "").strip()
-        mode = self.mode
-        if mode_arg:
-            m = mode_from_str(mode_arg, None)
-            if m is None:
-                return {"status": "error", "retryable": False, "message": f"modo inválido: {mode_arg!r}"}
-            mode = m
+        return self._run_tool("act", args)
+
+    def _execute_batch(self, args, cancel):
+        lines = [ln.strip() for ln in str(args.get("commands") or "").splitlines() if ln.strip()]
+        if not 1 <= len(lines) <= 24:
+            return self._error("Use de 1 a 24 comandos por lote.")
         try:
-            obs = self.obs if self.obs is not None else self._observe(include_image=False)
-        except Exception as exc:
-            return {"status": "error", "retryable": True, "message": f"sem observação atual: {exc}"}
-        report: list[str] = []
-        entries: list[dict[str, Any]] = []
-        failed = denied = 0
-        final_status = "ok"
-        message = ""
-        paused_by_user = False
-        for raw_line in lines[:24]:
-            if self._stop.is_set():
+            parsed = [parse_line(raw) for raw in lines]
+        except CommandParseError:
+            return self._error("Comando inválido. Nenhuma ação executada.")
+        typed_texts = [str(c.args["text"]) for c in parsed if c.kind == "type" and c.args.get("text")]
+
+        def redact(text):
+            for value in typed_texts:
+                text = text.replace(value, "[texto omitido]")
+            return text
+
+        mode = self.mode
+        if args.get("mode"):
+            requested = mode_from_str(str(args["mode"]), None)
+            if requested is None:
+                return self._error("Modo inválido.")
+            if mode == Mode.AUTO or requested in (Mode.GUIDE, Mode.DRY_RUN):
+                mode = requested
+        started = time.perf_counter()
+        obs = self._observe(cancel)
+        report, entries = [], []
+        status, message = "ok", ""
+        for raw, cmd in zip(lines, parsed, strict=True):
+            if blocked := self._blocked(cancel):
+                return blocked
+            if self.runtime.monitor.physical_activity_since(started):
+                self.pause_for_human()
+                return self._blocked(cancel) or self._error("Entrada humana durante o lote.")
+            action = cmd.kind in ACTION_KINDS
+            if action and mode not in (Mode.GUIDE, Mode.DRY_RUN) and self._expected_hwnd is not None:
+                if not self._expected_hwnd or not obs.foreground or obs.foreground.hwnd != self._expected_hwnd:
+                    status, message = "error", "Janela de destino não verificada. Lote cancelado."
+                    break
+            signature = format_command(cmd)
+            if cmd.kind == "press":
+                signature = signature.casefold().replace(" ", "")
+            if cmd.kind in ("click", "double", "right"):
+                a = cmd.args
+                el = obs.element(a["ref"]) if "ref" in a else obs.element_at(a["x"], a["y"])
+                if el and el.name:
+                    signature = f"button:{el.name.casefold()}"
+                if mode not in (Mode.GUIDE, Mode.DRY_RUN):
+                    self._clicks[signature] = self._clicks.get(signature, 0) + 1
+                    if self._clicks[signature] > int(self.cfg.get("safety.repeat_click_limit", 3)):
+                        status, message = "denied", "Limite de cliques atingido."
+                        break
+            if action and mode not in (Mode.GUIDE, Mode.DRY_RUN) and signature in self._sent:
+                status, message = "denied", "Ação sensível já realizada. Não repita."
                 break
-            if self._paused_for_human.is_set():
-                paused_by_user = True
-                break
+            raw = "type [texto omitido]" if cmd.kind == "type" else redact(raw)
+            if action:
+                progress = "digitando" if cmd.kind == "type" else progress_text(cmd, obs)
+                self._status(f"bemtevi: {redact(progress)[:70]}", "working")
+            executor = self.runtime.executor
+            sensitive = cmd.kind == "open"
+            if action and mode == Mode.AUTO:
+                review = executor.policy.evaluate(cmd, executor.context(obs, Mode.REVIEW))
+                sensitive |= review.verdict == Verdict.CONFIRM
+            if blocked := self._blocked(cancel):
+                return blocked
             try:
-                cmd = parse_line(raw_line)
-            except CommandParseError as exc:
-                failed += 1
-                entries.append({"line": raw_line, "status": "invalid", "detail": str(exc)})
-                report.append(f"- {raw_line[:140]!r} -> INVÁLIDO: {exc}")
-                continue
-            if cmd.kind not in ("say", "wait", "done", "fail", "point", "circle", "highlight", "callout", "clear"):
-                self._status(f"bemtevi: {progress_text(cmd, obs)[:70]}", "working")
-            try:
-                _decision, result = self.runtime.executor.execute(
-                    cmd, obs, mode, allow_confirm=True, background=self.background
-                )
-            except Exception as exc:
-                failed += 1
-                entries.append({"line": raw_line, "status": "failed", "detail": f"{type(exc).__name__}: {exc}"})
-                report.append(f"- {raw_line[:140]!r} -> FAILED ({type(exc).__name__}: {exc})")
+                decision, result = executor.execute(cmd, obs, mode, allow_confirm=True, background=self.background)
+            except Exception:
+                status, message = "error", "Falha ao executar ação. Lote cancelado."
                 break
-            state = "dry-run" if result.dry_run else ("denied" if result.denied else ("ok" if result.ok else "failed"))
-            detail_txt = f" ({result.detail[:160]})" if result.detail else ""
-            report.append(f"- {raw_line[:160]!r} -> {state} {int(result.ms)}ms{detail_txt}")
-            entries.append({
-                "line": raw_line[:200], "kind": cmd.kind, "status": state, "ok": bool(result.ok),
-                "denied": bool(result.denied), "dry_run": bool(result.dry_run), "ms": int(result.ms),
-                "detail": str(result.detail)[:240],
-            })
-            self._emit({
-                "type": "action", "raw": raw_line[:200], "kind": cmd.kind, "status": state,
-                "ok": bool(result.ok), "denied": bool(result.denied), "dry_run": bool(result.dry_run),
-                "ms": int(result.ms), "detail": str(result.detail)[:200],
-            })
+            if result.ok and not result.denied and not result.dry_run and action:
+                if sensitive or getattr(decision, "verdict", None) == Verdict.CONFIRM:
+                    self._sent.add(signature)
+                self._expected_hwnd = None
+                if cmd.kind in ("open", "focus"):
+                    target = result.target or {}
+                    verified = target.get("window_verified", cmd.kind == "focus") is True
+                    hwnd = target.get("hwnd")
+                    self._expected_hwnd = hwnd if verified and type(hwnd) is int and hwnd > 0 else 0
+            if blocked := self._blocked(cancel):
+                return blocked
+            state = "denied" if result.denied else "failed" if not result.ok else "dry-run" if result.dry_run else "ok"
+            detail = "" if typed_texts else str(result.detail)[:200]
+            report.append(f"- {raw[:160]!r} -> {state} {int(result.ms)}ms {detail}".rstrip())
+            entry = {
+                "kind": cmd.kind, "status": state, "ok": bool(result.ok),
+                "denied": bool(result.denied), "dry_run": bool(result.dry_run),
+                "ms": int(result.ms), "detail": detail,
+            }
+            entries.append({"line": raw[:200], **entry})
+            self._emit({"type": "action", "raw": raw[:200], **entry})
+            if blocked := self._blocked(cancel):
+                return blocked
+            if result.denied or not result.ok:
+                status = "denied" if result.denied else "error"
+                break
             if cmd.kind == "say":
-                self._emit({"type": "say", "text": str(cmd.args.get("text", ""))})
-            elif cmd.kind == "done":
-                self._emit({"type": "done", "summary": str(cmd.args.get("text", ""))})
-            elif cmd.kind == "fail":
-                self._emit({"type": "fail", "summary": str(cmd.args.get("text", ""))})
-            if cmd.kind == "done":
-                final_status, message = "done", str(cmd.args.get("text") or "Concluído")
+                self._emit({"type": "say", "text": redact(str(cmd.args.get("text", "")))})
+            if cmd.kind in ("done", "fail"):
+                status = "done" if cmd.kind == "done" else "failed"
+                message = redact(str(cmd.args.get("text") or status))
+                self._emit({"type": cmd.kind, "summary": message})
                 break
-            if cmd.kind == "fail":
-                final_status, message = "failed", str(cmd.args.get("text") or "falhou")
-                break
-            if state == "denied":
-                denied += 1
-                break
-            if state == "failed":
-                failed += 1
-                break
-            if state == "ok" and cmd.kind in ("click", "double", "right", "type", "press", "drag", "open", "focus"):
+            if not result.dry_run and (action or cmd.kind == "wait"):
                 try:
-                    obs = self._observe(include_image=False)
+                    obs = self._observe(cancel)
                 except Exception:
-                    pass
-        if final_status == "ok":
-            if denied:
-                final_status = "denied"
-            elif failed:
-                final_status = "error"
-        if not message:
-            message = report[-1] if report else final_status
-        out: dict[str, Any] = {
-            "status": final_status, "retryable": False, "message": message[:220],
+                    status, message = "error", "Falha ao atualizar a observação. Lote cancelado."
+                    break
+        if blocked := self._blocked(cancel):
+            return blocked
+        message = message or (report[-1] if report else status)
+        out = {
+            "status": status, "retryable": False, "message": message[:220],
             "results": entries, "report": "\n".join(report),
         }
-        if paused_by_user:
-            out["paused_by_user"] = True
-            out["message"] = ("pausado: o usuário assumiu o controle (mouse/teclado). "
-                              "Aguarde 'continue' antes de agir; não repita ações.")[:220]
-            out["wait_for_user"] = True
-            self._emit({"type": "takeover", "paused": True, "reason": "during_act"})
-        elif self._paused_for_human.is_set():
-            out["paused_by_user"] = True
-            out["wait_for_user"] = True
-        if self.obs is not None:
-            try:
-                out["observation"] = self.obs.text_summary()
-            except Exception:
-                pass
+        if not typed_texts and obs is not None and status in ("ok", "done"):
+            out["observation"] = obs.text_summary()
         if self._want_video():
-            try:
-                out["motion"] = self.motion_state()
-            except Exception:
-                pass
-        self._status(f"Live: {message[:70]}", "ok" if final_status in ("ok", "done") else "info")
+            out["motion"] = self.motion_state()
+        self._status(f"Live: {message[:70]}", "ok" if status in ("ok", "done") else "info")
         return out
 
 

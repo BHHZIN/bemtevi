@@ -75,7 +75,7 @@ def test_executor_scales_glide_cursor_and_typing_by_profile():
         desk = RecordingDesk()
         _cfg, _desk, ex = _exec(name, desk)
         obs = desk.observe(include_image=False)
-        _dec, res = ex.execute(parse_line('type "ab"'), obs, Mode.AUTO)
+        _dec, res = ex.execute(parse_line('type "ab"'), obs, Mode.AUTO, background=False)
         assert res.ok
         got[name] = desk.intervals[-1]
     assert abs(got["fast"] - 0.012) < 1e-6

@@ -14,17 +14,16 @@ from .brain.loop import DiveRunner
 from .brain.providers.base import ProviderError
 from .brain.providers.registry import create_provider, new_session_id
 from .config import Config, runs_dir
+from .core.affinity import MonitorAffinity, observe_with_affinity
 from .core.consent import ensure_consent
-from .core.desktop import WindowsDesktop
+from .core.desktop import create_desktop
 from .core.executor import Executor
-from .core.fake import FakeDesktop
 from .core.grammar import InstantGrammar
 from .core.hooks import InputMonitor, NullMonitor
 from .core.journal import RunJournal, new_run
 from .core.overlay import BaseHUD, NullHUD, TkHUD, create_hud
 from .core.policy import PolicyEngine, mode_from_str
 from .core.types import Mode
-from .core.winapi import IS_WINDOWS
 from .ui import tr3 as T
 
 
@@ -85,19 +84,29 @@ class Runtime:
         self.headless = headless
         self.assume_yes = assume_yes
 
+        selector = str(self.config.get("desktop.workspace", "") or "").strip()
+        if desktop is None and selector and not fake:
+            from .core.workspace import WorkspaceDesktop
+
+            desktop = WorkspaceDesktop(
+                selector, transport=self.config.get("desktop.workspace_input", "auto"),
+                max_elements=int(self.config.get("capture.max_elements", 120)),
+            )
         if desktop is None:
-            if fake:
-                desktop = FakeDesktop()
-            elif IS_WINDOWS:
-                desktop = WindowsDesktop(
-                    max_width=int(self.config.get("capture.max_width", 1280)),
-                    max_elements=int(self.config.get("capture.max_elements", 120)),
-                    quality=int(self.config.get("capture.quality", 72)),
-                    cursor=bool(self.config.get("capture.cursor", True)),
-                )
-            else:
-                raise RuntimeError("o MVP do bemtevi opera no Windows; use --client fake para demo/testes offline")
+            desktop = create_desktop(
+                fake=fake,
+                max_width=int(self.config.get("capture.max_width", 1280)),
+                max_elements=int(self.config.get("capture.max_elements", 120)),
+                quality=int(self.config.get("capture.quality", 72)),
+                cursor=bool(self.config.get("capture.cursor", True)),
+            )
         self.desktop = desktop
+        self.isolated = bool(getattr(desktop, "isolated", False))
+        self._default_desktop = None if self.isolated else desktop
+        if self.isolated:
+            self.desktop.pointer_enabled = str(self.config.get("overlay.cursor", "auto")).lower() not in (
+                "off", "none", "0", "false", "",
+            )
 
         if hud is None:
             if headless or fake or not self.config.get("hud.enabled", True):
@@ -107,7 +116,7 @@ class Runtime:
         self.hud: BaseHUD = hud
 
         if monitor is None:
-            if headless or fake or no_hooks:
+            if (headless and not self.isolated) or fake or no_hooks:
                 monitor = NullMonitor()
             else:
                 from .core.hooks import mouse_takeover_for_config
@@ -117,12 +126,41 @@ class Runtime:
                     toggle_combo=str(self.config.get("popup.hotkey", "ctrl+alt+b") or "") or None,
                     listen_combo=str(self.config.get("voice.listen_hotkey", "ctrl+shift+space") or "") or None,
                     move_threshold_px=float(self.config.get("safety.takeover_move_px", 6) or 6),
-                    mouse_takeover=mouse_takeover_for_config(self.config),
+                    mouse_takeover=self.isolated or mouse_takeover_for_config(self.config),
                 )
         self.monitor = monitor
+        if self.isolated and hasattr(self.desktop,"connect_monitor"):
+            self.desktop.connect_monitor(monitor, self.config.get("desktop.focus_restore",True))
+
+        try:
+            iso = bool(self.config.get("desktop.monitor_isolation", True))
+            ttl = float(self.config.get("desktop.monitor_isolation_ttl_s", 120) or 0)
+        except Exception:
+            iso, ttl = True, 120.0
+        self.affinity = MonitorAffinity(iso, ttl_s=ttl)
+        try:
+            raw_scope = self.config.get("safety.input_scope", "monitor")
+            if isinstance(raw_scope, str):
+                scope_on = raw_scope.strip().lower() not in ("global", "off", "false", "0", "none")
+            else:
+                scope_on = bool(raw_scope)
+        except Exception:
+            scope_on = True
+        self._monitor_scope = scope_on
+        if self.isolated and scope_on:
+            self.monitor.scope_fn = self.desktop.input_in_scope
+        elif scope_on and self.affinity.enabled:
+            try:
+                self.monitor.scope_fn = self.affinity.input_in_scope
+            except Exception:
+                pass
 
         self.policy = PolicyEngine(self.config)
         self.executor = Executor(self.desktop, self.policy, self.config, self.hud, self.monitor, background=background)
+        try:
+            self.executor.affinity = self.affinity
+        except Exception:
+            pass
         self.grammar = InstantGrammar()
         self.session_id = new_session_id()
         self.tasks: dict[str, Task] = {}
@@ -143,6 +181,57 @@ class Runtime:
         except Exception:
             pass
 
+    def observe(self, *, task_active: bool | None = None, **kwargs: Any):
+        """Observe through monitor affinity (pinned target when the human uses another monitor)."""
+        if self.isolated:
+            return self.desktop.observe(**kwargs)
+        if task_active is None:
+            task_active = self.active_task() is not None
+        return observe_with_affinity(self.desktop, self.affinity, task_active=bool(task_active), **kwargs)
+
+    def select_workspace(self, selector: str = "", transport: str = "auto") -> None:
+        """Local, session-only choice made by an idle operator. Never called by the planner."""
+        from .core.hooks import mouse_takeover_for_config
+        from .core.workspace import WorkspaceDesktop
+
+        if self.active_task() or self.executor.batch_stop is not None or self._takeover_busy()[0]:
+            raise RuntimeError("Pare a tarefa atual antes de trocar a janela.")
+        if selector:
+            if self.fake:
+                raise RuntimeError("Use uma sessão real para acessar outra tela.")
+            next_desktop = WorkspaceDesktop(selector, transport=transport,
+                                            max_elements=int(self.config.get("capture.max_elements", 120)))
+            next_desktop.pointer_enabled = self.executor._overlay_cursor_mode() not in ("off", "none", "0", "false", "")
+            if hasattr(next_desktop,"connect_monitor"):
+                next_desktop.connect_monitor(self.monitor,self.config.get("desktop.focus_restore",True))
+        elif self._default_desktop is not None:
+            next_desktop = self._default_desktop
+        else:
+            raise RuntimeError("A janela foi fixada na inicialização desta sessão.")
+
+        previous = self.desktop
+        self.isolated = bool(selector)
+        self.desktop = self.executor.desktop = next_desktop
+        self.affinity.release("workspace")
+        self.executor._agent_cursor = None
+        if self._monitor_scope:
+            if self.isolated:
+                self.monitor.scope_fn = next_desktop.input_in_scope
+            else:
+                self.monitor.scope_fn = self.affinity.input_in_scope if self.affinity.enabled else None
+        self.monitor.mouse_takeover = self.isolated or mouse_takeover_for_config(self.config)
+        if previous is not next_desktop and getattr(previous, "isolated", False):
+            previous.close()
+
+    def rebind_affinity(self, reason: str = "rebind") -> None:
+        """Forget the pinned monitor/window so the next observe binds to the current foreground."""
+        if self.isolated:
+            return
+        try:
+            self.affinity.release(reason)
+        except Exception:
+            pass
+
     # -- lifecycle -----------------------------------------------------------
     def start(self) -> None:
         if self._started:
@@ -156,6 +245,11 @@ class Runtime:
                 _eprint(T("[bemtevi] aviso: não consegui instalar os hooks globais de teclado/mouse (Esc×2 pode não funcionar)", "[bemtevi] warning: could not install the global keyboard/mouse hooks (Esc×2 may not work)", "[bemtevi] aviso: no pude instalar los hooks globales de teclado/ratón (Esc×2 puede no funcionar)"))
 
     def stop(self) -> None:
+        if self.isolated:
+            self.desktop.close()
+        if getattr(self._default_desktop, "mcp_pointer", None) is not None:
+            self._default_desktop.mcp_pointer.close()
+            self._default_desktop.mcp_pointer = None
         try:
             if isinstance(self.monitor, InputMonitor):
                 self.monitor.stop()
@@ -169,6 +263,9 @@ class Runtime:
         self._started = False
 
     def _on_kill(self) -> None:
+        batch = self.executor.batch_stop
+        if batch is not None:
+            batch.set()
         self.stop_active()
         try:
             self.hud.status("Parado (Esc×2)", "error")
@@ -275,12 +372,15 @@ class Runtime:
     def stop_active(self, task_id: str | None = None) -> bool:
         stopped = False
         with self._lock:
-            targets = [self.tasks[task_id]] if task_id and task_id in self.tasks else list(self.tasks.values())
+            if task_id and task_id not in self.tasks:
+                return False
+            targets = [self.tasks[task_id]] if task_id else list(self.tasks.values())
         for t in targets:
             if t.runner.status in ("running", "pending"):
                 t.runner.stop()
                 stopped = True
-        self.clear_takeover()
+        if stopped or not task_id:
+            self.clear_takeover()
         return stopped
 
     def _prune_tasks(self) -> None:
@@ -311,6 +411,10 @@ class Runtime:
         goal = (goal or "").strip()
         if not goal:
             return {"status": "failed", "summary": "objetivo vazio"}
+        try:
+            self.affinity.release("new_task")
+        except Exception:
+            pass
         mode_obj = mode if isinstance(mode, Mode) else mode_from_str(mode or self.config.get("safety.mode"), Mode.REVIEW)
         planner_spec = str(planner or self.config.role("planner"))
         decider_spec = str(decider or self.config.role("decider"))
@@ -378,6 +482,7 @@ class Runtime:
             on_event=on_event,
             context=context,
             background_mode=background_mode,
+            affinity=self.affinity,
         )
         task = Task(
             id="task_" + uuid.uuid4().hex[:8],

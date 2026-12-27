@@ -127,12 +127,12 @@ def test_reactive_disabled_keeps_original_batch(tmp_path):
     assert ("click", 300, 300, "left", 1) in desk.calls
 
 
-def test_reactive_replans_after_denied_command(tmp_path):
+def test_reactive_stops_after_denied_command(tmp_path):
     cfg = Config()
     desk = FakeDesktop()
     runner, prov = _runner(cfg, desk, [["click #4", "click 300 300", "done \"enviado\""], ["done \"ok, cancelei\""]])
     res = runner.run()
-    assert prov.calls == 2 and res["summary"] == "ok, cancelei"
+    assert prov.calls == 1 and res["status"] == "failed"
     assert ("click", 300, 300, "left", 1) not in desk.calls
     assert ("sent", "") not in desk.calls
 
@@ -157,7 +157,7 @@ def test_build_turn_user_text_without_context_has_no_section():
 
 
 # ---------------------------------------------------------------------------
-# progress text, feedback ring, prompt helpers
+# progress text, cursor-only feedback, prompt helpers
 # ---------------------------------------------------------------------------
 
 def test_progress_text_phrases():
@@ -170,7 +170,7 @@ def test_progress_text_phrases():
     assert progress_text(parse_line("drag 1 2 3 4"), obs) == "arrastando"
 
 
-def test_click_emits_feedback_ring_annotation():
+def test_click_emits_only_cursor_no_automatic_feedback():
     class RecHUD(NullHUD):
         def __init__(self):
             super().__init__()
@@ -184,13 +184,16 @@ def test_click_emits_feedback_ring_annotation():
     hud = RecHUD()
     ex = Executor(desk, PolicyEngine(cfg), cfg, hud, NullMonitor())
     obs = desk.observe(include_image=False)
-    res = ex.execute(parse_line("click #3"), obs, Mode.REVIEW)[1]
+    res = ex.execute(parse_line("click #3"), obs, Mode.REVIEW, background=True)[1]
     assert res.ok
-    rings = [(it, ttl) for items, ttl in hud.calls for it in items if it.get("kind") == "ring"]
-    assert rings and rings[0][0]["x"] == 1040 and rings[0][0]["y"] == 637 and rings[0][1] == 1.4
-    # denied clicks do not ring
+    kinds = [it.get("kind") for items, _ttl in hud.calls for it in items]
+    assert kinds == ["cursor"]  # no automatic ring/halo/ripple/waves
+    cursor = next(it for items, _ttl in hud.calls for it in items if it.get("kind") == "cursor")
+    assert (cursor["x"], cursor["y"]) == (1040, 637) and cursor["press"] is True
+    assert "label" not in cursor
+    # denied clicks emit no annotation at all
     hud.calls.clear()
-    res = ex.execute(parse_line("click #4"), obs, Mode.REVIEW)[1]
+    res = ex.execute(parse_line("click #4"), obs, Mode.REVIEW, background=True)[1]
     assert res.denied and not hud.calls
 
 

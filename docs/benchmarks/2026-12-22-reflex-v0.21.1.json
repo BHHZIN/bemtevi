@@ -1,0 +1,1537 @@
+{
+  "benchmark": "bemtevi-reflex-bench",
+  "version": "0.21.1",
+  "date": "2026-12-22T21:47:51-0300",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "planner_spec": "opencode-go:deepseek-v4.1-flash",
+  "profiles": {
+    "before": "v0.20.2 behaviour: old mode prompt + old OpenCode plugin, model default effort, no context slimming",
+    "after": "v0.21.0 defaults: current prompt + plugin, --variant low, context slimming (keep 2 tools, 700 chars), current observe hint"
+  },
+  "tasks": {
+    "seq": {
+      "title": "Ordem crescente",
+      "goal": "Na janela \"Reflex Bench\" aberta, clique nos botões de número em ordem crescente (do menor para o maior) e depois clique em CONCLUIR."
+    },
+    "form": {
+      "title": "Formulário",
+      "goal": "Na janela \"Reflex Bench\" aberta, preencha o formulário exatamente assim: Nome = Bemtevi, Código = 4821, Cidade = Curitiba. Depois clique em ENVIAR."
+    },
+    "pick": {
+      "title": "Marque as frutas",
+      "goal": "Na janela \"Reflex Bench\" aberta, marque todos os botões que são frutas (e só as frutas) e depois clique em CONFIRMAR."
+    }
+  },
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "opencode": "1.19.6",
+    "browser": "brave.exe",
+    "monitor": {
+      "device": "\\\\.\\DISPLAY2",
+      "height": 1080,
+      "is_primary": false,
+      "left": -1920,
+      "name": "Generic PnP Monitor",
+      "top": 0,
+      "width": 1920,
+      "unique_id": ""
+    },
+    "opencode_db": "%USERPROFILE%\\.local\\share\\opencode\\opencode.db",
+    "duration_s": 319.3
+  },
+  "runs": [
+    {
+      "task": "seq",
+      "profile": "before",
+      "trial": 0,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 16.87,
+      "engine_s": 20.0,
+      "steps": 3,
+      "tool_calls": 3,
+      "action_response_ms": [
+        4104.0,
+        2155.0
+      ],
+      "ttft_ms": [
+        1953.0,
+        1870.0
+      ],
+      "reasoning_ms": [
+        0.0,
+        1775.0,
+        203.0
+      ],
+      "tool_ms": [
+        309.0,
+        6450.0,
+        1315.0
+      ],
+      "first_action_ms": 3621.3,
+      "tokens": {
+        "input": 8007,
+        "output": 250,
+        "reasoning": 292,
+        "cache_read": 19200,
+        "cache_write": 0
+      },
+      "context_end_tokens": 9430,
+      "error": "",
+      "session_id": "session-017",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 309.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986564498.0,
+          "first_tool_start": 1797986564504.0,
+          "last_tool_end": 1797986564813.0,
+          "first_action_ms": 3621.3
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 6450.0,
+          "reasoning_ms": 1775.0,
+          "step_start": 1797986566766.0,
+          "first_tool_start": 1797986568917.0,
+          "last_tool_end": 1797986575367.0,
+          "action_response_ms": 4104.0,
+          "ttft_ms": 1953.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1315.0,
+          "reasoning_ms": 203.0,
+          "step_start": 1797986577237.0,
+          "first_tool_start": 1797986577522.0,
+          "last_tool_end": 1797986578837.0,
+          "action_response_ms": 2155.0,
+          "ttft_ms": 1870.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "seq",
+      "profile": "after",
+      "trial": 0,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 23.5,
+      "engine_s": 29.0,
+      "steps": 6,
+      "tool_calls": 6,
+      "action_response_ms": [
+        4066.0,
+        3704.0,
+        2307.0,
+        1940.0,
+        2035.0
+      ],
+      "ttft_ms": [
+        1985.0,
+        1999.0,
+        1960.0,
+        1727.0,
+        1657.0
+      ],
+      "reasoning_ms": [
+        127.0,
+        1841.0,
+        1523.0,
+        236.0,
+        0.0,
+        0.0
+      ],
+      "tool_ms": [
+        298.0,
+        1684.0,
+        3642.0,
+        2957.0,
+        1333.0,
+        79.0
+      ],
+      "first_action_ms": 2749.1,
+      "tokens": {
+        "input": 23476,
+        "output": 471,
+        "reasoning": 626,
+        "cache_read": 29184,
+        "cache_write": 0
+      },
+      "context_end_tokens": 8720,
+      "error": "",
+      "session_id": "session-018",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 1,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 298.0,
+          "reasoning_ms": 127.0,
+          "step_start": 1797986585836.0,
+          "first_tool_start": 1797986585971.0,
+          "last_tool_end": 1797986586269.0,
+          "first_action_ms": 2749.1
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1684.0,
+          "reasoning_ms": 1841.0,
+          "step_start": 1797986588254.0,
+          "first_tool_start": 1797986590335.0,
+          "last_tool_end": 1797986592019.0,
+          "action_response_ms": 4066.0,
+          "ttft_ms": 1985.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 3642.0,
+          "reasoning_ms": 1523.0,
+          "step_start": 1797986594018.0,
+          "first_tool_start": 1797986595723.0,
+          "last_tool_end": 1797986599365.0,
+          "action_response_ms": 3704.0,
+          "ttft_ms": 1999.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2957.0,
+          "reasoning_ms": 236.0,
+          "step_start": 1797986601325.0,
+          "first_tool_start": 1797986601672.0,
+          "last_tool_end": 1797986604629.0,
+          "action_response_ms": 2307.0,
+          "ttft_ms": 1960.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1333.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986606356.0,
+          "first_tool_start": 1797986606569.0,
+          "last_tool_end": 1797986607902.0,
+          "action_response_ms": 1940.0,
+          "ttft_ms": 1727.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 79.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986609559.0,
+          "first_tool_start": 1797986609937.0,
+          "last_tool_end": 1797986610016.0,
+          "action_response_ms": 2035.0,
+          "ttft_ms": 1657.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "form",
+      "profile": "before",
+      "trial": 0,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 12.05,
+      "engine_s": 19.2,
+      "steps": 4,
+      "tool_calls": 4,
+      "action_response_ms": [
+        4307.0,
+        2961.0,
+        2754.0
+      ],
+      "ttft_ms": [
+        2246.0,
+        2770.0,
+        2222.0
+      ],
+      "reasoning_ms": [
+        180.0,
+        1867.0,
+        95.0,
+        223.0
+      ],
+      "tool_ms": [
+        313.0,
+        884.0,
+        1339.0,
+        79.0
+      ],
+      "first_action_ms": 3427.5,
+      "tokens": {
+        "input": 10584,
+        "output": 312,
+        "reasoning": 389,
+        "cache_read": 26555,
+        "cache_write": 0
+      },
+      "context_end_tokens": 10643,
+      "error": "",
+      "session_id": "session-019",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 313.0,
+          "reasoning_ms": 180.0,
+          "step_start": 1797986617549.0,
+          "first_tool_start": 1797986617738.0,
+          "last_tool_end": 1797986618051.0,
+          "first_action_ms": 3427.5
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 884.0,
+          "reasoning_ms": 1867.0,
+          "step_start": 1797986620297.0,
+          "first_tool_start": 1797986622358.0,
+          "last_tool_end": 1797986623242.0,
+          "action_response_ms": 4307.0,
+          "ttft_ms": 2246.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1339.0,
+          "reasoning_ms": 95.0,
+          "step_start": 1797986626012.0,
+          "first_tool_start": 1797986626203.0,
+          "last_tool_end": 1797986627542.0,
+          "action_response_ms": 2961.0,
+          "ttft_ms": 2770.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 79.0,
+          "reasoning_ms": 223.0,
+          "step_start": 1797986629764.0,
+          "first_tool_start": 1797986630296.0,
+          "last_tool_end": 1797986630375.0,
+          "action_response_ms": 2754.0,
+          "ttft_ms": 2222.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "form",
+      "profile": "after",
+      "trial": 0,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 9.17,
+      "engine_s": 13.09,
+      "steps": 3,
+      "tool_calls": 3,
+      "action_response_ms": [
+        2824.0,
+        2073.0
+      ],
+      "ttft_ms": [
+        2224.0,
+        1547.0
+      ],
+      "reasoning_ms": [
+        0.0,
+        584.0,
+        399.0
+      ],
+      "tool_ms": [
+        311.0,
+        1205.0,
+        1333.0
+      ],
+      "first_action_ms": 2593.6,
+      "tokens": {
+        "input": 9107,
+        "output": 235,
+        "reasoning": 275,
+        "cache_read": 17152,
+        "cache_write": 0
+      },
+      "context_end_tokens": 8078,
+      "error": "",
+      "session_id": "session-020",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 311.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986638376.0,
+          "first_tool_start": 1797986638455.0,
+          "last_tool_end": 1797986638766.0,
+          "first_action_ms": 2593.6
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1205.0,
+          "reasoning_ms": 584.0,
+          "step_start": 1797986640990.0,
+          "first_tool_start": 1797986641590.0,
+          "last_tool_end": 1797986642795.0,
+          "action_response_ms": 2824.0,
+          "ttft_ms": 2224.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1333.0,
+          "reasoning_ms": 399.0,
+          "step_start": 1797986644342.0,
+          "first_tool_start": 1797986644868.0,
+          "last_tool_end": 1797986646201.0,
+          "action_response_ms": 2073.0,
+          "ttft_ms": 1547.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "pick",
+      "profile": "before",
+      "trial": 0,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 44.83,
+      "engine_s": 51.5,
+      "steps": 7,
+      "tool_calls": 7,
+      "action_response_ms": [
+        6603.0,
+        5807.0,
+        4929.0,
+        13259.0,
+        2296.0,
+        2794.0
+      ],
+      "ttft_ms": [
+        1620.0,
+        1498.0,
+        1856.0,
+        2058.0,
+        1844.0,
+        2049.0
+      ],
+      "reasoning_ms": [
+        272.0,
+        4842.0,
+        4152.0,
+        3024.0,
+        11016.0,
+        359.0,
+        448.0
+      ],
+      "tool_ms": [
+        307.0,
+        1530.0,
+        2284.0,
+        518.0,
+        4221.0,
+        1403.0,
+        91.0
+      ],
+      "first_action_ms": 3061.0,
+      "tokens": {
+        "input": 22584,
+        "output": 599,
+        "reasoning": 4952,
+        "cache_read": 78080,
+        "cache_write": 0
+      },
+      "context_end_tokens": 21167,
+      "error": "",
+      "session_id": "session-021",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 307.0,
+          "reasoning_ms": 272.0,
+          "step_start": 1797986654084.0,
+          "first_tool_start": 1797986654363.0,
+          "last_tool_end": 1797986654670.0,
+          "first_action_ms": 3061.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1530.0,
+          "reasoning_ms": 4842.0,
+          "step_start": 1797986656290.0,
+          "first_tool_start": 1797986661273.0,
+          "last_tool_end": 1797986662803.0,
+          "action_response_ms": 6603.0,
+          "ttft_ms": 1620.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2284.0,
+          "reasoning_ms": 4152.0,
+          "step_start": 1797986664301.0,
+          "first_tool_start": 1797986668610.0,
+          "last_tool_end": 1797986670894.0,
+          "action_response_ms": 5807.0,
+          "ttft_ms": 1498.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 518.0,
+          "reasoning_ms": 3024.0,
+          "step_start": 1797986672750.0,
+          "first_tool_start": 1797986675823.0,
+          "last_tool_end": 1797986676341.0,
+          "action_response_ms": 4929.0,
+          "ttft_ms": 1856.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 4221.0,
+          "reasoning_ms": 11016.0,
+          "step_start": 1797986678399.0,
+          "first_tool_start": 1797986689600.0,
+          "last_tool_end": 1797986693821.0,
+          "action_response_ms": 13259.0,
+          "ttft_ms": 2058.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1403.0,
+          "reasoning_ms": 359.0,
+          "step_start": 1797986695665.0,
+          "first_tool_start": 1797986696117.0,
+          "last_tool_end": 1797986697520.0,
+          "action_response_ms": 2296.0,
+          "ttft_ms": 1844.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 91.0,
+          "reasoning_ms": 448.0,
+          "step_start": 1797986699569.0,
+          "first_tool_start": 1797986700314.0,
+          "last_tool_end": 1797986700405.0,
+          "action_response_ms": 2794.0,
+          "ttft_ms": 2049.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "pick",
+      "profile": "after",
+      "trial": 0,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 15.0,
+      "engine_s": 22.12,
+      "steps": 4,
+      "tool_calls": 4,
+      "action_response_ms": [
+        3837.0,
+        2187.0,
+        2921.0
+      ],
+      "ttft_ms": [
+        2226.0,
+        1978.0,
+        2752.0
+      ],
+      "reasoning_ms": [
+        0.0,
+        1259.0,
+        147.0,
+        0.0
+      ],
+      "tool_ms": [
+        315.0,
+        5238.0,
+        1704.0,
+        91.0
+      ],
+      "first_action_ms": 3105.1,
+      "tokens": {
+        "input": 20997,
+        "output": 377,
+        "reasoning": 279,
+        "cache_read": 15232,
+        "cache_write": 0
+      },
+      "context_end_tokens": 8697,
+      "error": "",
+      "session_id": "session-022",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 315.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986708263.0,
+          "first_tool_start": 1797986708269.0,
+          "last_tool_end": 1797986708584.0,
+          "first_action_ms": 3105.1
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 5238.0,
+          "reasoning_ms": 1259.0,
+          "step_start": 1797986710810.0,
+          "first_tool_start": 1797986712421.0,
+          "last_tool_end": 1797986717659.0,
+          "action_response_ms": 3837.0,
+          "ttft_ms": 2226.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1704.0,
+          "reasoning_ms": 147.0,
+          "step_start": 1797986719637.0,
+          "first_tool_start": 1797986719846.0,
+          "last_tool_end": 1797986721550.0,
+          "action_response_ms": 2187.0,
+          "ttft_ms": 1978.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 91.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986724302.0,
+          "first_tool_start": 1797986724471.0,
+          "last_tool_end": 1797986724562.0,
+          "action_response_ms": 2921.0,
+          "ttft_ms": 2752.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "seq",
+      "profile": "before",
+      "trial": 1,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 17.1,
+      "engine_s": 22.91,
+      "steps": 5,
+      "tool_calls": 5,
+      "action_response_ms": [
+        3312.0,
+        1744.0,
+        2322.0,
+        2473.0
+      ],
+      "ttft_ms": [
+        1725.0,
+        1392.0,
+        1760.0,
+        2323.0
+      ],
+      "reasoning_ms": [
+        166.0,
+        1440.0,
+        167.0,
+        0.0,
+        0.0
+      ],
+      "tool_ms": [
+        312.0,
+        2831.0,
+        3723.0,
+        1433.0,
+        91.0
+      ],
+      "first_action_ms": 2610.4,
+      "tokens": {
+        "input": 11226,
+        "output": 370,
+        "reasoning": 357,
+        "cache_read": 39936,
+        "cache_write": 0
+      },
+      "context_end_tokens": 12740,
+      "error": "",
+      "session_id": "session-023",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 312.0,
+          "reasoning_ms": 166.0,
+          "step_start": 1797986732068.0,
+          "first_tool_start": 1797986732254.0,
+          "last_tool_end": 1797986732566.0,
+          "first_action_ms": 2610.4
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 2831.0,
+          "reasoning_ms": 1440.0,
+          "step_start": 1797986734291.0,
+          "first_tool_start": 1797986735878.0,
+          "last_tool_end": 1797986738709.0,
+          "action_response_ms": 3312.0,
+          "ttft_ms": 1725.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 3723.0,
+          "reasoning_ms": 167.0,
+          "step_start": 1797986740101.0,
+          "first_tool_start": 1797986740453.0,
+          "last_tool_end": 1797986744176.0,
+          "action_response_ms": 1744.0,
+          "ttft_ms": 1392.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1433.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986745936.0,
+          "first_tool_start": 1797986746498.0,
+          "last_tool_end": 1797986747931.0,
+          "action_response_ms": 2322.0,
+          "ttft_ms": 1760.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 91.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986750254.0,
+          "first_tool_start": 1797986750404.0,
+          "last_tool_end": 1797986750495.0,
+          "action_response_ms": 2473.0,
+          "ttft_ms": 2323.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "seq",
+      "profile": "after",
+      "trial": 1,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 15.22,
+      "engine_s": 20.88,
+      "steps": 3,
+      "tool_calls": 3,
+      "action_response_ms": [
+        5415.0,
+        2226.0
+      ],
+      "ttft_ms": [
+        1541.0,
+        1904.0
+      ],
+      "reasoning_ms": [
+        0.0,
+        3336.0,
+        0.0
+      ],
+      "tool_ms": [
+        304.0,
+        7434.0,
+        93.0
+      ],
+      "first_action_ms": 3255.8,
+      "tokens": {
+        "input": 10599,
+        "output": 337,
+        "reasoning": 510,
+        "cache_read": 17664,
+        "cache_write": 0
+      },
+      "context_end_tokens": 9171,
+      "error": "",
+      "session_id": "session-024",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 304.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986758151.0,
+          "first_tool_start": 1797986758158.0,
+          "last_tool_end": 1797986758462.0,
+          "first_action_ms": 3255.8
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 7434.0,
+          "reasoning_ms": 3336.0,
+          "step_start": 1797986760003.0,
+          "first_tool_start": 1797986763877.0,
+          "last_tool_end": 1797986771311.0,
+          "action_response_ms": 5415.0,
+          "ttft_ms": 1541.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 93.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986773215.0,
+          "first_tool_start": 1797986773537.0,
+          "last_tool_end": 1797986773630.0,
+          "action_response_ms": 2226.0,
+          "ttft_ms": 1904.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "form",
+      "profile": "before",
+      "trial": 1,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 11.34,
+      "engine_s": 18.0,
+      "steps": 4,
+      "tool_calls": 4,
+      "action_response_ms": [
+        3907.0,
+        2725.0,
+        2718.0
+      ],
+      "ttft_ms": [
+        2650.0,
+        2406.0,
+        1952.0
+      ],
+      "reasoning_ms": [
+        187.0,
+        1076.0,
+        312.0,
+        260.0
+      ],
+      "tool_ms": [
+        309.0,
+        864.0,
+        1225.0,
+        77.0
+      ],
+      "first_action_ms": 3381.8,
+      "tokens": {
+        "input": 14854,
+        "output": 314,
+        "reasoning": 292,
+        "cache_read": 21945,
+        "cache_write": 0
+      },
+      "context_end_tokens": 10546,
+      "error": "",
+      "session_id": "session-025",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 309.0,
+          "reasoning_ms": 187.0,
+          "step_start": 1797986781315.0,
+          "first_tool_start": 1797986781509.0,
+          "last_tool_end": 1797986781818.0,
+          "first_action_ms": 3381.8
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 864.0,
+          "reasoning_ms": 1076.0,
+          "step_start": 1797986784468.0,
+          "first_tool_start": 1797986785725.0,
+          "last_tool_end": 1797986786589.0,
+          "action_response_ms": 3907.0,
+          "ttft_ms": 2650.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1225.0,
+          "reasoning_ms": 312.0,
+          "step_start": 1797986788995.0,
+          "first_tool_start": 1797986789314.0,
+          "last_tool_end": 1797986790539.0,
+          "action_response_ms": 2725.0,
+          "ttft_ms": 2406.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 77.0,
+          "reasoning_ms": 260.0,
+          "step_start": 1797986792491.0,
+          "first_tool_start": 1797986793257.0,
+          "last_tool_end": 1797986793334.0,
+          "action_response_ms": 2718.0,
+          "ttft_ms": 1952.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "form",
+      "profile": "after",
+      "trial": 1,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 10.6,
+      "engine_s": 14.47,
+      "steps": 3,
+      "tool_calls": 3,
+      "action_response_ms": [
+        2636.0,
+        2504.0
+      ],
+      "ttft_ms": [
+        1856.0,
+        2040.0
+      ],
+      "reasoning_ms": [
+        0.0,
+        537.0,
+        353.0
+      ],
+      "tool_ms": [
+        310.0,
+        1540.0,
+        1331.0
+      ],
+      "first_action_ms": 3455.2,
+      "tokens": {
+        "input": 8901,
+        "output": 257,
+        "reasoning": 171,
+        "cache_read": 17408,
+        "cache_write": 0
+      },
+      "context_end_tokens": 8062,
+      "error": "",
+      "session_id": "session-026",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 310.0,
+          "reasoning_ms": 0.0,
+          "step_start": 1797986801927.0,
+          "first_tool_start": 1797986801934.0,
+          "last_tool_end": 1797986802244.0,
+          "first_action_ms": 3455.2
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1540.0,
+          "reasoning_ms": 537.0,
+          "step_start": 1797986804100.0,
+          "first_tool_start": 1797986804880.0,
+          "last_tool_end": 1797986806420.0,
+          "action_response_ms": 2636.0,
+          "ttft_ms": 1856.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1331.0,
+          "reasoning_ms": 353.0,
+          "step_start": 1797986808460.0,
+          "first_tool_start": 1797986808924.0,
+          "last_tool_end": 1797986810255.0,
+          "action_response_ms": 2504.0,
+          "ttft_ms": 2040.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "pick",
+      "profile": "before",
+      "trial": 1,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 15.64,
+      "engine_s": 19.29,
+      "steps": 3,
+      "tool_calls": 3,
+      "action_response_ms": [
+        4925.0,
+        3001.0
+      ],
+      "ttft_ms": [
+        1989.0,
+        2155.0
+      ],
+      "reasoning_ms": [
+        329.0,
+        2673.0,
+        482.0
+      ],
+      "tool_ms": [
+        309.0,
+        4228.0,
+        1617.0
+      ],
+      "first_action_ms": 2844.9,
+      "tokens": {
+        "input": 7458,
+        "output": 231,
+        "reasoning": 574,
+        "cache_read": 20224,
+        "cache_write": 0
+      },
+      "context_end_tokens": 9717,
+      "error": "",
+      "session_id": "session-027",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 309.0,
+          "reasoning_ms": 329.0,
+          "step_start": 1797986817814.0,
+          "first_tool_start": 1797986818149.0,
+          "last_tool_end": 1797986818458.0,
+          "first_action_ms": 2844.9
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 4228.0,
+          "reasoning_ms": 2673.0,
+          "step_start": 1797986820447.0,
+          "first_tool_start": 1797986823383.0,
+          "last_tool_end": 1797986827611.0,
+          "action_response_ms": 4925.0,
+          "ttft_ms": 1989.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1617.0,
+          "reasoning_ms": 482.0,
+          "step_start": 1797986829766.0,
+          "first_tool_start": 1797986830612.0,
+          "last_tool_end": 1797986832229.0,
+          "action_response_ms": 3001.0,
+          "ttft_ms": 2155.0
+        }
+      ],
+      "returncode": 0
+    },
+    {
+      "task": "pick",
+      "profile": "after",
+      "trial": 1,
+      "success": true,
+      "timed_out": false,
+      "task_time_s": 28.4,
+      "engine_s": 32.31,
+      "steps": 4,
+      "tool_calls": 4,
+      "action_response_ms": [
+        3841.0,
+        9871.0,
+        2595.0
+      ],
+      "ttft_ms": [
+        1696.0,
+        2111.0,
+        2128.0
+      ],
+      "reasoning_ms": [
+        201.0,
+        2091.0,
+        7598.0,
+        339.0
+      ],
+      "tool_ms": [
+        313.0,
+        4599.0,
+        3792.0,
+        1386.0
+      ],
+      "first_action_ms": 3174.7,
+      "tokens": {
+        "input": 16392,
+        "output": 371,
+        "reasoning": 1555,
+        "cache_read": 21760,
+        "cache_write": 0
+      },
+      "context_end_tokens": 9690,
+      "error": "",
+      "session_id": "session-028",
+      "page_ready": true,
+      "window_foreground_at_start": true,
+      "mistakes": 0,
+      "step_rows": [
+        {
+          "tools": [
+            "bemtevi_observe"
+          ],
+          "tool_ms": 313.0,
+          "reasoning_ms": 201.0,
+          "step_start": 1797986839874.0,
+          "first_tool_start": 1797986840120.0,
+          "last_tool_end": 1797986840433.0,
+          "first_action_ms": 3174.7
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 4599.0,
+          "reasoning_ms": 2091.0,
+          "step_start": 1797986842129.0,
+          "first_tool_start": 1797986844274.0,
+          "last_tool_end": 1797986848873.0,
+          "action_response_ms": 3841.0,
+          "ttft_ms": 1696.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 3792.0,
+          "reasoning_ms": 7598.0,
+          "step_start": 1797986850984.0,
+          "first_tool_start": 1797986858744.0,
+          "last_tool_end": 1797986862536.0,
+          "action_response_ms": 9871.0,
+          "ttft_ms": 2111.0
+        },
+        {
+          "tools": [
+            "bemtevi_act"
+          ],
+          "tool_ms": 1386.0,
+          "reasoning_ms": 339.0,
+          "step_start": 1797986864664.0,
+          "first_tool_start": 1797986865131.0,
+          "last_tool_end": 1797986866517.0,
+          "action_response_ms": 2595.0,
+          "ttft_ms": 2128.0
+        }
+      ],
+      "returncode": 0
+    }
+  ],
+  "summary": {
+    "before": {
+      "runs": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "task_time_s": {
+        "n": 6,
+        "p50": 16.3,
+        "mean": 19.6,
+        "min": 11.3,
+        "max": 44.8
+      },
+      "engine_s": {
+        "n": 6,
+        "p50": 19.6,
+        "mean": 25.2,
+        "min": 18.0,
+        "max": 51.5
+      },
+      "action_response_ms": {
+        "n": 20,
+        "p50": 2981.0,
+        "mean": 3954.8,
+        "min": 1744.0,
+        "max": 13259.0
+      },
+      "ttft_ms": {
+        "n": 20,
+        "p50": 1971.0,
+        "mean": 2016.9,
+        "min": 1392.0,
+        "max": 2770.0
+      },
+      "reasoning_ms": {
+        "n": 26,
+        "p50": 320.5,
+        "mean": 1367.2,
+        "min": 0.0,
+        "max": 11016.0
+      },
+      "tool_ms": {
+        "n": 26,
+        "p50": 1054.5,
+        "mean": 1463.9,
+        "min": 77.0,
+        "max": 6450.0
+      },
+      "steps_mean": 4.33,
+      "tool_calls_mean": 4.33,
+      "tokens_total": {
+        "input": 74713,
+        "output": 2076,
+        "reasoning": 6856,
+        "cache_read": 205940,
+        "cache_write": 0
+      },
+      "reasoning_tokens_total": 6856,
+      "output_tokens_total": 2076,
+      "context_end_tokens_p50": 10594.5,
+      "per_task": {
+        "seq": {
+          "success": [
+            true,
+            true
+          ],
+          "task_time_s": [
+            16.87,
+            17.1
+          ],
+          "steps": [
+            3,
+            5
+          ],
+          "action_response_ms": {
+            "n": 6,
+            "p50": 2397.5,
+            "mean": 2685.0,
+            "min": 1744.0,
+            "max": 4104.0
+          }
+        },
+        "form": {
+          "success": [
+            true,
+            true
+          ],
+          "task_time_s": [
+            12.05,
+            11.34
+          ],
+          "steps": [
+            4,
+            4
+          ],
+          "action_response_ms": {
+            "n": 6,
+            "p50": 2857.5,
+            "mean": 3228.7,
+            "min": 2718.0,
+            "max": 4307.0
+          }
+        },
+        "pick": {
+          "success": [
+            true,
+            true
+          ],
+          "task_time_s": [
+            44.83,
+            15.64
+          ],
+          "steps": [
+            7,
+            3
+          ],
+          "action_response_ms": {
+            "n": 8,
+            "p50": 4927.0,
+            "mean": 5451.8,
+            "min": 2296.0,
+            "max": 13259.0
+          }
+        }
+      }
+    },
+    "after": {
+      "runs": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "task_time_s": {
+        "n": 6,
+        "p50": 15.1,
+        "mean": 17.0,
+        "min": 9.2,
+        "max": 28.4
+      },
+      "engine_s": {
+        "n": 6,
+        "p50": 21.5,
+        "mean": 22.0,
+        "min": 13.1,
+        "max": 32.3
+      },
+      "action_response_ms": {
+        "n": 17,
+        "p50": 2636.0,
+        "mean": 3351.9,
+        "min": 1940.0,
+        "max": 9871.0
+      },
+      "ttft_ms": {
+        "n": 17,
+        "p50": 1978.0,
+        "mean": 1960.6,
+        "min": 1541.0,
+        "max": 2752.0
+      },
+      "reasoning_ms": {
+        "n": 23,
+        "p50": 236.0,
+        "mean": 894.4,
+        "min": 0.0,
+        "max": 7598.0
+      },
+      "tool_ms": {
+        "n": 23,
+        "p50": 1333.0,
+        "mean": 1795.3,
+        "min": 79.0,
+        "max": 7434.0
+      },
+      "steps_mean": 3.83,
+      "tool_calls_mean": 3.83,
+      "tokens_total": {
+        "input": 89472,
+        "output": 2048,
+        "reasoning": 3416,
+        "cache_read": 118400,
+        "cache_write": 0
+      },
+      "reasoning_tokens_total": 3416,
+      "output_tokens_total": 2048,
+      "context_end_tokens_p50": 8708.5,
+      "per_task": {
+        "seq": {
+          "success": [
+            true,
+            true
+          ],
+          "task_time_s": [
+            23.5,
+            15.22
+          ],
+          "steps": [
+            6,
+            3
+          ],
+          "action_response_ms": {
+            "n": 7,
+            "p50": 2307.0,
+            "mean": 3099.0,
+            "min": 1940.0,
+            "max": 5415.0
+          }
+        },
+        "form": {
+          "success": [
+            true,
+            true
+          ],
+          "task_time_s": [
+            9.17,
+            10.6
+          ],
+          "steps": [
+            3,
+            3
+          ],
+          "action_response_ms": {
+            "n": 4,
+            "p50": 2570.0,
+            "mean": 2509.2,
+            "min": 2073.0,
+            "max": 2824.0
+          }
+        },
+        "pick": {
+          "success": [
+            true,
+            true
+          ],
+          "task_time_s": [
+            15.0,
+            28.4
+          ],
+          "steps": [
+            4,
+            4
+          ],
+          "action_response_ms": {
+            "n": 6,
+            "p50": 3379.0,
+            "mean": 4208.7,
+            "min": 2187.0,
+            "max": 9871.0
+          }
+        }
+      }
+    }
+  },
+  "micro_caption": {
+    "before_legacy_caption": {
+      "text_chars": 4374,
+      "visible_chars": 133,
+      "visible_text_ratio": 0.031,
+      "full_answer_visible": false,
+      "visible_lines": 4,
+      "layout_width_px": 545,
+      "layout_height_px": 166,
+      "simulated_streaming_redraws": 50,
+      "simulated_streaming_ms_per_redraw": 4.82,
+      "final_redraw_ms": 27.09,
+      "final_font_px": 26,
+      "autofit": false
+    },
+    "after_autofit_caption": {
+      "text_chars": 4374,
+      "visible_chars": 4359,
+      "visible_text_ratio": 1.0,
+      "full_answer_visible": true,
+      "visible_lines": 43,
+      "layout_width_px": 1878,
+      "layout_height_px": 925,
+      "simulated_streaming_redraws": 50,
+      "simulated_streaming_ms_per_redraw": 6.36,
+      "final_redraw_ms": 65.48,
+      "final_font_px": 16,
+      "autofit": true
+    }
+  },
+  "micro_cursor": {
+    "move1_ms_window": 140,
+    "move1_elapsed_ms": 147.0,
+    "move1_frames": 20,
+    "move1_fps": 136.0,
+    "move1_end_pos": [
+      260.0,
+      180.0
+    ],
+    "move2_ms_window": 160,
+    "move2_elapsed_ms": 167.6,
+    "move2_frames": 22,
+    "move2_fps": 131.3,
+    "move2_start_pos": [
+      260.0,
+      180.0
+    ],
+    "move2_continues_from_previous_target": true,
+    "move2_end_pos": [
+      980.0,
+      520.0
+    ],
+    "toplevels_after_1_move": 1,
+    "toplevels_after_2_moves": 1,
+    "toplevels_after_6_moves": 1,
+    "moves_total": 6,
+    "final_pos": [
+      760.0,
+      470.0
+    ]
+  },
+  "notes": "Small local A/B (same model, same deterministic tasks, fresh session per run). action_response_ms = previous tool result end -> next tool call start (model sees new screen info and acts); task_time_s = engine launch -> local app verifies completion; not directly comparable to OpenAI's closed OSWorld 2.1/Skydive numbers."
+}

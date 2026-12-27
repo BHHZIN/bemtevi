@@ -40,16 +40,9 @@ def _all_texts(widget) -> list[str]:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Tk settings live-switch test runs on Windows desktop")
-def test_changing_language_in_settings_applies_and_rebuilds_in_new_language():
+def test_changing_language_in_settings_applies_and_rebuilds_in_new_language(pending_save, tk_display):
     import time
-    import tkinter as tk
 
-    try:
-        probe = tk.Tk()
-        probe.withdraw()
-        probe.destroy()
-    except Exception:
-        pytest.skip("Tk sem display")
     from bemtevi.config import Config
     from bemtevi.popup import PopupChat
     from bemtevi.ui import set_language
@@ -88,6 +81,7 @@ def test_changing_language_in_settings_applies_and_rebuilds_in_new_language():
         p.root.update()
         # The app must NOT freeze: Tk processes events while the save runs in the background.
         assert app._saving is True and str(app.btn_next.cget("state")) == "disabled"
+        pending_save.set()
         t0 = time.time()
         while time.time() - t0 < 6.0 and app.result is None:
             p.root.update()

@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import ntpath
 import os
 import queue
 import socket
@@ -40,12 +41,13 @@ from .engines import (
     HermesStreamParser,
     OpenCodeStreamParser,
     bemtevi_mode_prompt,
-    build_claude_code_command,
+    bemtevi_mode_prompt_with_observation,
     build_hermes_command,
     build_opencode_command,
     find_exe,
     prepare_opencode_engine,
 )
+from .mcp_clients import CodexStreamParser, claude_command, codex_command, desktop_command
 from .runtime import Runtime
 from .ui import palette, tr
 from .ui import tr3 as T
@@ -75,9 +77,9 @@ BAR_SHADOW = "#04060a"
 ACCENT_FG = "#1c1300"
 MUTED = "#6d788e"
 
-ENGINES = ("dive", "opencode", "hermes", "claude-code", "live")
+ENGINES = ("dive", "codex", "claude-code", "opencode", "hermes", "live")
 ENGINE_LABEL = {
-    "dive": "Dive", "opencode": "OpenCode", "hermes": "Hermes", "claude-code": "Claude Code", "live": "Live",
+    "dive": "Dive", "opencode": "OpenCode", "hermes": "Hermes", "codex": "Codex", "claude-code": "Claude Code", "live": "Live",
 }
 
 _REQUEST_VERBS = {
@@ -102,6 +104,27 @@ def _looks_like_request(text: str) -> bool:
         return False
     toks = set(words)
     return any(v in toks for v in _REQUEST_VERBS)
+
+
+PREOBS_KEEP = 4
+
+
+def _prune_preobs_files(cache: Path, keep: int = PREOBS_KEEP, current: Path | None = None) -> None:
+    """Keep only the newest ``keep`` pre-observation screenshots (never deletes ``current``)."""
+    try:
+        keep = max(1, int(keep))
+        files = [p for p in cache.glob("preobs_*.jpg") if p.is_file()]
+        if len(files) <= keep:
+            return
+        files.sort(key=lambda p: (p.stat().st_mtime_ns, p.name))
+        removable = [p for p in files if current is None or p != current]
+        for old in removable[: max(0, len(files) - keep)]:
+            try:
+                old.unlink()
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +195,28 @@ def ensure_popup(show: bool = True, quiet: bool = False, extra_args: list[str] |
         return False, T("bemtevi: o popup não respondeu a tempo (veja se há outro processo travado)", "bemtevi: the popup did not answer in time (check for another stuck process)", "bemtevi: el popup no respondió a tiempo (mira si hay otro proceso colgado)")
     except Exception as exc:
         return False, T(f"bemtevi: não consegui abrir o popup ({exc})", f"bemtevi: could not open the popup ({exc})", f"bemtevi: no pude abrir el popup ({exc})")
+
+
+def stage_popup_draft(text: str) -> tuple[bool, str]:
+    """Open an editable draft locally, without putting history on the command line or clipboard."""
+    text = text.strip()
+    if not text or len(text) > 6000 or "\x00" in text:
+        return False, "O rascunho deve ter entre 1 e 6.000 caracteres válidos."
+    if not _state_file().exists() or not popup_control("status", timeout=0.5)[0]:
+        ok, detail = ensure_popup(extra_args=["--expanded", "--no-listen"])
+        if not ok:
+            return False, detail
+    payload = base64.urlsafe_b64encode(json.dumps(text, ensure_ascii=False).encode()).decode("ascii")
+    if len(payload) > 64000:
+        return False, "Encurte o rascunho antes de abrir no bemtevi."
+    ok, reply = popup_control(f"draft {payload}", timeout=3.0)
+    if ok:
+        return True, "Revise o rascunho no bemtevi. O envio inicia uma nova conversa."
+    if reply == "err busy":
+        return False, "Termine a tarefa ou confirmação atual antes de retomar."
+    if reply == "err occupied":
+        return False, "Já há texto na barra. Guarde ou limpe esse texto e tente novamente."
+    return False, "Não foi possível preparar a retomada. Confira se a barra aberta está atualizada."
 
 
 def _add_taskbar_tab(hwnd: int) -> bool:
@@ -287,6 +332,12 @@ class PopupChat(BaseHUD):
         self.engine = (engine or str(self.cfg.get("popup.engine", "dive")) or "dive").lower()
         if self.engine not in ENGINES:
             self.engine = "dive"
+        if engine in ("codex", "claude-code"):
+            self.cfg.set("popup.engine", self.engine)
+        if planner and self.engine in ("codex", "claude-code"):
+            key = "codex_model" if self.engine == "codex" else "claude_model"
+            self.cfg.set("popup." + key, planner)
+            planner = None
         self.planner = planner or self.cfg.role("planner")
         self.decider = decider or self.cfg.role("decider")
         self.mode: Mode = mode_from_str(mode or self.cfg.get("safety.mode"), Mode.REVIEW)
@@ -306,6 +357,7 @@ class PopupChat(BaseHUD):
         self._pill_w = 380
         self.speak_enabled = bool(self.cfg.get("popup.speak", True)) and not mute
         self.listen_enabled = bool(self.cfg.get("voice.always_listen", True)) and not no_listen
+        self._voice_unavailable = False
         self.continuous = None
         self._followup_until = 0.0
         self._partial_sent = False
@@ -332,9 +384,7 @@ class PopupChat(BaseHUD):
         self.oc_session: str | None = None
         self.oc_continue = bool(self.cfg.get("popup.opencode_continue_latest", False))
         self.hermes_continue = bool(self.cfg.get("popup.hermes_continue_latest", False))
-        self.claude_started = False
-        self._claude_used_continue = False
-        self._engine_retried = False
+        self._client_context: dict[str, str] = {}
         self._engine_input_text = ""
         try:
             self._refresh_hermes_profile()
@@ -351,6 +401,7 @@ class PopupChat(BaseHUD):
         self._stream_open = False
         self._last_say = ""
         self._confirm_fut: Future | None = None
+        self._review_draft = False
         self._confirm_timer = None
         self._confirm_text = ""
         self._ann_windows: list[Any] = []
@@ -451,6 +502,7 @@ class PopupChat(BaseHUD):
         import tkinter as tk
 
         from . import bar_ui
+        from .ui import create_root
 
         self._tk = tk
         self._bar_ui = bar_ui
@@ -467,7 +519,7 @@ class PopupChat(BaseHUD):
         self._bg_key: tuple[int, int, str] | None = None
         self._input_photo = None
         enable_dpi_awareness()
-        root = tk.Tk()
+        root = create_root()
         self.root = root
         root.title("bemtevi")
         root.overrideredirect(True)
@@ -510,17 +562,12 @@ class PopupChat(BaseHUD):
         top.pack(fill="x", padx=14, pady=(9, 1))
         self._header = top  # legacy alias
 
-        self._logo_lbl = tk.Label(top, bg=BAR, bd=0)
-        self._logo_lbl.pack(side="left")
-        brand = tk.Label(top, text="bemtevi", bg=BAR, fg=FG, font=("Segoe UI", 10, "bold"), cursor="fleur")
-        brand.pack(side="left", padx=(7, 0))
         self._dot = tk.Canvas(top, width=10, height=10, bg=BAR, highlightthickness=0, bd=0)
-        self._dot.pack(side="left", padx=(9, 0))
+        self._dot.pack(side="left", padx=(2, 0))
         self._dot_id = self._dot.create_oval(2, 2, 8, 8, fill=DIM, outline="")
         self.pill_lbl = tk.Label(
             top, text="", bg=BAR, fg=MUTED, font=("Segoe UI", 9), anchor="w", cursor="fleur",
         )
-        self.pill_lbl.pack(side="left", padx=(6, 6), fill="x", expand=True)
 
         # right controls (packed right-to-left)
         self._menu_btn = tk.Label(
@@ -558,8 +605,9 @@ class PopupChat(BaseHUD):
         self.btn_speed.bind("<Button-1>", lambda _e: self._cycle_speed())
         self.btn_speed.bind("<Enter>", lambda _e: self._hover_label(self.btn_speed, True))
         self.btn_speed.bind("<Leave>", lambda _e: self._hover_label(self.btn_speed, False))
-        self._set_pill(self.btn_speed, speed_mod.short_label(self.speed_profile), kind="normal", height=28, font_size=8, pad_x=9)
+        self._set_pill(self.btn_speed, self._speed_label(), kind="normal", height=28, font_size=8, pad_x=9)
         self._set_pill(self.btn_expand, tr("bar.conversation"), kind="normal", height=28, font_size=8)
+        self.pill_lbl.pack(side="left", padx=(6, 6), fill="x", expand=True)
         self.btn_mini = None  # legacy: the mini unit is the only compact mode now (Recolher collapses to it)
 
         # legacy hidden refs kept for older helpers/scripts
@@ -610,11 +658,11 @@ class PopupChat(BaseHUD):
         self.btn_mic.bind("<Enter>", lambda _e: self._set_hover("mic", True))
         self.btn_mic.bind("<Leave>", lambda _e: self._set_hover("mic", False))
 
-        for w in (self._logo_lbl, brand, self.pill_lbl, self._dot, top):
+        for w in (self.pill_lbl, self._dot, top):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag_move)
             w.bind("<ButtonRelease-1>", self._drag_end)
-        for w in (self._logo_lbl, brand, self._dot, self.pill_lbl):
+        for w in (self._dot, self.pill_lbl):
             try:
                 w.bind("<Double-Button-1>", lambda _e: self._set_expanded(not self.expanded))
             except Exception:
@@ -625,40 +673,10 @@ class PopupChat(BaseHUD):
         drawer = tk.Frame(self._main, bg=BAR)
         self._drawer = drawer
         self._body = drawer  # legacy alias
-        head = tk.Frame(drawer, bg=BAR)
-        head.pack(fill="x", padx=16, pady=(12, 8))
-        self._drawer_title = tk.Label(head, text=tr("bar.conversation"), bg=BAR, fg=FG, font=("Segoe UI", 11, "bold"))
-        self._drawer_title.pack(side="left")
-        self._drawer_sub = tk.Label(head, text="", bg=BAR, fg=MUTED, font=("Segoe UI", 8))
-        self._drawer_sub.pack(side="left", padx=(8, 0), pady=(3, 0))
-        self.btn_speak = tk.Label(head, bg=BAR, bd=0, cursor="hand2")
-        self.btn_speak.pack(side="right", padx=(6, 0))
-        self.btn_speak.bind("<Button-1>", lambda _e: self._toggle_speak())
-        self.btn_stop = tk.Label(head, bg=BAR, bd=0, cursor="hand2")
-        self.btn_stop.pack(side="right", padx=(6, 0))
-        self.btn_stop.bind("<Button-1>", lambda _e: self._stop_current("parado por você"))
-        self.btn_new = tk.Label(head, bg=BAR, bd=0, cursor="hand2")
-        self.btn_new.pack(side="right")
-        self.btn_new.bind("<Button-1>", lambda _e: self._new_chat())
-        self._set_pill(self.btn_speak, "🔊" if self.speak_enabled else "🔇", kind="normal", height=26, font_size=9, pad_x=7)
-        self._set_pill(self.btn_stop, tr("bar.stop"), kind="normal", height=26, font_size=8, pad_x=10)
-        self._set_pill(self.btn_new, tr("bar.new"), kind="normal", height=26, font_size=8, pad_x=10)
+        from .conversation_ui import ConversationView
 
-        bar = tk.Frame(drawer, bg=BAR)
-        self._bar = bar
-
-        tf = tk.Frame(drawer, bg=BORDER, padx=1, pady=1)
-        tf.pack(fill="both", expand=True, padx=14, pady=(0, 6))
-        self._text_frame = tf
-        txt_wrap = tk.Frame(tf, bg=BAR_INPUT)
-        txt_wrap.pack(fill="both", expand=True)
-        self.text = tk.Text(
-            txt_wrap, bg=BAR_INPUT, fg=FG, bd=0, padx=14, pady=10, wrap="word",
-            font=("Segoe UI", 10), cursor="arrow", insertwidth=0, state="disabled",
-            highlightthickness=0, spacing1=0, spacing3=0, selectbackground=BAR_HOVER, selectforeground=FG,
-        )
-        self.text.pack(side="left", fill="both", expand=True)
-        self.text.bind("<MouseWheel>", self._on_text_wheel)
+        self._conversation = ConversationView(self, drawer)
+        self._bar = tk.Frame(drawer, bg=BAR)
         self._configure_text_tags()
 
         # inline confirmation bar (legacy, hidden; confirmations use the floating capsule)
@@ -673,7 +691,7 @@ class PopupChat(BaseHUD):
         self._orb_canvas.pack()
         self._orb_outer = self._orb_canvas.create_oval(5, 5, 71, 71, fill=PANEL, outline=ACCENT, width=3)
         self._orb_inner = self._orb_canvas.create_oval(14, 14, 62, 62, fill=PANEL2, outline="")
-        self._orb_glyph = self._orb_canvas.create_text(38, 36, text="🐦", fill=FG, font=("Segoe UI Emoji", 24))
+        self._orb_glyph = self._orb_canvas.create_image(38, 38, image=self._photo("orb-mark", lambda: bar_ui.app_icon(58, self._pal)))
         self._orb_dot = self._orb_canvas.create_oval(51, 53, 65, 67, fill=ACCENT, outline=BAR_SHADOW, width=2)
         self._orb_canvas.bind("<ButtonPress-1>", self._orb_drag_start)
         self._orb_canvas.bind("<B1-Motion>", self._orb_drag_move)
@@ -715,6 +733,14 @@ class PopupChat(BaseHUD):
         self._main_menu_obj.add_command(label=tr("tray.console"), command=lambda: self._spawn_cli("console"))
         self._main_menu_obj.add_command(label=tr("tray.settings"), command=lambda: self._open_settings())
         self._main_menu_obj.add_command(label=tr("tray.onboard"), command=lambda: self._spawn_cli("onboard"))
+        if IS_WINDOWS:
+            self._workspace_menu = tk.Menu(
+                self._main_menu_obj, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT,
+                activeforeground=ACCENT_FG, font=("Segoe UI", 9), postcommand=self._load_workspace_choices,
+            )
+            self._main_menu_obj.add_cascade(
+                label=T("Segunda tela", "Second screen", "Segunda pantalla"), menu=self._workspace_menu,
+            )
         self._main_menu_obj.add_separator()
         self._main_menu_obj.add_command(label=tr("bar.hide"), command=self._hide)
         self._main_menu_obj.add_command(label=tr("tray.quit"), command=self._quit)
@@ -798,6 +824,8 @@ class PopupChat(BaseHUD):
         self._mini_status_state = "info"
         self._mini_widgets_ready = True
         root.bind("<Escape>", self._on_escape)
+        if IS_WINDOWS:
+            root.bind("<Alt-Key-2>", self._show_workspace_menu)
         from .core.annotations import AnnotationLayer
 
         self._ann_layer = AnnotationLayer(root, tk)
@@ -821,21 +849,18 @@ class PopupChat(BaseHUD):
         self._set_expanded(self._want_expanded, first=True)
         self._apply_mini_layout()
         self._update_mini_ui()
-        self._add_assistant(
-            "Pergunte ou diga o que fazer no computador — eu opero e mostro cada passo aqui.", tag="note",
-        )
 
     def _configure_text_tags(self) -> None:
         dark = self.theme_name != "daylight"
         user_fg = "#f2f6ff" if dark else FG
-        mono = ("Cascadia Mono", 8)
+        mono = self._conversation.font(12)
         self.text.tag_configure(
-            "user", background=USER_BG, foreground=user_fg, font=("Segoe UI", 10), justify="right",
-            lmargin1=230, lmargin2=230, rmargin=16, spacing1=8, spacing3=8,
+            "user", background=USER_BG, foreground=user_fg, font=self._conversation.font(15), justify="right",
+            lmargin1=160, lmargin2=160, rmargin=16, spacing1=12, spacing2=4, spacing3=12,
         )
         self.text.tag_configure(
-            "assistant", foreground=FG, font=("Segoe UI", 10), lmargin1=6, lmargin2=6, rmargin=104,
-            spacing1=8, spacing3=6,
+            "assistant", foreground=FG, font=self._conversation.font(15), lmargin1=6, lmargin2=6, rmargin=65,
+            spacing1=12, spacing2=4, spacing3=12,
         )
         self.text.tag_configure("chip", foreground=MUTED, font=mono, lmargin1=10, lmargin2=10, rmargin=6, spacing1=2, spacing3=2)
         self.text.tag_configure(
@@ -844,7 +869,7 @@ class PopupChat(BaseHUD):
         self.text.tag_configure("chip_warn", foreground=WARN, font=mono, lmargin1=10, lmargin2=10, rmargin=6, spacing1=2, spacing3=2)
         self.text.tag_configure("chip_err", foreground=ERR, font=mono, lmargin1=10, lmargin2=10, rmargin=6, spacing1=2, spacing3=2)
         self.text.tag_configure(
-            "error", foreground=ERR, font=("Segoe UI", 10), lmargin1=6, lmargin2=6, rmargin=80, spacing1=8, spacing3=6,
+            "error", foreground=ERR, font=("Segoe UI", 10), lmargin1=6, lmargin2=6, rmargin=80, spacing1=12, spacing2=4, spacing3=12,
         )
         self.text.tag_configure(
             "note", foreground=MUTED, font=("Segoe UI", 9), lmargin1=6, lmargin2=6, rmargin=80, spacing1=6, spacing3=4,
@@ -916,18 +941,17 @@ class PopupChat(BaseHUD):
         self._paint_controls()
 
     def _paint_controls(self) -> None:
-        if getattr(self, "root", None) is None or self._logo_lbl is None:
+        if getattr(self, "root", None) is None or getattr(self, "entry", None) is None:
             return
         try:
             pal = getattr(self, "_pal", None) or palette(self.theme_name)
-            logo = self._photo("logo", lambda: bar_ui.orb_logo(26, pal))
-            self._logo_lbl.configure(image=logo)
-            self._logo_lbl.image = logo
+            if getattr(self, "_conversation", None):
+                self._conversation.sync()
             try:
                 content = self.entry.get("1.0", "end-1c").strip()
             except Exception:
                 content = ""
-            listening = bool(self._listening or self._transcribing)
+            listening = bool(self._listening or self._transcribing or (self.continuous and self.listen_enabled))
             recording = bool(self._listening)
             mkey = f"mic:{int(listening)}:{int(recording)}:{int(self._mic_hover)}"
             mimg = self._photo(
@@ -1002,11 +1026,17 @@ class PopupChat(BaseHUD):
             )
         return menu
 
+    def _speed_label(self) -> str:
+        return {
+            "fast": T("Rápido", "Fast", "Rápido"),
+            "normal": "Normal", "slow": T("Lento", "Slow", "Lento"),
+        }.get(self.speed_profile, speed_mod.short_label(self.speed_profile))
+
     def _refresh_speed_ui(self) -> None:
         try:
             if getattr(self, "btn_speed", None) is not None:
                 self._set_pill(
-                    self.btn_speed, speed_mod.short_label(self.speed_profile),
+                    self.btn_speed, self._speed_label(),
                     kind="normal", height=28, font_size=8, pad_x=9,
                 )
         except Exception:
@@ -1077,6 +1107,55 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
 
+    def _load_workspace_choices(self) -> None:
+        from .core.winapi import window_pid
+        from .core.workspace import workspace_windows
+
+        menu = self._workspace_menu
+        menu.delete(0, "end")
+        if self.busy or self._confirm_fut is not None:
+            menu.add_command(label=T("Pare a tarefa antes de trocar", "Stop the task before switching",
+                                     "Detén la tarea antes de cambiar"), state="disabled")
+            return
+        current = getattr(getattr(getattr(self, "rt", None), "desktop", None), "bind", None)
+        menu.add_command(
+            label=T("Voltar ao modo normal", "Return to normal mode", "Volver al modo normal"),
+            state="normal" if current else "disabled", command=lambda: self._choose_workspace(""),
+        )
+        menu.add_separator()
+        available = [] if self.fake else workspace_windows()
+        if not available:
+            menu.add_command(label=T("Mova uma janela para a outra tela", "Move a window to the other screen",
+                                     "Mueve una ventana a la otra pantalla"), state="disabled")
+        for win in available:
+            owner = window_pid(win.hwnd)
+            if not owner:
+                continue
+            chosen = current and current.hwnd == win.hwnd and current.pid == owner
+            selector = f"hwnd:{win.hwnd}:pid:{owner}"
+            title = " ".join(win.title.split())
+            menu.add_command(
+                label=("✓ " if chosen else "") + win.process + "  ·  " + title[:46],
+                command=lambda key=selector: self._choose_workspace(key),
+            )
+
+    def _choose_workspace(self, selector: str) -> None:
+        if self.busy or self._confirm_fut is not None:
+            return
+        try:
+            self.rt.select_workspace(selector, self.cfg.get("desktop.workspace_input", "auto"))
+        except (RuntimeError, OSError, ValueError) as exc:
+            self._set_status(str(exc), "error")
+            return
+        self._client_context = {}
+        self._set_status(self._idle_hint(), "ok")
+
+    def _show_workspace_menu(self, _event=None):
+        self._workspace_menu.tk_popup(
+            self._menu_btn.winfo_rootx(), self._menu_btn.winfo_rooty() + self._menu_btn.winfo_height() + 2,
+        )
+        return "break"
+
     def _show_main_menu(self) -> None:
         try:
             self._main_menu_obj.tk_popup(
@@ -1123,6 +1202,8 @@ class PopupChat(BaseHUD):
         except Exception:
             text = ""
         empty = not text.strip()
+        if empty:
+            self._review_draft = False
         try:
             if empty:
                 self._placeholder_lbl.configure(text=tr("bar.placeholder"))
@@ -1142,7 +1223,7 @@ class PopupChat(BaseHUD):
         except Exception:
             lines = max(1, min(4, int(text.count("\n") + 1)))
         self._composer_lines = lines
-        entry_h = max(28, lines * 21 + 2)
+        entry_h = self._entry_height()
         self._input_h = entry_h + 24
         try:
             if int(float(self._input_canvas.cget("height"))) != self._input_h:
@@ -1157,10 +1238,17 @@ class PopupChat(BaseHUD):
             except Exception:
                 pass
 
+    def _entry_height(self) -> int:
+        try:
+            line_height = int(self.entry.tk.call("font", "metrics", self.entry.cget("font"), "-linespace"))
+        except (AttributeError, ValueError, TypeError):
+            line_height = 21
+        return max(28, self._composer_lines * line_height + 6)
+
     def _layout_input(self, entry_h: int | None = None) -> None:
         if getattr(self, "_input_canvas", None) is None:
             return
-        entry_h = int(entry_h or max(28, self._composer_lines * 21 + 2))
+        entry_h = int(entry_h or self._entry_height())
         canvas_h = int(getattr(self, "_input_h", entry_h + 24))
         try:
             w = int(self._input_canvas.winfo_width())
@@ -1181,12 +1269,13 @@ class PopupChat(BaseHUD):
                 self._input_key = key
             self._input_canvas.itemconfigure(self._entry_win, width=max(80, w - 36), height=max(24, entry_h - 2))
             self._placeholder_lbl.configure(text=tr("bar.placeholder"))
-            self._input_canvas.coords(self._placeholder_win, 22, 12 + max(0, (entry_h - 22) // 2))
+            self._input_canvas.coords(self._placeholder_win, 22, (canvas_h - self._placeholder_lbl.winfo_reqheight()) // 2)
+            self._input_canvas.itemconfigure(self._placeholder_win, width=max(80, w - 40))
         except Exception:
             pass
 
     def _is_harness_engine(self, engine: str | None = None) -> bool:
-        return (engine or self.engine) in ("opencode", "hermes", "claude-code")
+        return (engine or self.engine) in ("opencode", "hermes", "codex", "claude-code")
 
     def _short_session(self, sid: str | None) -> str:
         s = str(sid or "").strip()
@@ -1196,20 +1285,21 @@ class PopupChat(BaseHUD):
 
     def _context_detail(self, *, full: bool = False) -> str:
         where = str(self.cwd or "")
-        label = where if full else (os.path.basename(where.rstrip("/\\")) or where)
+        # The harness may report a Windows workspace to a popup running under WSL.
+        label = where if full else (ntpath.basename(where.rstrip("/\\")) or where)
         if self.engine == "opencode":
             return f"{label} · {self._short_session(self.oc_session)}"
         if self.engine == "hermes":
-            prof = getattr(self, "hermes_profile", "") or os.path.basename((self.hermes_home or "").rstrip("/\\")) or T("perfil padrão", "default profile", "perfil predeterminado")
+            prof = getattr(self, "hermes_profile", "") or ntpath.basename((self.hermes_home or "").rstrip("/\\")) or T("perfil padrão", "default profile", "perfil predeterminado")
             return f"{label} · {prof} · {self._short_session(self.hermes_session)}"
-        if self.engine == "claude-code":
-            return label
+        if self.engine in ("codex", "claude-code"):
+            return f"{self._client_model(self.engine)} · MCP"
         if self.engine == "live":
             return f"Live · {label}"
         return f"Dive · {self.planner}"
 
     def _context_summary(self, *, full: bool = False) -> str:
-        if self.engine in ("opencode", "hermes", "claude-code"):
+        if self.engine in ("opencode", "hermes", "codex", "claude-code"):
             return f"{ENGINE_LABEL.get(self.engine, self.engine)} · {self._context_detail(full=full)}"
         return self._context_detail(full=full)
 
@@ -1321,21 +1411,12 @@ class PopupChat(BaseHUD):
     def _update_drawer_header(self) -> None:
         if getattr(self, "_drawer_title", None) is None:
             return
-        try:
-            title = tr("bar.conversation") + " · " + ENGINE_LABEL.get(self.engine, self.engine)
-            if self._is_harness_engine():
-                title += " · " + self._context_detail()
-            self._drawer_title.configure(text=title[:72])
-            sub = {
-                "dive": str(self.planner or ""),
-                "opencode": str(self.cfg.get("popup.opencode_model", "") or T("modo bemtevi · config isolada", "bemtevi mode · isolated config", "modo bemtevi · config aislada")),
-                "hermes": str(self.cfg.get("popup.hermes_toolsets", "") or "bemtevi") + T(" · modo bemtevi", " · bemtevi mode", " · modo bemtevi"),
-                "claude-code": str(self.cfg.get("popup.claude_model", "") or "claude -p"),
-                "live": "realtime",
-            }.get(self.engine, "")
-            self._drawer_sub.configure(text=str(sub)[:56])
-        except Exception:
-            pass
+        detail = self._context_detail() if self._is_harness_engine() else str(self.planner or "")
+        if self.engine == "live":
+            detail = T("Tempo real", "Realtime", "Tiempo real")
+        self._drawer_title.configure(text=f"{ENGINE_LABEL.get(self.engine, self.engine)}  ·  {detail}")
+        if getattr(self, "_conversation", None):
+            self._conversation.sync()
 
     def _scroll_transcript_end(self) -> None:
         try:
@@ -1578,7 +1659,7 @@ class PopupChat(BaseHUD):
             self._position_subtitle()
             self._refresh_caption_anchor()
             return
-        w = int(self._w)
+        w = min(int(self._w), max(360, sw - 24))
         try:
             h = int(self._estimated_height())
         except Exception:
@@ -1787,7 +1868,7 @@ class PopupChat(BaseHUD):
                     self._composer.pack(side="bottom", fill="x")
                 if self.expanded:
                     if self._drawer.winfo_manager() != "pack":
-                        self._drawer.pack(side="top", fill="both", expand=True, before=self._composer)
+                        self._drawer.pack(side="top", fill="both", expand=True, after=self._composer)
                 elif self._drawer.winfo_manager() == "pack":
                     self._drawer.pack_forget()
         except Exception:
@@ -1840,8 +1921,9 @@ class PopupChat(BaseHUD):
         frames = self._mini_orb_frames.get(state)
         if not frames or getattr(self, "_mini_orb_bg", bg) != bg:
             frames = []
-            for i in range(24):
-                frames.append(ImageTk.PhotoImage(orb_badge_frame(40, pal, phase=i / 24.0, state=state, bg=bg)))
+            count = 1 if state == "idle" else 12
+            for i in range(count):
+                frames.append(ImageTk.PhotoImage(orb_badge_frame(40, pal, phase=i / count, state=state, bg=bg)))
             self._mini_orb_frames[state] = frames
             self._mini_orb_bg = bg
         return frames
@@ -2157,10 +2239,10 @@ class PopupChat(BaseHUD):
             self._apply_mini_layout()
         self.expanded = True
         try:
-            if self._drawer.winfo_manager() != "pack":
-                self._drawer.pack(side="top", fill="both", expand=True, before=self._composer)
             if self._composer.winfo_manager() != "pack":
                 self._composer.pack(side="bottom", fill="x")
+            if self._drawer.winfo_manager() != "pack":
+                self._drawer.pack(side="top", fill="both", expand=True, after=self._composer)
         except Exception:
             pass
         try:
@@ -2307,7 +2389,9 @@ class PopupChat(BaseHUD):
 
     def _on_settings_saved(self, result: Any) -> None:
         """Apply what the popup can use right away after saving inside the in-app Settings screen."""
-        _ = result
+        if isinstance(result, dict) and result.get("engine") in ENGINES and not self.busy:
+            self.engine = result["engine"]
+            self._client_context = {}
         try:
             self.mode = mode_from_str(self.cfg.get("safety.mode"), self.mode)
         except Exception:
@@ -2376,6 +2460,8 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         try:
+            self._conversation.translate()
+            self._refresh_speed_ui()
             self.mini_placeholder.configure(text=T("Digite…", "Type…", "Escribe…"))
         except Exception:
             pass
@@ -2393,8 +2479,10 @@ class PopupChat(BaseHUD):
             self._main_menu_obj.entryconfigure(3, label=tr("tray.console"))
             self._main_menu_obj.entryconfigure(4, label=tr("tray.settings"))
             self._main_menu_obj.entryconfigure(5, label=tr("tray.onboard"))
-            self._main_menu_obj.entryconfigure(7, label=tr("bar.hide"))
-            self._main_menu_obj.entryconfigure(8, label=tr("tray.quit"))
+            if IS_WINDOWS:
+                self._main_menu_obj.entryconfigure(6, label=T("Segunda tela", "Second screen", "Segunda pantalla"))
+            self._main_menu_obj.entryconfigure(7 + int(IS_WINDOWS), label=tr("bar.hide"))
+            self._main_menu_obj.entryconfigure(8 + int(IS_WINDOWS), label=tr("tray.quit"))
         except Exception:
             pass
         try:
@@ -2507,7 +2595,6 @@ class PopupChat(BaseHUD):
             canvas.itemconfigure(self._orb_outer, outline=color, width=width, fill=pal["PANEL"])
             canvas.itemconfigure(self._orb_inner, fill=pal["PANEL2"])
             canvas.itemconfigure(self._orb_dot, fill=color, outline=pal["BG"])
-            canvas.itemconfigure(self._orb_glyph, fill=pal["FG"])
             if pulse and self._orb_job is None:
                 self._orb_job = self.root.after(260, self._orb_tick)
             elif not pulse and self._orb_job is not None:
@@ -2671,7 +2758,10 @@ class PopupChat(BaseHUD):
 
     # ------------------------------------------------------------------ transcript helpers
     def _append_raw(self, text: str, tag: str) -> None:
+        if getattr(self, "_conversation", None) and self._conversation.idle:
+            self._conversation.set_idle(False)
         t = self.text
+        follow = tag == "user" or t.yview()[1] >= 0.98
         t.configure(state="normal")
         t.insert("end", text, (tag,))
         # cap transcript size
@@ -2682,18 +2772,19 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         t.configure(state="disabled")
-        t.see("end")
+        if follow:
+            t.see("end")
 
     def _add_user(self, text: str) -> None:
         self._stream_open = False
-        self._append_raw(f"\n{text}\n", "user")
+        self._append_raw(f"{text}\n", "user")
 
     def _add_assistant(self, text: str, tag: str = "assistant") -> None:
         self._stream_open = False
         txt = (text or "").strip()
         if not txt:
             return
-        self._append_raw(f"\n{txt}\n", tag)
+        self._append_raw(f"{txt}\n", tag)
 
     def _add_stream(self, chunk: str) -> None:
         if not chunk:
@@ -2724,11 +2815,12 @@ class PopupChat(BaseHUD):
 
     # ------------------------------------------------------------------ header/status/engine UI
     def _idle_hint(self) -> str:
-        if self._is_harness_engine():
-            return self._context_summary()
-        if self.listen_enabled:
+        rt = getattr(self, "rt", None)
+        if getattr(rt, "isolated", False):
+            return T("Segunda tela", "Second screen", "Segunda pantalla") + " · " + rt.desktop.bind.process
+        if self.listen_enabled and self.continuous is not None:
             return tr("bar.ready_voice")
-        return tr("bar.ready")
+        return T("Pronto  ·  Enter para enviar", "Ready  ·  Enter to send", "Listo  ·  Enter para enviar")
 
     def _start_listen_anim(self, base: str) -> None:
         self._anim_base = base or T("Ouvindo", "Listening", "Escuchando")
@@ -2789,8 +2881,16 @@ class PopupChat(BaseHUD):
             short = cut or (short[:65] + "…")
         self._status_state = state
         self._status_text = t
+        if getattr(self, "_conversation", None):
+            self._conversation.sync()
+            if self.busy and not self.cfg.get("safety.private", False):
+                pin = getattr(getattr(getattr(self, "rt", None), "affinity", None), "pin", None)
+                if pin and pin.title:
+                    self._drawer_title.configure(text=f"{ENGINE_LABEL.get(self.engine, self.engine)}  ·  {pin.title[:48]}")
+        if state == "info" and t == self._idle_hint():
+            color = OK
         try:
-            self.pill_lbl.configure(text=short, fg=color if state != "info" else MUTED)
+            self.pill_lbl.configure(text=short, fg=color if state != "info" else DIM)
             if self._dot is not None and getattr(self, "_dot_id", None) is not None:
                 self._dot.itemconfigure(self._dot_id, fill=color)
         except Exception:
@@ -2892,16 +2992,19 @@ class PopupChat(BaseHUD):
             self.hermes_session = None
             self.oc_continue = False
             self.hermes_continue = False
-            self.claude_started = False
-            self._claude_used_continue = False
-            self._engine_retried = False
+            self._client_context = {}
         if eng in ENGINES and eng != self.engine and not self.busy:
             self.engine = eng
+        if eng in ("codex", "claude-code") and not self.busy:
+            self.cfg.set("popup.engine", eng)
+            if payload.get("client_model"):
+                key = "codex_model" if eng == "codex" else "claude_model"
+                self.cfg.set("popup." + key, str(payload["client_model"]))
         try:
             self._refresh_engine_ui()
         except Exception:
             pass
-        compact = self._is_harness_engine() and bool(self.cfg.get("popup.harness_compact", True))
+        compact = not payload.get("expanded") and self._is_harness_engine() and bool(self.cfg.get("popup.harness_compact", True))
         if compact and self.compact_style == "bar" and (getattr(self, "expanded", False) or not getattr(self, "mini", False)):
             self._enter_mini(first=False)
         self._show(expand=not compact, focus=True)
@@ -2912,7 +3015,7 @@ class PopupChat(BaseHUD):
         self._schedule_idle_status(6000)
         extra = ""
         if self.engine == "hermes" and (self.hermes_home or self.hermes_profile):
-            prof = self.hermes_profile or os.path.basename(self.hermes_home.rstrip("/\\"))
+            prof = self.hermes_profile or ntpath.basename(self.hermes_home.rstrip("/\\"))
             extra = T(f" · perfil {prof}", f" · profile {prof}", f" · perfil {prof}")
         lb = T("bemtevi aberto neste contexto", "bemtevi opened in this context", "bemtevi abierto en este contexto")
         self._add_assistant(
@@ -3005,6 +3108,26 @@ class PopupChat(BaseHUD):
             self._hide()
         return "break"
 
+    def _accept_draft(self, text: str) -> str:
+        """Run only on the Tk thread. Never replace typed text or send the draft."""
+        if self.busy or self._listening or self._transcribing or (
+            self._confirm_fut is not None and not self._confirm_fut.done()
+        ):
+            return "err busy"
+        for box in (self.entry, getattr(self, "mini_entry", None)):
+            if box is not None and box.get("1.0", "end-1c"):
+                return "err occupied"
+        self._show(expand=True)
+        self.entry.insert("1.0", text)
+        self._review_draft = True
+        self._sync_composer()
+        self._set_status(T(
+            "Revise antes de enviar em uma nova conversa",
+            "Review before sending in a new chat",
+            "Revisa antes de enviar en una conversación nueva",
+        ), "info")
+        return "ok"
+
     def _send_from_entry(self) -> None:
         try:
             text = self.entry.get("1.0", "end-1c").strip()
@@ -3015,6 +3138,11 @@ class PopupChat(BaseHUD):
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._add_chip(T("responda a confirmação primeiro (Enter = sim, Esc = não)", "answer the confirmation first (Enter = yes, Esc = no)", "responde primero a la confirmación (Enter = sí, Esc = no)"), "chip_warn")
             return
+        if getattr(self, "_review_draft", False):
+            if self.busy or self._listening or self._transcribing:
+                return
+            self._new_chat()
+            self._review_draft = False
         try:
             self.entry.delete("1.0", "end")
             self.entry.edit_modified(False)
@@ -3089,10 +3217,9 @@ class PopupChat(BaseHUD):
         self._turn_text = ""
         self._turn_error = False
         self._stream_open = False
-        self._engine_retried = False
         if self.engine == "dive":
             self._start_dive(text)
-        elif self.engine in ("hermes", "opencode", "claude-code"):
+        elif self.engine in ("hermes", "opencode", "codex", "claude-code"):
             self._start_engine(self.engine, text)
         else:
             self._start_engine("opencode", text)
@@ -3195,6 +3322,63 @@ class PopupChat(BaseHUD):
             self._finish_busy()
 
     # ------------------------------------------------------------------ hermes / opencode engines
+    def _preobserve_screen(self) -> tuple[str, str] | None:
+        """Capture the current screen once before launching the OpenCode engine.
+
+        The JPEG is attached to the prompt (`opencode run -f`) together with the one-line
+        observation summary, so the model can call ``bemtevi_act`` immediately instead of spending
+        a full tool round trip on ``bemtevi_observe`` first. Any failure returns None and the
+        engine falls back to the old prompt/flow.
+        """
+        # OpenCode's file attachment and prompt summary would be retained on
+        # disk/in process arguments. Private sessions fetch via MCP instead.
+        if bool(self.cfg.get("safety.private", False)):
+            return None
+        try:
+            rt = getattr(self, "rt", None)
+            desktop = getattr(rt, "desktop", None) if rt is not None else None
+            if desktop is None:
+                return None
+            try:
+                max_width = int(self.cfg.get("capture.max_width", 1280) or 1280)
+            except Exception:
+                max_width = 1280
+            try:
+                max_elements = int(self.cfg.get("capture.max_elements", 120) or 120)
+            except Exception:
+                max_elements = 120
+            kw = dict(
+                private=False,
+                include_image=True,
+                include_elements=True,
+                max_width=max_width,
+                max_elements=max_elements,
+            )
+            rebind = getattr(rt, "rebind_affinity", None)
+            if callable(rebind):
+                rebind("preobserve")
+            observe_fn = getattr(rt, "observe", None)
+            obs = observe_fn(task_active=False, **kw) if callable(observe_fn) else desktop.observe(**kw)
+            image = getattr(obs, "image", None)
+            if not image:
+                return None
+            summary = str(obs.text_summary() or "").strip()
+            if not summary:
+                return None
+            cache = data_dir() / "cache"
+            cache.mkdir(parents=True, exist_ok=True)
+            path = cache / f"preobs_{uuid.uuid4().hex}.jpg"
+            path.write_bytes(image)
+            _prune_preobs_files(cache, keep=PREOBS_KEEP, current=path)
+            return str(path), summary
+        except Exception:
+            return None
+
+    def _client_model(self, kind: str) -> str:
+        if kind == "codex":
+            return str(self.cfg.get("popup.codex_model", "") or "gpt-6.1-terra").strip().removeprefix("openai:")
+        return str(self.cfg.get("popup.claude_model", "") or "sonnet").strip().removeprefix("anthropic:")
+
     def _start_engine(self, kind: str, text: str) -> None:
         self._engine_input_text = text
         mode_env: dict[str, str] = {}
@@ -3209,7 +3393,10 @@ class PopupChat(BaseHUD):
             except Exception:
                 pass
             sid = self.hermes_session
-            prompt = bemtevi_mode_prompt(text)
+            prompt = bemtevi_mode_prompt(text) + (
+                " Se o Hermes listar apenas tool_search, tool_describe e tool_call, "
+                "use tool_call com uma entrada por vez em calls para acessar as ferramentas bemtevi_*."
+            )
             toolsets = str(self.cfg.get("popup.hermes_toolsets", "bemtevi") or "").strip() or None
             cmd = build_hermes_command(
                 exe, prompt, session_id=sid, cwd=None if sid else self.cwd, toolsets=toolsets,
@@ -3217,20 +3404,54 @@ class PopupChat(BaseHUD):
             parser = HermesStreamParser()
             label = "Hermes"
             run_cwd = None
-        elif kind == "claude-code":
-            exe = find_exe("claude")
+        elif kind in ("codex", "claude-code"):
+            label = ENGINE_LABEL[kind]
+            executable = "codex" if kind == "codex" else "claude"
+            exe = find_exe(executable)
             if not exe:
                 self._finish_busy()
-                self._add_assistant(T("não encontrei o comando `claude` no PATH. Instale/abra o Claude Code ou use o motor Dive.", "I could not find the `claude` command in PATH. Install/open Claude Code or use the Dive engine.", "no encontré el comando `claude` en el PATH. Instala/abre Claude Code o usa el motor Dive."), "error")
+                self._add_assistant(T(
+                    f"Instale {label} e faça login para usar o MCP. Para usar uma chave, selecione a API em Configurações.",
+                    f"Install {label} and sign in to use MCP. For an API key, choose the API in Settings.",
+                    f"Instala {label} e inicia sesión para usar MCP. Para usar una clave, elige la API en Configuración.",
+                ), "error")
                 return
-            self._claude_used_continue = bool(self.claude_started)
-            cmd = build_claude_code_command(
-                exe, text, continue_latest=self._claude_used_continue,
-                model=str(self.cfg.get("popup.claude_model", "") or ""),
-            )
-            parser = ClaudeCodeStreamParser()
-            label = "Claude Code"
-            run_cwd = self.cwd
+            if not self.fake and not self.assume_yes:
+                from tkinter import messagebox
+
+                from .core.consent import client_consent
+
+                if not client_consent(kind):
+                    allow = messagebox.askyesno(
+                        "bemtevi · MCP",
+                        T(f"Permitir enviar seus pedidos, imagens da tela e elementos da janela para {label} via MCP?",
+                          f"Allow sending your requests, screenshots and window elements to {label} via MCP?",
+                          f"¿Permitir enviar solicitudes, capturas y elementos de ventana a {label} por MCP?"),
+                        parent=self.root, default=messagebox.NO,
+                    )
+                    if not allow:
+                        self._finish_busy()
+                        self._set_status(T("Envio cancelado", "Sending cancelled", "Envío cancelado"))
+                        return
+                    client_consent(kind, grant=True)
+            server = desktop_command(self.mode, fake=bool(self.fake))
+            runtime = getattr(self, "rt", None)
+            if getattr(runtime, "isolated", False):
+                server.extend(["--workspace", runtime.desktop.bind.selector, "--workspace-input", runtime.desktop.transport])
+            try:
+                build = codex_command if kind == "codex" else claude_command
+                cmd = build(exe, self._client_model(kind), server)
+            except ValueError as exc:
+                self._finish_busy()
+                self._add_assistant(str(exc), "error")
+                return
+            parser = CodexStreamParser() if kind == "codex" else ClaudeCodeStreamParser()
+            run_cwd = None
+            previous = self._client_context.get(kind, "")
+            prompt = bemtevi_mode_prompt(text)
+            if previous:
+                prompt += " Contexto anterior, não repita ações: " + previous
+            prompt += " Use apenas as ferramentas MCP bemtevi_observe e bemtevi_act. Respeite o modo " + self.mode.value + "."
         else:
             exe = find_exe("opencode")
             if not exe:
@@ -3238,19 +3459,31 @@ class PopupChat(BaseHUD):
                 self._add_assistant(T("não encontrei o comando `opencode` no PATH. Use o motor Dive ou o chat do OpenCode com @bemtevi.", "I could not find the `opencode` command in PATH. Use the Dive engine or the OpenCode chat with @bemtevi.", "no encontré el comando `opencode` en el PATH. Usa el motor Dive o el chat de OpenCode con @bemtevi."), "error")
                 return
             prompt = bemtevi_mode_prompt(text)
+            files: list[str] = []
             pure = bool(self.cfg.get("popup.opencode_pure", True))
+            bemtevi_mode = False
             if bool(self.cfg.get("popup.opencode_mode_bemtevi", True)):
                 try:
                     mode_env = prepare_opencode_engine(self.cfg, planner=self.planner)
                     pure = False
+                    bemtevi_mode = True
                 except Exception as exc:
                     self._add_chip(T(f"modo bemtevi do OpenCode indisponível ({type(exc).__name__}); usando --pure", f"OpenCode bemtevi mode unavailable ({type(exc).__name__}); using --pure", f"modo bemtevi de OpenCode no disponible ({type(exc).__name__}); usando --pure"), "chip_warn")
                     mode_env = {}
                     pure = bool(self.cfg.get("popup.opencode_pure", True))
+            if bemtevi_mode and bool(self.cfg.get("popup.opencode_preobserve", True)):
+                # Attach the current screen at prompt time so the first model turn can act right away
+                # instead of calling bemtevi_observe first (saves a full round trip on first action).
+                pre = self._preobserve_screen()
+                if pre is not None:
+                    obs_path, obs_text = pre
+                    prompt = bemtevi_mode_prompt_with_observation(text, obs_text)
+                    files = [obs_path]
+            variant = str(self.cfg.get("popup.opencode_variant", "low") or "").strip() or None
             cmd = build_opencode_command(
                 exe, prompt, session_id=self.oc_session, continue_last=(self.oc_continue and not self.oc_session),
                 cwd=self.cwd, agent=str(self.cfg.get("popup.opencode_agent", "") or "") or None,
-                pure=pure,
+                pure=pure, variant=variant, files=files or None,
             )
             parser = OpenCodeStreamParser()
             label = "OpenCode"
@@ -3267,19 +3500,44 @@ class PopupChat(BaseHUD):
             self.q.put(("engine_event", (kind, ev)))
 
         env_extra: dict[str, str] = dict(mode_env) if kind == "opencode" else {}
+        runtime = getattr(self, "rt", None)
+        if getattr(runtime, "isolated", False):
+            env_extra["BEMTEVI_WORKSPACE"] = runtime.desktop.bind.selector
+            env_extra["BEMTEVI_WORKSPACE_INPUT"] = runtime.desktop.transport
+        if kind == "opencode":
+            # Keep the model context bounded during long computer-use runs: the plugin compacts old
+            # tool outputs/screenshots in `experimental.chat.messages.transform` (faster steps).
+            slim = self.cfg.get("popup.opencode_context_slim", True)
+            env_extra.setdefault("BEMTEVI_CONTEXT_SLIM", "0" if str(slim).strip().lower() in ("0", "false", "no", "off") else "1")
+            try:
+                keep = max(1, int(self.cfg.get("popup.opencode_context_keep_tools", 2) or 2))
+            except Exception:
+                keep = 2
+            try:
+                old_chars = max(80, int(self.cfg.get("popup.opencode_context_old_chars", 700) or 700))
+            except Exception:
+                old_chars = 700
+            env_extra.setdefault("BEMTEVI_CONTEXT_KEEP_TOOLS", str(keep))
+            env_extra.setdefault("BEMTEVI_CONTEXT_OLD_CHARS", str(old_chars))
         if kind == "hermes" and self.hermes_home:
             env_extra["HERMES_HOME"] = self.hermes_home
-        run = EngineRun(cmd, parser, cwd=run_cwd, on_event=on_ev, env_extra=env_extra or None)
+        options = {}
+        if kind in ("codex", "claude-code"):
+            options["prompt_stdin"] = prompt
+            env_extra["BEMTEVI_NO_AUTOSTART"] = "1"
+        run = EngineRun(cmd, parser, cwd=run_cwd, on_event=on_ev, env_extra=env_extra or None, **options)
         self._engine_run = run
         sid_txt = ""
         if kind == "hermes" and self.hermes_session:
             sid_txt = T("sessão ", "session ", "sesión ") + self.hermes_session
         elif kind == "opencode" and self.oc_session:
             sid_txt = T("sessão ", "session ", "sesión ") + self.oc_session
-        mode_txt = sid_txt or (T("continuação", "continue", "continuación") if kind == "claude-code" and self._claude_used_continue else T("nova sessão", "new session", "sesión nueva"))
+        mode_txt = sid_txt or T("nova sessão", "new session", "sesión nueva")
         ctx_note = T(f"{label} · {mode_txt} · projeto {self.cwd}", f"{label} · {mode_txt} · project {self.cwd}", f"{label} · {mode_txt} · proyecto {self.cwd}")
+        if kind in ("codex", "claude-code"):
+            ctx_note = f"{label} · {self._client_model(kind)} · MCP"
         if kind == "hermes" and (self.hermes_profile or self.hermes_home):
-            prof = self.hermes_profile or os.path.basename(self.hermes_home.rstrip("/\\"))
+            prof = self.hermes_profile or ntpath.basename(self.hermes_home.rstrip("/\\"))
             ctx_note += T(f" · perfil {prof}", f" · profile {prof}", f" · perfil {prof}")
         self._add_chip(ctx_note, "chip")
         run.start()
@@ -3287,7 +3545,9 @@ class PopupChat(BaseHUD):
 
     def _on_engine_event(self, kind: str, ev: dict[str, Any]) -> None:
         t = ev.get("type")
-        if t == "text_delta":
+        if t == "progress":
+            self._set_status(str(ev.get("text", "")), "working")
+        elif t == "text_delta":
             chunk = str(ev.get("text", ""))
             self._add_stream(chunk)
             self._engine_caption_stream(chunk)
@@ -3357,18 +3617,6 @@ class PopupChat(BaseHUD):
                     self._update_drawer_header()
                     self._add_chip(T(f"sessão {sid} · {self.cwd}", f"session {sid} · {self.cwd}", f"sesión {sid} · {self.cwd}"), "chip")
             code = int(ev.get("code", 0))
-            if (
-                kind == "claude-code" and code != 0 and self._claude_used_continue and not cancelled
-                and not self._turn_error and not getattr(self, "_engine_retried", False) and self._engine_input_text
-            ):
-                # `--continue` had no previous Claude Code session in this directory: retry as a fresh session.
-                self._engine_retried = True
-                self.claude_started = False
-                self._claude_used_continue = False
-                self._engine_run = None
-                self._add_chip(T("Claude Code: sem sessão anterior; iniciando nova…", "Claude Code: no previous session; starting a new one…", "Claude Code: sin sesión anterior; iniciando una nueva…"), "chip_warn")
-                self._start_engine("claude-code", self._engine_input_text)
-                return
             if cancelled:
                 self._add_chip(T("parado", "stopped", "detenido"), "chip_warn")
                 self._set_status(T("parado", "stopped", "detenido"), "info")
@@ -3379,13 +3627,13 @@ class PopupChat(BaseHUD):
                     msg += T(" — se o CLI do OpenCode estiver com problema, use o motor Hermes ou o botão do bemtevi.", " — if the OpenCode CLI is having trouble, use the Hermes engine or the bemtevi button.", " — si el CLI de OpenCode tiene problemas, usa el motor Hermes o el botón de bemtevi.")
                 self._add_assistant(msg, "error")
                 self._set_status(T("falhou — veja a conversa", "failed — see the conversation", "falló — mira la conversación"), "error")
-            elif kind in ("opencode", "claude-code") and not self._turn_text.strip() and not self._turn_error:
+            elif kind in ("opencode", "codex", "claude-code") and not self._turn_text.strip() and not self._turn_error:
                 self._add_chip(T(f"{ENGINE_LABEL[kind]} terminou sem texto de resposta", f"{ENGINE_LABEL[kind]} finished without a text reply", f"{ENGINE_LABEL[kind]} terminó sin texto de respuesta"), "chip")
             cap = getattr(self, "_caption", None)
             final_text = (self._last_engine_text or self._turn_text or "").strip()
             if code == 0 and not cancelled and not self._turn_error:
-                if kind == "claude-code":
-                    self.claude_started = True
+                if kind in ("codex", "claude-code") and not self.cfg.get("safety.private", False):
+                    self._client_context[kind] = final_text[:1300]
                 self._set_status(T(f"concluído · {self._context_summary()}", f"done · {self._context_summary()}", f"completado · {self._context_summary()}"), "ok")
                 if cap is not None:
                     try:
@@ -3401,7 +3649,6 @@ class PopupChat(BaseHUD):
                     cap.finish()
                 except Exception:
                     pass
-            self._engine_retried = False
             self._last_engine_text = ""
             self._engine_run = None
             self._arm_followup()
@@ -3679,18 +3926,13 @@ class PopupChat(BaseHUD):
 
     # ------------------------------------------------------------------ busy / buttons / stop
     def _sync_buttons(self) -> None:
-        try:
-            self._set_pill(
-                self.btn_stop, tr("bar.stop"), kind="danger" if self.busy else "normal", height=26, font_size=8, pad_x=10,
-            )
-        except Exception:
-            pass
         self._paint_controls()
 
     def _finish_busy(self) -> None:
         self.busy = False
         self._active_runner = None
         self._active_task_id = None
+        self._update_drawer_header()
         self._turn_text = ""
         self._early_started = False
         self._early_text = ""
@@ -3772,7 +4014,6 @@ class PopupChat(BaseHUD):
         self._add_chip(T("parado", "stopped", "detenido"), "chip_warn")
         self._set_status(T("parado", "stopped", "detenido"), "info")
         self._engine_run = None
-        self._engine_retried = False
         self._last_engine_text = ""
         try:
             self._arm_followup()
@@ -3792,17 +4033,17 @@ class PopupChat(BaseHUD):
             self._close_settings(restore=True)
         self.hermes_session = None
         self.oc_session = None
-        self.claude_started = False
-        self._claude_used_continue = False
-        self._engine_retried = False
+        self._client_context = {}
         self._engine_input_text = ""
         self.oc_continue = False
+        self.hermes_continue = False
         self._dive_memory = []
         self._dive_goal_text = ""
         self._early_started = False
         self._early_text = ""
         self._clear_transcript()
-        self._add_assistant(T("Nova conversa. O que você quer fazer?", "New chat. What do you want to do?", "Conversa nueva. ¿Qué quieres hacer?"), tag="note")
+        if getattr(self, "_conversation", None):
+            self._conversation.set_idle(True)
         self._refresh_engine_ui()
         try:
             self.entry.focus_set()
@@ -3818,28 +4059,41 @@ class PopupChat(BaseHUD):
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.configure(bg=WARN)
-        outer = tk.Frame(win, bg=WARN, padx=2, pady=2)
-        outer.pack(fill="both", expand=True)
-        box = tk.Frame(outer, bg="#2b2000", padx=12, pady=9)
-        box.pack(fill="both", expand=True)
-        self._confirm_ring = tk.Canvas(box, width=32, height=32, bg="#2b2000", highlightthickness=0, bd=0)
+        box = tk.Frame(win, bg=BAR, padx=16, pady=14)
+        box.pack(fill="both", expand=True, padx=2, pady=2)
+        header = tk.Frame(box, bg=BAR)
+        header.pack(fill="x")
+        self._confirm_ring = tk.Canvas(header, width=32, height=32, bg=BAR, highlightthickness=0, bd=0)
         self._confirm_ring.pack(side="left", padx=(0, 8))
+        heading = tk.Label(header, bg=BAR, fg=FG, font=("Segoe UI", 11, "bold"),
+                           text=T("Permitir esta ação?", "Allow this action?", "¿Permitir esta acción?"))
+        heading.pack(side="left")
+        self._confirm_clock = tk.Label(header, bg=BAR, fg=WARN, font=("Segoe UI", 10, "bold"))
+        self._confirm_clock.pack(side="right", padx=(12, 0))
         self._confirm_lbl2 = tk.Label(
-            box, text="", bg="#2b2000", fg="#fff4d6", font=("Segoe UI", 10, "bold"), justify="left", anchor="w", wraplength=360,
+            box, text="", bg=BAR, fg=FG, font=("Segoe UI", 10), justify="left", anchor="w",
+            wraplength=max(260, min(460, self.root.winfo_screenwidth() - 72)),
         )
-        self._confirm_lbl2.pack(side="left", fill="x", expand=True)
-        no_b = tk.Label(box, text=T("Não (Esc)", "No (Esc)", "No (Esc)"), bg="#2a2d35", fg=FG, font=("Segoe UI", 8), padx=8, pady=4, cursor="hand2")
-        no_b.pack(side="right", padx=(8, 0))
-        no_b.bind("<Button-1>", lambda _e: self._resolve_confirm(False))
-        yes_b = tk.Label(box, text=T("Sim (Enter)", "Yes (Enter)", "Sí (Enter)"), bg=ACCENT, fg="#201600", font=("Segoe UI", 8, "bold"), padx=8, pady=4, cursor="hand2")
-        yes_b.pack(side="right", padx=(8, 0))
-        yes_b.bind("<Button-1>", lambda _e: self._resolve_confirm(True))
-        for widget in (win, outer, box, self._confirm_lbl2, self._confirm_ring, no_b, yes_b):
-            try:
-                widget.bind("<Enter>", lambda _e: self._set_confirm_hover(True), add="+")
-                widget.bind("<Leave>", lambda _e: self._set_confirm_hover(False), add="+")
-            except Exception:
-                pass
+        self._confirm_lbl2.pack(fill="x", pady=(9, 16))
+        controls = tk.Frame(box, bg=BAR)
+        controls.pack(fill="x")
+
+        def confirm_button(label, yes):
+            bg, fg = (ACCENT, ACCENT_FG) if yes else (BAR_HOVER, FG)
+            button = tk.Button(
+                controls, text=label, command=lambda: self._resolve_confirm(yes), bg=bg, fg=fg,
+                activebackground=mix(bg, fg, 0.1), activeforeground=fg, cursor="hand2",
+                font=("Segoe UI", 9, "bold"), bd=0, relief="flat", padx=12, pady=7,
+                highlightthickness=1, highlightbackground=BAR, highlightcolor=ACCENT, takefocus=1,
+            )
+            button.bind("<Return>", lambda _: (button.invoke(), "break")[1])
+            button.pack(side="right", padx=(8, 0))
+
+        confirm_button(T("Permitir  ·  Enter", "Allow  ·  Enter", "Permitir  ·  Enter"), True)
+        confirm_button(T("Recusar  ·  Esc", "Deny  ·  Esc", "Rechazar  ·  Esc"), False)
+        win.bind("<Escape>", lambda _: self._resolve_confirm(False))
+        win.bind("<Enter>", lambda _: self._set_confirm_hover(True))
+        win.bind("<Leave>", lambda _: self._set_confirm_hover(False))
         self._confirm_win = win
         win.withdraw()
         return win
@@ -3852,7 +4106,7 @@ class PopupChat(BaseHUD):
             win.update_idletasks()
             sw = self.root.winfo_screenwidth()
             sh = self.root.winfo_screenheight()
-            w = max(400, min(600, win.winfo_reqwidth()))
+            w = min(sw - 16, max(420, win.winfo_reqwidth()))
             h = max(44, win.winfo_reqheight())
             anchor = getattr(self, "_confirm_anchor", None)
             if anchor is not None:
@@ -3881,16 +4135,17 @@ class PopupChat(BaseHUD):
         try:
             if self._confirm_paused:
                 rem_f = max(0.0, self._confirm_remaining)
-                clock = f"⏸ {int(-(-rem_f // 1))}s " + T("pausado", "paused", "en pausa")
+                clock = T("Pausado", "Paused", "En pausa")
             else:
                 rem_f = max(0.0, self._confirm_deadline - time.time())
-                clock = f"⏱ {int(-(-rem_f // 1))}s"
+                clock = f"{math.ceil(rem_f)} s"
             if self._confirm_lbl2 is not None:
-                self._confirm_lbl2.configure(text=T(f"Confirmar? {self._confirm_text}  ·  voz: sim/não  ·  {clock}", f"Confirm? {self._confirm_text}  ·  voice: yes/no  ·  {clock}", f"¿Confirmar? {self._confirm_text}  ·  voz: sí/no  ·  {clock}"))
+                self._confirm_lbl2.configure(text=self._confirm_text)
+                self._confirm_clock.configure(text=clock)
             cv = self._confirm_ring
             if cv is not None:
                 cv.delete("all")
-                cv.create_oval(5, 5, 27, 27, outline="#5a4a20", width=3)
+                cv.create_oval(5, 5, 27, 27, outline=BORDER, width=3)
                 frac = max(0.0, min(1.0, rem_f / max(0.01, self._confirm_total)))
                 if frac > 0:
                     cv.create_arc(
@@ -4125,6 +4380,22 @@ class PopupChat(BaseHUD):
                 elif verb == "ask":
                     self.q.put(("ctl_ask", arg))
                     conn.sendall(b"ok\n")
+                elif verb == "draft":
+                    try:
+                        draft = _decode(arg)
+                        if not isinstance(draft, str) or not draft.strip() or len(draft) > 6000 or "\x00" in draft:
+                            raise ValueError("invalid draft")
+                    except Exception:
+                        conn.sendall(b"err payload\n")
+                        return
+                    accepted = Future()
+                    self.q.put(("ctl_draft", (draft, accepted)))
+                    try:
+                        reply = accepted.result(timeout=2.0)
+                    except TimeoutError:
+                        accepted.cancel()
+                        reply = "err timeout"
+                    conn.sendall((reply + "\n").encode())
                 elif verb == "open":
                     try:
                         pad = "=" * (-len(arg) % 4)
@@ -4138,14 +4409,20 @@ class PopupChat(BaseHUD):
                     conn.sendall(b"ok\n")
                 elif verb == "status":
                     conn.sendall(
-                        f"ok pid={os.getpid()} engine={self.engine} busy={self.busy} "
+                        f"ok pid={os.getpid()} engine={self.engine} busy={bool(self.busy or self._listening or self._transcribing or self.confirm_pending())} "
                         f"expanded={int(bool(self.expanded))} mini={int(bool(self.mini))} speed={self.speed_profile} "
                         f"mode={self.mode.value} cwd={self.cwd} hermes_home={self.hermes_home} "
                         f"hermes_profile={self.hermes_profile}\n".encode()
                     )
-                elif verb == "new":
-                    self.q.put(("new_chat", None))
-                    conn.sendall(b"ok\n")
+                elif verb in ("new", "stop"):
+                    acknowledged = Future()
+                    self.q.put(("ctl_session", (verb, acknowledged)))
+                    try:
+                        reply = acknowledged.result(timeout=1.5)
+                    except TimeoutError:
+                        acknowledged.cancel()
+                        reply = "err timeout"
+                    conn.sendall((reply + "\n").encode())
                 elif verb == "transcript":
                     fut: Future = Future()
                     self.q.put(("ctl_transcript", fut))
@@ -4369,6 +4646,29 @@ class PopupChat(BaseHUD):
                 return
             self._set_status(f'🎤 "{text[:70]}"', "info")
             self._send(text)
+        elif kind == "ctl_session":
+            action, acknowledged = payload
+            if acknowledged.set_running_or_notify_cancel():
+                try:
+                    active = self.busy or self._listening or self._transcribing or self.confirm_pending()
+                    if action == "stop" and active:
+                        self._stop_current(T("Parada solicitada", "Stop requested", "Parada solicitada"))
+                        acknowledged.set_result("ok")
+                    elif action == "new" and not active:
+                        self._new_chat()
+                        self._show(expand=True)
+                        acknowledged.set_result("ok")
+                    else:
+                        acknowledged.set_result("err busy" if active else "err idle")
+                except Exception:
+                    acknowledged.set_result("err session")
+        elif kind == "ctl_draft":
+            draft, accepted = payload
+            if accepted.set_running_or_notify_cancel():
+                try:
+                    accepted.set_result(self._accept_draft(draft))
+                except Exception:
+                    accepted.set_result("err draft")
         elif kind == "ctl_ask":
             text = str(payload or "").strip()
             if text:
@@ -4477,13 +4777,11 @@ class PopupChat(BaseHUD):
     # ------------------------------------------------------------------ TTS / subtitle / continuous listening
     def _toggle_speak(self) -> None:
         self.speak_enabled = not self.speak_enabled
-        try:
-            self._set_pill(
-                self.btn_speak, "🔊" if self.speak_enabled else "🔇", kind="normal", height=26, font_size=9, pad_x=7,
-            )
-        except Exception:
-            pass
-        self._add_chip(T("voz de resposta ligada", "reply voice on", "voz de respuesta activada") if self.speak_enabled else T("voz de resposta desligada", "reply voice off", "voz de respuesta desactivada"), "chip")
+        self._sync_buttons()
+        self._set_status(
+            T("Respostas em voz alta", "Read replies aloud", "Respuestas en voz alta") if self.speak_enabled
+            else T("Respostas silenciadas", "Replies muted", "Respuestas silenciadas")
+        )
 
     def _speak(self, text: str) -> None:
         if not self.speak_enabled or not text:
@@ -4623,13 +4921,18 @@ class PopupChat(BaseHUD):
             self._start_live()
             return
         if self.continuous is None:
-            self._add_chip(T("escuta contínua indisponível (instale o extra [voice] e reinicie o popup)", "continuous listening unavailable (install the [voice] extra and restart the popup)", "escucha continua no disponible (instala el extra [voice] y reinicia el popup)"), "chip_warn")
-            self._sync_listen_pause()
+            self.listen_enabled = True
+            self._start_continuous()
+            if self.continuous is None:
+                self._set_status(T("Confira o microfone e o extra [voice]", "Check your mic and [voice] extra",
+                                   "Revisa el micrófono y el extra [voice]"), "error")
             return
         self.listen_enabled = not self.listen_enabled
         self._refresh_engine_ui()
         self._sync_listen_pause()
-        self._add_chip(T("mãos livres ligadas — diga 'oi bemtevi'", "hands-free on — say 'oi bemtevi'", "manos libres activadas — di 'oi bemtevi'") if self.listen_enabled else T("mãos livres pausadas (use Ctrl+Alt+Espaço)", "hands-free paused (use Ctrl+Alt+Space)", "manos libres en pausa (usa Ctrl+Alt+Espacio)"), "chip")
+        self._set_status(self._idle_hint() if self.listen_enabled else T(
+            "Escuta pausada", "Listening paused", "Escucha en pausa",
+        ))
 
     def _apply_listen_threshold(self) -> None:
         """Raise the RMS gate while the agent speaks so only a clear voice (barge-in) triggers it."""
@@ -4678,10 +4981,13 @@ class PopupChat(BaseHUD):
             )
             self.continuous.start()
             self._sync_listen_pause()
-        except Exception as exc:
+            self._voice_unavailable = False
+        except Exception:
             self.continuous = None
-            self._add_chip(T(f"escuta contínua indisponível: {exc}", f"continuous listening unavailable: {exc}", f"escucha continua no disponible: {exc}"), "chip")
-            self._set_status(self._idle_hint(), "info")
+            self.listen_enabled = False
+            self._voice_unavailable = True
+        self._paint_controls()
+        self._set_status(self._idle_hint(), "info")
 
     def _stt_text(self, audio) -> str:
         from .voice import stt as stt_mod

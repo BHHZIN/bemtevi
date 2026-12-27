@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-23",
+  "kind": "freefall-linux-execution-timed",
+  "environment": {
+    "os": "WSL2 Ubuntu 24.04 on Windows 11",
+    "display": "Xvfb :99 (1920x1080x24, no window manager)",
+    "browser": "Firefox 162.0.2 portable (X11)",
+    "agent": "Freefall 0.3.0 Linux AppImage (client freefall-linux, bundled Python 3.12)",
+    "brain_provider": "openai-compatible:deepseek-v4.1-flash-fast via loopback relay to OpenCode Go",
+    "decider": "local",
+    "confirmations": false,
+    "accessibility": "AT-SPI bridge (GTK_MODULES=gail:atk-bridge, GNOME_ACCESSIBILITY=1)",
+    "mode": "background (element commands only: type #N, press #N, focus #N)",
+    "trials_per_task": 1
+  },
+  "tasks_source": "evals/reflex_bench.py BenchServer served inside WSL (seq/form/pick)",
+  "results": [
+    {
+      "task": "seq",
+      "run": "286651f1ac96",
+      "success": false,
+      "attempts": [
+        {"client_wall_s": 6, "state": {"done": false, "idx": 0, "mistakes": 0, "events": 1}, "error": "model emitted a pointer/keys command; background mode acts on elements only"},
+        {"client_wall_s": 1, "state": {"done": false, "idx": 0, "mistakes": 0, "events": 1}, "error": "press #N on an element with no action"}
+      ],
+      "note": "an earlier run in the same session succeeded on seq; the small model is nondeterministic on element choice"
+    },
+    {
+      "task": "form",
+      "run": "0cd507020e4b",
+      "success": true,
+      "client_wall_s": 4,
+      "state": {"done": true, "attempts": 1, "mistakes": 0, "events": 2}
+    },
+    {
+      "task": "pick",
+      "run": "d81f76f1cebd",
+      "success": true,
+      "client_wall_s": 9,
+      "state": {"done": true, "attempts": 1, "mistakes": 0, "selected": ["Maçã", "Uva", "Banana", "Laranja", "Abacaxi", "Manga", "Pera"]}
+    }
+  ],
+  "summary": {"tasks": 3, "success": 2, "success_rate": 0.667, "seq_flaky": true},
+  "bemtevi_reference": {
+    "source": "docs/benchmarks/2026-12-23-compare-bemtevi-freefall.json",
+    "environment": "Windows 11, bemtevi via OpenCode, same model, 1 trial",
+    "per_task_time_s": {"seq": 37.92, "form": 21.65, "pick": 55.26},
+    "success": "3/3",
+    "note": "different OS, browser and harness from the Freefall run; not apples-to-apples and not a ranking"
+  },
+  "caveats": [
+    "Headless Xvfb display; WSLg's Weston WM was bypassed because it hides reparented windows from Freefall's window list.",
+    "Freefall Windows preview cannot act; this used the Linux client inside WSL.",
+    "Same underlying model, different harness (Freefall brain/client vs bemtevi via OpenCode).",
+    "One trial per task; the model is small and nondeterministic (seq passed earlier, failed twice here).",
+    "Confirmations were disabled in the brain config (the headless client denies every confirmation).",
+    "Client wall time includes model turns; the page state is the ground truth for success."
+  ]
+}
