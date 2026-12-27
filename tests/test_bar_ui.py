@@ -258,14 +258,19 @@ def test_gear_icon_draws_a_circular_settings_button():
     assert hover.tobytes() != gear.tobytes()
 
 
-def test_gear_pill_renders_real_glyph():
+def test_gear_pill_renders_without_symbol_fonts(monkeypatch):
+    from PIL import ImageFont
+
     from bemtevi import bar_ui
     from bemtevi.ui import palette
 
+    def unavailable(*args, **kwargs):
+        raise AssertionError("The settings icon must not need an installed font")
+
+    monkeypatch.setattr(ImageFont, "truetype", unavailable)
     pal = palette("midnight")
     gear = bar_ui.pill_surface("⚙", pal, height=28, font_size=10, pad_x=8)
     assert gear.size == (28, 28)
-    # Segoe UI lacks U+2699; pill_surface falls back to Segoe UI Symbol so the gear is drawn, not a tofu box.
     row = [gear.getpixel((x, 14)) for x in range(8, 20)]
     assert any(r > 150 and g > 150 and b > 150 for r, g, b in row)
     assert gear.tobytes() != bar_ui.pill_surface("⋯", pal, height=28, font_size=10, pad_x=8).tobytes()

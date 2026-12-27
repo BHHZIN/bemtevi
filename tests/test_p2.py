@@ -137,6 +137,21 @@ def test_remote_hud_falls_back_when_no_popup(monkeypatch):
     hud.close()
 
 
+def test_remote_hud_without_popup_on_macos_denies_confirmation(monkeypatch):
+    from bemtevi.core import overlay
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(overlay.TkHUD, "start", lambda self: pytest.fail("worker-thread Tk started"))
+    hud = RemoteHud(Config(), auto_spawn=False)
+    monkeypatch.setattr(hud, "_ensure_remote", lambda: False)
+    try:
+        hud.status("offline")
+        assert isinstance(hud._fallback, overlay.NullHUD)
+        assert not hud.ask_confirm("Confirm?", timeout_s=0)
+    finally:
+        hud.close()
+
+
 # ---------------------------------------------------------------------------
 # Local secrets (DPAPI on Windows) + onboarding helpers
 # ---------------------------------------------------------------------------

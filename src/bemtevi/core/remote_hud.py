@@ -3,7 +3,7 @@
 When OpenCode, Hermes, Claude Code or another MCP client calls `bemtevi_*` tools, the visual layer is the
 floating bemtevi app (popup). If it is not running, RemoteHud lazily opens it (`ensure_popup`), so the harness
 keeps the brain (and the chosen model) while bemtevi is the on-screen companion. If the app cannot be reached,
-RemoteHud falls back to the in-process TkHUD overlay so tools never go blind.
+RemoteHud uses the platform HUD fallback. Unavailable confirmations are denied.
 """
 
 from __future__ import annotations
@@ -13,11 +13,12 @@ import json
 import os
 import queue
 import socket
+import sys
 import threading
 import time
 from typing import Any
 
-from .overlay import BaseHUD, TkHUD
+from .overlay import BaseHUD, NullHUD, TkHUD
 
 
 def _enc(payload: Any) -> str:
@@ -34,7 +35,7 @@ class RemoteHud(BaseHUD):
     def __init__(self, config: Any = None, *, auto_spawn: bool = True):
         self.cfg = config
         self.auto_spawn = auto_spawn
-        self._fallback: TkHUD | None = None
+        self._fallback: BaseHUD | None = None
         self._spawn_failed_at = 0.0
         self.remote_ok = False
         self._last_ok = 0.0
@@ -190,9 +191,10 @@ class RemoteHud(BaseHUD):
         self._spawn_failed_at = time.time()
         return False
 
-    def _fb(self) -> TkHUD:
+    def _fb(self) -> BaseHUD:
         if self._fallback is None:
-            self._fallback = TkHUD()
+            # Cocoa aborts the process if Tk creates a window on a worker thread.
+            self._fallback = NullHUD() if sys.platform == "darwin" else TkHUD()
             self._fallback.start()
         return self._fallback
 

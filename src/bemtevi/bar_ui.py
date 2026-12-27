@@ -117,24 +117,22 @@ def pill_surface(
     font_size = max(11, int(font_size))
     ss = 4
     gear = txt.strip() in ("⚙", "⚙︎")
-    try:
-        if gear:
-            # Segoe UI/Segoe UI Bold lack U+2699; Segoe UI Symbol has a real gear glyph.
-            font = ImageFont.truetype("C:/Windows/Fonts/seguisym.ttf", max(12, int(round(int(font_size) * ss * 1.22))))
-        else:
+    dots_only = txt.strip() in ("⋯", "...", "•••")
+    if gear:
+        tw = (font_size + 1) * ss
+    elif dots_only:
+        tw = 13 * ss
+    else:
+        try:
             font = ImageFont.truetype(
                 "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf", int(font_size) * ss,
             )
-    except Exception:
-        try:
-            font = ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf", int(font_size) * ss)
         except Exception:
-            font = ImageFont.load_default()
-    tmp = ImageDraw.Draw(Image.new("RGB", (8, 8)))
-    dots_only = txt.strip() in ("⋯", "...", "•••")
-    if dots_only:
-        tw = 13 * ss
-    else:
+            try:
+                font = ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf", int(font_size) * ss)
+            except Exception:
+                font = ImageFont.load_default()
+        tmp = ImageDraw.Draw(Image.new("RGB", (8, 8)))
         tw = int(tmp.textlength(txt, font=font)) if txt else 0
     chev_w = 12 * ss if chevron else 0
     w = max(h, int((tw + chev_w + pad_x * 2 * ss + ss - 1) // ss))
@@ -169,7 +167,9 @@ def pill_surface(
         fg = pal["FG"]
     r = min(9 * ss, H // 2 - ss)
     d.rounded_rectangle((ss // 2, ss // 2, W - 1 - ss // 2, H - 1 - ss // 2), radius=max(2, r), fill=fill, outline=outline, width=ss)
-    if dots_only:
+    if gear:
+        _draw_gear(d, (W - chev_w) / 2, H / 2, min(H, tw * 1.6), ss, fg, fill)
+    elif dots_only:
         r = max(1, int(1.5 * ss))
         gap = int(5.0 * ss)
         cx = W // 2
@@ -352,10 +352,15 @@ def gear_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.I
         outline = mix(pal["BORDER"], pal["FG"], 0.02)
         fg = mix(pal["DIM"], pal["FG"], 0.26)
     d.ellipse((m, m, S - m, S - m), fill=fill, outline=outline, width=max(ss, round(S * 0.035)))
-    cx = cy = S / 2.0
-    r_ring = S * 0.215
-    r_tip = S * 0.31
-    tooth_w = max(2 * ss, round(S * 0.115))
+    _draw_gear(d, S / 2, S / 2, S, ss, fg, fill)
+    return _down(img, (s, s))
+
+
+def _draw_gear(d, cx, cy, size, ss, fg, fill):
+    """Use the same eight teeth on every platform, including systems without symbol fonts."""
+    r_ring = size * 0.215
+    r_tip = size * 0.31
+    tooth_w = max(2 * ss, round(size * 0.115))
     for i in range(8):
         ang = i * math.pi / 4 + math.pi / 8
         x1, y1 = cx + math.cos(ang) * r_ring, cy + math.sin(ang) * r_ring
@@ -363,11 +368,10 @@ def gear_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.I
         d.line((x1, y1, x2, y2), fill=fg, width=tooth_w)
         rr = tooth_w / 2.0
         d.ellipse((x2 - rr, y2 - rr, x2 + rr, y2 + rr), fill=fg)
-    r0 = S * 0.24
+    r0 = size * 0.24
     d.ellipse((cx - r0, cy - r0, cx + r0, cy + r0), fill=fg)
-    hole = S * 0.095
+    hole = size * 0.095
     d.ellipse((cx - hole, cy - hole, cx + hole, cy + hole), fill=fill)
-    return _down(img, (s, s))
 
 
 def app_icon(size: int = 64, pal: dict[str, str] | None = None) -> Image.Image:
