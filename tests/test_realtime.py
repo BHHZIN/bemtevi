@@ -156,7 +156,12 @@ def test_openai_protocol_wire():
     aud = p.encode_audio(b"\x01\x02\x03")[0]
     assert aud["type"] == "input_audio_buffer.append"
     assert base64.b64decode(aud["audio"]) == b"\x01\x02\x03"
-    assert p.encode_video(b"jpeg") == []
+    frames = p.encode_video(b"jpeg")
+    assert len(frames) == 1 and frames[0]["type"] == "conversation.item.create"
+    assert frames[0]["item"] == {"type": "message", "role": "user", "content": [
+        {"type": "input_image", "image_url": "data:image/jpeg;base64,anBlZw=="},
+    ]}
+    assert OpenAIProtocol("gpt-4o-realtime-preview").encode_video(b"jpeg") == []
     txt = p.encode_text("oi")
     assert txt[0]["type"] == "conversation.item.create" and txt[0]["item"]["content"][0]["text"] == "oi"
     assert txt[1] == {"type": "response.create"}

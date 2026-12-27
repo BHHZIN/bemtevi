@@ -1,5 +1,7 @@
 # Reflex Bench — o que o Skydive e os concorrentes usam, e o nosso A/B local (v0.22.0)
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 ## 1. Benchmarks que Skydive e concorrentes usam (pesquisa em 2026-12-22)
 
 | Benchmark / avaliação | Quem usa / cita | O que mede | Por que não roda direto aqui |

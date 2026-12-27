@@ -5,6 +5,7 @@ MCP server with a simulated desktop. No model, microphone or live application is
 """
 
 import argparse
+import base64
 import importlib.util
 import json
 import os
@@ -48,6 +49,23 @@ def verify(exe: Path, *, hermes=False, slow_start=False):
             version = run(exe, "--version")
             check(version.startswith("bemtevi "), "version missing")
             run(exe, "--help")
+            # A synthetic two-color swatch exercises the bundled Rust extensions
+            # with the installed Python, independent of the developer environment.
+            source = home / "swatch.png"
+            source.write_bytes(base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAWElEQVR4nGOUMQ39zzCAgGkgLR91wGgIjIYACLAQyiaP516m"
+                "KJvJJuuOZkO8gIlhgAHTqAMYRqNggAHTqAMYRqNggAHTiHcA42i/gGE0EQ4wYBp1AMMAAwD96AaL1TujPwAAAABJRU5ErkJggg=="
+            ))
+            for mode in ("spline", "polygon", "exact"):
+                output = home / mode
+                metrics = json.loads(run(exe, "trace", source, "--out", output, "--mode", mode))
+                check(metrics == json.loads((output / "metrics.json").read_bytes()), "trace metrics mismatch")
+                check(metrics["mode"] == mode and metrics["paths"] > 0, "empty trace")
+                check(b"<path" in (output / "trace.svg").read_bytes(), "SVG paths missing")
+                check((output / "trace.png").read_bytes().startswith(b"\x89PNG"), "PNG missing")
+                if mode == "exact":
+                    check(metrics["exact_rgba"] == 1, "lossy exact trace")
+            print("Trace OK | spline | polygon | exact", flush=True)
             snippet = json.loads(run(exe, "setup", "mcp"))
             check(snippet["mcpServers"]["bemtevi"]["args"][-1] == "mcp", "MCP config missing")
             run(exe, "choose", "planner", "--set", "codex:gpt-6.1-terra")

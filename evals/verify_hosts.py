@@ -45,7 +45,9 @@ class Planner(BaseHTTPRequestHandler):
         observe, act = self.server.expected
         deferred = "tool_call" in names and observe == "bemtevi_observe"
         if (observe in names and act in names) or deferred:
-            if "DENIED" in seen:
+            if hasattr(self.server, "plan"):
+                name, args = self.server.plan(seen)
+            elif "DENIED" in seen:
                 self.server.steps.append("denied")
                 name = None
             elif "Bloco de Notas" in seen:

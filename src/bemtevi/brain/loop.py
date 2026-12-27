@@ -104,6 +104,8 @@ class DiveRunner:
         self.turns_used = 0
         self.command_count = 0
         self.stop_event = threading.Event()
+        self.agent_link = None
+        self.agent_batch = None
         self._wake = threading.Event()
         self._lock = threading.Lock()
         self._updates: list[str] = []
@@ -215,8 +217,12 @@ class DiveRunner:
         if self.affinity is not None:
             from ..core.affinity import observe_with_affinity
 
-            return observe_with_affinity(self.desktop, self.affinity, task_active=True, **kw)
-        return self.desktop.observe(**kw)
+            obs = observe_with_affinity(self.desktop, self.affinity, task_active=True, **kw)
+        else:
+            obs = self.desktop.observe(**kw)
+        if self.agent_batch is not None:
+            self.agent_link.check_target(self.agent_batch, obs)
+        return obs
 
     def _save_frame(self, obs: Observation) -> str:
         """Optionally store a small JPEG per observation (console.store_frames = true) for real-frame replay."""
@@ -317,7 +323,11 @@ class DiveRunner:
             if cmd.kind == "press" and str(cmd.args.get("keys", "")).lower().replace(" ", "") in SEND_BY_KEY_COMBOS:
                 ctx = self.executor.context(obs, Mode.REVIEW)
             sensitive = self.executor.policy.evaluate(cmd, ctx).verdict == Verdict.CONFIRM
+        if self.agent_batch is not None:
+            self.agent_link.verify(self.agent_batch, obs)
         decision, result = self.executor.execute(cmd, obs, self.mode, allow_confirm=True, background=self.background_mode)
+        if self.agent_batch is not None:
+            self.agent_batch.progress(cmd.kind)
         if result.ok and not result.denied and not result.dry_run:
             if cmd.kind in ACTION_KINDS:
                 self._pending_window = None
@@ -452,7 +462,11 @@ class DiveRunner:
         self._started_at = time.perf_counter()
         self._started_mono = time.perf_counter()
         try:
-            res = self._run_inner()
+            if self.agent_link is None:
+                res = self._run_inner()
+            else:
+                with self.agent_link.task_scope(self):
+                    res = self._run_inner()
         except Exception as exc:  # pragma: no cover - defensive
             self.status = "failed"
             self.summary = f"erro inesperado: {type(exc).__name__}: {exc}"

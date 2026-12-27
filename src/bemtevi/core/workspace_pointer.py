@@ -10,56 +10,93 @@ import threading
 import time
 import uuid
 
+_CLIENT_LABELS = {
+    "codex": "Codex", "codex-mcp-client": "Codex", "codex_cli_rs": "Codex",
+    "codex-desktop": "Codex", "codex_app_server": "Codex",
+    "hermes": "Hermes", "hermes-agent": "Hermes", "hermes-bemtevi-plugin": "Hermes",
+    "opencode": "OpenCode", "opencode-bemtevi": "OpenCode",
+    "claude-code": "Claude", "claude": "Claude", "claude-desktop": "Claude",
+}
 
-def pointer_sprite():
+
+def client_label(name: str) -> str:
+    """Untrusted handshake data is mapped to fixed display names only."""
+    return _CLIENT_LABELS.get(name.casefold(), "Bemtevi") if isinstance(name, str) else "Bemtevi"
+
+
+def pointer_sprite(slot: int = 0, client: str = ""):
     """A labelled cursor that remains identifiable without the floating bar."""
     from PIL import Image, ImageDraw, ImageFont
 
     from .annotations import CURSOR_H, CURSOR_W, cursor_frame_for
 
     arrow, _ = cursor_frame_for(0, 0.0, 1.0, 1.0)
-    image = Image.new("RGBA", (CURSOR_W + 55, CURSOR_H))
+    host = _CLIENT_LABELS.get(client.casefold()) if not slot else None
+    image = Image.new("RGBA", (CURSOR_W + (81 if host else 55), CURSOR_H))
     image.alpha_composite(arrow)
     draw = ImageDraw.Draw(image)
     try:
         font = ImageFont.truetype("seguisb.ttf", 12)
     except OSError:
         font = ImageFont.load_default()
-    draw.rounded_rectangle((46, 39, 113, 60), radius=10, fill="#10243c", outline="#ffd45e")
-    draw.text((80, 49), "Bemtevi", fill="#fff3c4", font=font, anchor="mm")
+    color = ("#ffd45e", "#60efff", "#ff9ac8", "#9cef92", "#c6adff")[slot]
+    right = image.width - 2
+    draw.rounded_rectangle((46, 39, right, 60), radius=10, fill="#10243c", outline=color)
+    draw.text(
+        ((46 + right) // 2, 49),
+        f"BT {slot}" if slot else f"BT · {host}" if host else "Bemtevi",
+        fill=color if slot else "#fff3c4",
+        font=font,
+        anchor="mm",
+    )
     return image
 
 
 class WorkspacePointer:
-    def __init__(self, *, ttl: float = 3.0):
+    def __init__(self, *, ttl: float = 12.0):
         self.ttl = ttl
+        self.slot = 0
+        self.client = ""
         self.hwnd = 0
         self.frames = 0
         self.rendered = None
         self.error = None
         self._target = None
         self._ready = threading.Event()
+        self._visible = threading.Event()
+        self._shown_at = 0.0
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread = None
 
+    def identify(self, name: str):
+        # One stdio connection owns this pointer. Do not expose arbitrary
+        # client-supplied strings, tool arguments or window titles on screen.
+        if self._thread is None and not self.slot and isinstance(name, str) and name.casefold() in _CLIENT_LABELS:
+            self.client = name.casefold()
+
     def show(self, point: tuple[int, int]):
         if self._stop.is_set():
-            return
+            raise RuntimeError("A seta do Bemtevi foi encerrada")
         self._target = point, time.monotonic() + self.ttl
         if self._thread is None:
             self._thread = threading.Thread(target=self._pump, name="bemtevi-agent-cursor", daemon=True)
             self._thread.start()
             self._ready.wait(2)
         self._wake.set()
-        if self.error or not self._ready.is_set():
-            raise RuntimeError("A seta da segunda tela não pôde ser mostrada") from self.error
+        if self.error or not self._ready.is_set() or not self._visible.wait(1):
+            raise RuntimeError("A seta do Bemtevi não pôde ser mostrada") from self.error
 
     def hide(self):
         self._target = None
+        self._visible.clear()
         self._wake.set()
 
     def close(self):
+        # A one-shot CLI command can end before the compositor showed even
+        # one frame. Leave the non-activating marker visible briefly on exit.
+        if self._visible.is_set():
+            self._stop.wait(max(0.0, .45 - (time.monotonic() - self._shown_at)))
         self._stop.set()
         self._wake.set()
         if self._thread:
@@ -99,7 +136,7 @@ class WorkspacePointer:
                 raise RuntimeError("Janela em camadas indisponível")
             gui.RegisterClass(cl)
             registered = True
-            image = pointer_sprite()
+            image = pointer_sprite(self.slot, self.client)
             sprite = cursor_premultiplied_bgra(image)
             self.hwnd = gui.CreateWindowEx(
                 con.WS_EX_NOACTIVATE
@@ -125,15 +162,22 @@ class WorkspacePointer:
                 gui.PumpWaitingMessages()
                 target = self._target
                 if target is None or time.monotonic() >= target[1]:
+                    self._visible.clear()
                     if self.rendered is not None:
                         gui.ShowWindow(self.hwnd, con.SW_HIDE)
                         self.rendered = None
-                elif target[0] != self.rendered:
+                elif target[0] != self.rendered or not self._visible.is_set():
                     point = target[0]
                     if not surface.update(sprite, point[0] - CURSOR_HX, point[1] - CURSOR_HY):
                         raise RuntimeError("Falha na atualização da seta")
-                    if self.rendered is None:
+                    if not self._visible.is_set():
                         gui.ShowWindow(self.hwnd, con.SW_SHOWNOACTIVATE)
+                        gui.SetWindowPos(self.hwnd, con.HWND_TOPMOST, 0, 0, 0, 0,
+                                         con.SWP_NOACTIVATE | con.SWP_NOSIZE | con.SWP_NOMOVE)
+                        if not gui.IsWindowVisible(self.hwnd):
+                            raise RuntimeError("O Windows ocultou a seta do Bemtevi")
+                        self._shown_at = time.monotonic()
+                        self._visible.set()
                     self.rendered = point
                     self.frames += 1
                 self._ready.set()
@@ -141,6 +185,7 @@ class WorkspacePointer:
         except Exception as exc:
             self.error = exc
         finally:
+            self._visible.clear()
             self._ready.set()
             if surface is not None:
                 surface.destroy()

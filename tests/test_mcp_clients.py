@@ -33,6 +33,24 @@ def test_signed_in_clients_cannot_raise_permissions_or_start_a_second_model(mode
     asyncio.run(flow())
 
 
+def test_bound_session_only_advertises_relevant_desktop_commands():
+    desktop = FakeDesktop()
+    desktop.isolated = True
+    desktop.transport = "messages"
+    desktop.input_in_scope = Mock(return_value=False)
+    desktop.close = Mock()
+    rt = Runtime(Config(), desktop=desktop, fake=True, headless=True, no_hooks=True)
+    try:
+        srv = build_server(rt, client_mode=Mode.REVIEW)
+        tools = {t.name: t.description for t in asyncio.run(srv.list_tools())}
+        assert set(tools) == set(mcp_clients.TOOLS)
+        assert "grid CELL" in tools["bemtevi_act"] and "seek_color" in tools["bemtevi_act"]
+        assert 'open "notepad"' not in tools["bemtevi_act"]
+        assert "rebind=true" not in tools["bemtevi_observe"]
+    finally:
+        rt.stop()
+
+
 def test_codex_and_claude_mcp_commands_only_connect_bemtevi():
     server = mcp_clients.desktop_command(Mode.REVIEW, fake=True)
     assert server[1:6] == ["-m", "bemtevi", "mcp", "--client-mode", "review"]

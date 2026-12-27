@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import sys
 import threading
 from pathlib import Path
@@ -29,6 +30,14 @@ def isolated_home(tmp_path, monkeypatch):
     for k in _ENV_KEYS:
         monkeypatch.delenv(k, raising=False)
     yield tmp_path
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item):
+    """Collect destroyed Tk widgets on the test thread before starting more workers."""
+    yield
+    if {"tk_display", "chat"} & set(item.fixturenames):
+        gc.collect()
 
 
 @pytest.fixture

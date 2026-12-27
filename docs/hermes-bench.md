@@ -1,5 +1,7 @@
 # Hermes CU Bench — o que o Hermes Agent publicou (PR #173479) e o nosso espelho local
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 Pesquisa e medição em **2026-12-22/23**. Fontes primárias: o corpo do PR
 [`NousResearch/hermes-agent#173479`](https://github.com/NousResearch/hermes-agent/pull/173479)
 ("feat(computer-use): speed up desktop tasks and reduce model costs in ordinary chats", merged

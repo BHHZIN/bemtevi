@@ -1,5 +1,7 @@
 # Freefall no WSL2/WSLg: tentativa sem sudo (2026-12-23)
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 Objetivo: rodar o Freefall Linux de verdade (executando ações) no WSL2 para comparar com o
 bemtevi nas mesmas tarefas. Ambiente: Ubuntu 24.04 no WSL2, WSLg com X11 (`DISPLAY=:0`), sem sudo.
 

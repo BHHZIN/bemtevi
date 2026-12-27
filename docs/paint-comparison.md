@@ -1,5 +1,7 @@
 # Desenho com GPT-6.1 Terra e entrada em segundo plano
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 Em 26/12/2026 o Bemtevi e o driver instalado do Hermes entregaram o mesmo traço em três tentativas cada. O Freefall entregou os eventos de pressionar e soltar, e a tela permaneceu em branco. O Paint do Windows recusou o arrasto de fundo do Bemtevi. O desenho da Miku usou o JS Paint em uma janela isolada. São experiências distintas.
 
 ## O que o teste mede

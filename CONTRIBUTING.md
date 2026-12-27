@@ -3,13 +3,15 @@
 Obrigado pelo interesse! O projeto é pequeno e direto:
 
 ```powershell
-git clone https://github.com/BHHZIN/bemtevi && cd bemtevi
+git clone https://github.com/BHHZIN/bemtevi
+Set-Location bemtevi
 uv sync --locked --extra dev --extra voice
 uv run --no-sync pytest     # no Windows, os testes nativos incluem captura e UIA locais
 uv run --no-sync ruff check src tests evals scripts
-uv run bemtevi demo        # demo no desktop falso
-bemtevi selftest --input   # teste real de clique + digitação numa janela própria
+uv run --no-sync bemtevi demo        # demo no desktop falso
 ```
+
+O teste opcional `uv run --no-sync bemtevi selftest --input` executa entrada real em uma janela própria. Use apenas numa sessão dedicada. Para comparar versões, consulte o [protocolo](docs/comparison-protocol.md).
 
 ## Regras do projeto
 
@@ -23,5 +25,5 @@ bemtevi selftest --input   # teste real de clique + digitação numa janela pró
 ## Publicando uma versão
 
 1. Sincronize `pyproject.toml`, `__version__`, a versão dos plugins, `uv.lock` e `CHANGELOG.md`.
-2. Siga o [guia de distribuição](docs/windows-release.md) e registre a validação de cada artefato.
+2. Confira a [lista de verificação](docs/release-readiness.md). Siga o [guia de distribuição](docs/windows-release.md) e registre a validação de cada artefato.
 3. Revise os arquivos e o histórico antes de criar a tag e publicar uma versão aprovada.

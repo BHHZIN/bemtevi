@@ -1,12 +1,28 @@
-# Instalar e validar a prévia para Windows
+# Instalar e validar o Bemtevi 0.24.0rc12
 
-O [pacote 0.24.0rc5](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc5) é uma prévia para Windows x64. O executável ainda não tem
-assinatura Authenticode. Confira a origem e compare o SHA-256 com o manifesto da mesma compilação
-antes de abrir o arquivo. A assinatura digital e o teste em uma VM limpa continuam pendentes.
+A RC12 é uma prévia para Windows x64. Confira a versão em [Releases](https://github.com/BHHZIN/bemtevi/releases). Se a RC12 não estiver disponível, use as [instruções para o código-fonte](../README.md#comece-sem-chave-de-api). O pacote inclui o transporte WebSocket e o áudio do Live. A transcrição local com Whisper continua opcional.
+
+## Conferir a origem
+
+O instalador ainda não tem assinatura Authenticode. Baixe o executável e `SHA256SUMS.txt` da mesma versão. No PowerShell, abra a pasta dos arquivos e compare o SHA-256 antes de executar.
+
+```powershell
+$file = 'bemtevi-0.24.0rc12-windows-x64.exe'
+$actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+$expected = Get-Content -LiteralPath .\SHA256SUMS.txt | Where-Object {
+    $_ -match ('^[a-fA-F0-9]{64}\s+\*?' + [regex]::Escape($file) + '$')
+}
+if (@($expected).Count -ne 1 -or ($expected -split '\s+')[0] -ne $actual) {
+    throw "O arquivo não confere com o manifesto."
+}
+"SHA-256 conferido"
+```
+
+O hash permite conferir se o arquivo recebido é o mesmo descrito no manifesto. Confira também a procedência do manifesto.
 
 ## Instalação por usuário
 
-1. Abra **bemtevi-0.24.0rc5-windows-x64.exe**. O instalador funciona offline e inclui Python 3.12,
+1. Abra **bemtevi-0.24.0rc12-windows-x64.exe**. O instalador funciona offline e inclui Python 3.12,
    Tk e o núcleo Rust 0.10.0. Os arquivos ficam em `%LOCALAPPDATA%\Programs\bemtevi\app`.
 2. Escolha **Configurar o bemtevi**. Comece com **Testar sem chave**. A demonstração usa uma tela
    simulada e não movimenta o mouse do Windows.
@@ -26,7 +42,7 @@ $app = "$env:LOCALAPPDATA\Programs\bemtevi\app\bemtevi.exe"
 & $app demo
 ```
 
-Voz e pesos de modelos são opcionais. Para instalar com voz a partir do código extraído, rode
+A transcrição local e os pesos de modelos são opcionais. Para instalar com Whisper a partir do código extraído, rode
 `uv tool install --python 3.12 ".[voice]"` na raiz. Evite manter duas instalações associadas ao mesmo
 agente. Para substituir a prévia, feche as barras e os clientes MCP, use **Aplicativos instalados**
 no Windows e instale a nova versão. A desinstalação preserva configurações, históricos e integrações
@@ -44,9 +60,10 @@ uv sync --locked --extra dev --extra voice
 .\scripts\build-native.ps1
 uv run --no-sync ruff check src tests evals scripts
 uv run --no-sync pytest
-uv build --out-dir dist/rc5
-uv run --no-sync python scripts/build_windows.py --out dist/rc5 --makensis (Get-Command makensis.exe).Source
-uv run --no-sync python scripts/verify_windows.py dist/rc5/bemtevi-0.24.0rc5-windows-x64.exe --slow-start
+uv build --out-dir dist/rc12
+uv run --no-sync python scripts/check_release.py dist/rc12
+uv run --no-sync python scripts/build_windows.py --out dist/rc12 --makensis (Get-Command makensis.exe).Source
+uv run --no-sync python scripts/verify_windows.py dist/rc12/bemtevi-0.24.0rc12-windows-x64.exe --slow-start
 ```
 
 O último teste instala em uma pasta temporária com espaços e acentos. Verifica atendimento MCP,
@@ -67,13 +84,13 @@ acrescente **--hermes** para validar também o manifesto do plugin instalado.
 
 ## Windows quick start
 
-The x64 preview bundles Python, Tk and the native engine. It is unsigned. Verify its source
+Look for the exact version on [Releases](https://github.com/BHHZIN/bemtevi/releases). If RC12 is not listed, use the [source instructions](../README.en.md#try-it-without-an-api-key). The x64 preview bundles Python, Tk and the native engine. It is unsigned. Verify its source
 and digest. Run the installer, select **Configurar o bemtevi** and try the keyless demo. The setup
 wizard offers the Hermes native plugin backed by MCP over stdio. Refresh the plugin and restart Hermes after setup.
 The installer primes the MCP import cache offline. The Windows plugin allows up to 90 seconds
 for server initialization. Tool timeouts are unchanged.
 The installer uses the current user’s profile and leaves PATH unchanged. The Start menu includes
-the app, setup wizard and history. Voice requires the separate Python voice extra.
+the app, setup wizard and history. RC12 includes Live audio and WebSocket support. Local Whisper transcription requires the separate voice extra.
 
 Close the app and its MCP clients before uninstalling through Windows Settings. The uninstaller
 preserves history, settings and external plugin profiles. Configure integrations again after moving

@@ -100,8 +100,7 @@ class OpenAIProtocol:
     provider = "openai"
     input_rate = 24000
     output_rate = 24000
-    supports_video = False
-    max_video_fps = 0.0  # OpenAI Realtime here does not accept image frames
+    max_video_fps = 1.0  # Client-side budget for individual image inputs.
     uses_audio = True
     default_model = "gpt-realtime"
     default_voice = "marin"
@@ -112,6 +111,8 @@ class OpenAIProtocol:
         self.cfg = cfg
         self.model = (model or self.default_model).strip() or self.default_model
         self.voice = (voice or self.default_voice).strip() or self.default_voice
+        if self.provider == "openai":
+            self.supports_video = self.model in {"gpt-realtime", "gpt-realtime-mini", "gpt-realtime-2.1"}
 
     def url(self, key: str) -> str:
         base = self.default_url
@@ -159,7 +160,14 @@ class OpenAIProtocol:
         return [{"type": "input_audio_buffer.append", "audio": _b64e(pcm)}]
 
     def encode_video(self, jpeg: bytes) -> list[dict[str, Any]]:
-        return []
+        if not self.supports_video or not jpeg:
+            return []
+        return [{
+            "type": "conversation.item.create",
+            "item": {"type": "message", "role": "user", "content": [
+                {"type": "input_image", "image_url": "data:image/jpeg;base64," + _b64e(jpeg)},
+            ]},
+        }]
 
     def encode_cancel(self) -> list[dict[str, Any]]:
         '''Stop the in-flight response (used when the human takes over).'''
@@ -228,7 +236,7 @@ class OpenAIProtocol:
                 ))
         elif t == "response.done":
             resp = obj.get("response") if isinstance(obj.get("response"), dict) else {}
-            for item in resp.get("output") or []:
+            for item in (resp.get("output") or []) if resp.get("status", "completed") == "completed" else []:
                 if isinstance(item, dict) and item.get("type") == "function_call":
                     events.append((
                         "tool_call", str(item.get("call_id") or item.get("id") or ""), str(item.get("name") or ""),
@@ -353,8 +361,16 @@ class GeminiProtocol:
         events: list[tuple[Any, ...]] = []
         if "setupComplete" in obj:
             events.append(("ready",))
+        cancelled = obj.get("toolCallCancellation")
+        if isinstance(cancelled, dict):
+            events.append(("tool_cancelled", list(cancelled.get("ids") or [])))
         sc = obj.get("serverContent")
         if isinstance(sc, dict):
+            if sc.get("interrupted"):
+                events.append(("interrupted",))
+            tr_in = sc.get("inputTranscription")
+            if isinstance(tr_in, dict) and (tr_in.get("text") or tr_in.get("finished")):
+                events.append(("transcript", "user", str(tr_in.get("text") or ""), bool(tr_in.get("finished"))))
             tr_out = sc.get("outputTranscription") if isinstance(sc.get("outputTranscription"), dict) else {}
             has_out_tr = bool(tr_out.get("text"))
             model_turn = sc.get("modelTurn") if isinstance(sc.get("modelTurn"), dict) else {}
@@ -370,13 +386,8 @@ class GeminiProtocol:
                         events.append(("audio", pcm))
                 if part.get("text") and not part.get("thought") and not has_out_tr:
                     events.append(("transcript", "assistant", str(part["text"]), False))
-            tr_in = sc.get("inputTranscription")
-            if isinstance(tr_in, dict) and tr_in.get("text"):
-                events.append(("transcript", "user", str(tr_in["text"]), bool(tr_in.get("finished"))))
             if has_out_tr:
                 events.append(("transcript", "assistant", str(tr_out.get("text")), bool(tr_out.get("finished"))))
-            if sc.get("interrupted"):
-                events.append(("interrupted",))
             if sc.get("turnComplete"):
                 events.append(("turn_end",))
         tc = obj.get("toolCall")

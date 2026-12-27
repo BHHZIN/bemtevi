@@ -1,0 +1,1 @@
+trial_id,block,order,task_id,task_version,category,product,version,build_sha256,model,effort,settings,os,hardware,application,app_version,resolution,scale,initial_state,input_sha256,prompt_id,warm_start,setup_s,timeout_s,elapsed_s,outcome,verification,interventions,focus_changed,physical_pointer_used,steps,cost_usd,output_sha256,notes

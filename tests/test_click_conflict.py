@@ -38,14 +38,16 @@ def _executor(monitor=None, desk=None, **cfg_overrides):
 
 
 def test_recent_human_activity_delays_action_until_quiet():
-    now = time.perf_counter()
-    mon = BusyMonitor(busy=False, recent_at=now)
+    mon = BusyMonitor(busy=False)
     cfg, desk, ex, obs = _executor(
         mon,
         **{"safety.human_quiet_ms": 30, "safety.human_guard_max_wait_ms": 200},
     )
-    t0 = time.perf_counter()
-    _d, res = ex.execute(parse_line("click #3"), obs, Mode.AUTO, background=True)
+    # Setup and observation can themselves take longer than the quiet window.
+    # Simulate the last physical event immediately before dispatch.
+    command = parse_line("click #3")
+    t0 = mon.recent_at = time.perf_counter()
+    _d, res = ex.execute(command, obs, Mode.AUTO, background=True)
     elapsed = time.perf_counter() - t0
     assert res.ok
     assert ("bg_click", 101, 1040, 637, "left", 1) in desk.calls

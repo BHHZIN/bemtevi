@@ -185,7 +185,7 @@ class _Bridge:
                     "initialize",
                     {
                         "protocolVersion": "2025-06-18", "capabilities": {},
-                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.5"},
+                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.12"},
                     },
                     _INITIALIZE_TIMEOUT_S,
                 )

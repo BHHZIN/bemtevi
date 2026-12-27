@@ -107,6 +107,8 @@ class TkHUD(BaseHUD):
 
     def stop(self) -> None:
         self._q.put(("quit",))
+        if self._thread and self._thread is not threading.current_thread():
+            self._thread.join(timeout=2)
 
     def _put(self, *item: Any) -> None:
         self._q.put(item)
@@ -218,10 +220,19 @@ class TkHUD(BaseHUD):
                 root.update()
             except Exception:
                 break
+        self.ok = False
         try:
-            root.destroy()
+            self._ann_layer.destroy()
         except Exception:
             pass
+        try:
+            root.destroy()
+        finally:
+            # Tcl objects must lose their final reference on this GUI thread.
+            self._ann_windows.clear()
+            self._root = self._frame = self._dot = self._label = self._ann_layer = None
+            self._btn_row = self._yes_btn = self._no_btn = None
+            self._count_lbl = self._voice_lbl = self._ring_cv = None
 
     # -- status --------------------------------------------------------------
     def status(self, text: str, state: str = "info") -> None:

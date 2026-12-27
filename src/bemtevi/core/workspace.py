@@ -18,6 +18,8 @@ from .affinity import TargetUnavailable
 from .desktop import BaseDesktop, WindowsDesktop
 from .documents import calc_location, check_location, is_calc
 from .focus import FocusFence
+from .grid_input import current_step, grid_reader
+from .privacy import check_hwnd, protected, require_public
 from .touch import Point, Rect, TouchInterrupted, WindowsTouch
 from .types import Observation, WindowInfo
 from .winapi import enable_dpi_awareness, window_pid
@@ -54,10 +56,15 @@ def _guarded(action):
         if self.fence is not None:
             self.fence.arm()
         try:
-            if getattr(self, "_calc", False):
+            step = current_step(self)
+            if step:
+                self._grid_location(step, after=False, abort_check=kwargs.get("abort_check"))
+            elif getattr(self, "_calc", False):
                 self._check_sheet()
             result = action(self, *args, **kwargs)
-            if getattr(self, "_calc", False) and result[0]:
+            if step and result[0] and step.before != step.after:
+                self._grid_location(step, after=True, abort_check=kwargs.get("abort_check"))
+            elif not step and getattr(self, "_calc", False) and result[0]:
                 self._check_sheet(after=True)
             return result
         finally:
@@ -93,6 +100,7 @@ def stroke_points(points: list[Point], spacing: int = 5) -> list[Point]:
 
 def select_window(selector: str, candidates: list[WindowInfo]) -> WindowInfo:
     """No fuzzy matches. Two tabs/windows with the same name require a handle."""
+    candidates = [w for w in candidates if not protected(w.process)]
     key = selector.strip().casefold()
     if not key:
         raise TargetUnavailable("Escolha a janela na tela secundária")
@@ -162,7 +170,7 @@ def workspace_windows() -> list[WindowInfo]:
     available = []
     for win in windows.list_windows(limit=150, exclude_pids=windows.own_ui_pids()):
         try:
-            if not windows.window_alive(win.hwnd):
+            if protected(win.process) or not windows.window_alive(win.hwnd):
                 continue
             _monitor(win.hwnd)
         except (TargetUnavailable, OSError):
@@ -174,6 +182,8 @@ def workspace_windows() -> list[WindowInfo]:
 def window_pixels(hwnd: int, rect: Rect):
     """Ask the bound window for its image. Never fall back to a screen crop."""
     import ctypes
+
+    owner = check_hwnd(hwnd)
 
     import win32gui
     import win32ui
@@ -195,6 +205,8 @@ def window_pixels(hwnd: int, rect: Rect):
         dst.SelectObject(bitmap)
         if not ctypes.windll.user32.PrintWindow(ctypes.c_void_p(hwnd), ctypes.c_void_p(dst.GetSafeHdc()), 2):
             raise TargetUnavailable("Este app não forneceu uma captura da janela")
+        if check_hwnd(hwnd) != owner:
+            raise TargetUnavailable("A janela foi substituída.")
         pic = Image.frombytes("RGB", (w, h), bitmap.GetBitmapBits(True), "raw", "BGRX")
         if not pic.getbbox():
             raise TargetUnavailable("A janela devolveu uma imagem preta")
@@ -228,13 +240,16 @@ class WorkspaceDesktop(BaseDesktop):
         self._closed = False
         self._rect = w.rect
         self.max_elements = max_elements
-        self.transport = transport
+        # Windows may promote injected touch to a system mouse event. Auto
+        # therefore uses messages. A caller must explicitly request touch.
+        self.transport = "messages" if transport == "auto" else transport
+        self._office = w.class_name == "SALFRAME"
         self._calc = is_calc(w)
         self._location = None
         self.touch = WindowsTouch()
         self.pointer = WorkspacePointer()
         self.pointer_enabled = True
-        self.detached = transport == "messages" and separate_desktop(w.hwnd)
+        self.detached = self.transport == "messages" and separate_desktop(w.hwnd)
         self.fence = None if self.detached else FocusFence(self.bind, None)
 
     def connect_monitor(self, monitor, restore):
@@ -256,15 +271,42 @@ class WorkspaceDesktop(BaseDesktop):
             raise TargetUnavailable(
                 "Janela vinculada indisponível. A sessão continua restrita ao alvo original."
             )
+        require_public(w.process)
         return w
 
+    def _grid_location(self, step, *, after, abort_check):
+        read = grid_reader(step.window)
+        deadline = time.monotonic() + 1.2
+        delay = 0.008
+        expected = step.after if after else step.before
+        while True:
+            self._guard(step.window.hwnd, None, abort_check)
+            if not self.matches_target(step.window):
+                raise TargetUnavailable("O documento vinculado mudou.")
+            live = read()
+            self._guard(step.window.hwnd, None, abort_check)
+            if not self.matches_target(step.window):
+                raise TargetUnavailable("O documento vinculado mudou.")
+            if live == expected:
+                self._location = live
+                return
+            if not after or live != step.before:
+                raise TargetUnavailable("Seleção inesperada no Calc. Confira a grade antes de continuar.")
+            if time.monotonic() >= deadline:
+                raise TargetUnavailable("A célula do Calc não avançou. Confira a última edição.")
+            time.sleep(delay)
+            delay = min(0.04, delay * 2)
+
     def _check_sheet(self, *, after=False):
-        from .uia import enumerate_bound_elements
+        from .uia import read_calc_location
 
         window = self._window()
         if not is_calc(window):
             raise TargetUnavailable("O documento vinculado mudou.")
-        location = calc_location(enumerate_bound_elements(window.hwnd, max_elements=180))
+        location = read_calc_location(window.hwnd)
+        current = self._window()
+        if current.title != window.title or current.rect != window.rect or not is_calc(current):
+            raise TargetUnavailable("O documento vinculado mudou.")
         if after and self._location is not None and location is None:
             raise TargetUnavailable("Não foi possível confirmar a seleção do Calc. Observe novamente.")
         check_location(None if after else self._location, location)
@@ -300,12 +342,15 @@ class WorkspaceDesktop(BaseDesktop):
         max_width=None,
         max_elements=None,
         target_hwnd=None,
+        _retry_read=True,
+        _navigation_from=None,
     ):
         from .uia import enumerate_bound_elements
 
         if target_hwnd and target_hwnd != self.bind.hwnd:
             raise TargetUnavailable("Destino fora da janela vinculada")
         w = self._window()
+        require_public(w.process)
         l, t, r, b = w.rect
         width, height = r - l, b - t
         self._rect = w.rect
@@ -317,13 +362,69 @@ class WorkspaceDesktop(BaseDesktop):
             pic.save(buf, format="PNG", compress_level=2)
             blob = buf.getvalue()
         t1 = time.perf_counter()
+        if include_elements and window_pid(w.hwnd) != self.bind.pid:
+            raise TargetUnavailable("A janela mudou antes da leitura.")
         elements = (
-            enumerate_bound_elements(w.hwnd, max_elements=max_elements or self.max_elements)
+            enumerate_bound_elements(
+                w.hwnd, max_elements=max_elements or self.max_elements,
+                calc_retry=not _retry_read and is_calc(w) and self._location is None,
+            )
             if include_elements
             else []
         )
-        if not self.matches_target(w):
+        if _navigation_from is not None:
+            from .batches import counter_change, focused_document
+
+            # Only a continuation with no pixels can bind UIA to a newer counter.
+            anchor = focused_document(_navigation_from.elements)
+            live = self._window()
+            if (include_image or not include_elements or not anchor or not _navigation_from.pinned
+                    or not counter_change(_navigation_from.foreground, w)
+                    or not counter_change(w, live) or self._rect != live.rect
+                    or self._dialog_visible()):
+                raise TargetUnavailable("A janela mudou durante a navegação.")
+            missing_focus = not any(e.focused for e in elements)
+            if (not missing_focus or not _retry_read) and focused_document(elements) != anchor:
+                raise TargetUnavailable("O documento mudou durante a navegação.")
+            if _retry_read and (live.title != w.title or missing_focus):
+                return self.observe(
+                    private=True, include_image=False, include_elements=True, max_elements=max_elements,
+                    target_hwnd=w.hwnd, _retry_read=False, _navigation_from=_navigation_from,
+                )
+            w = live
+        elif not self.matches_target(w):
+            # A counter can change between PrintWindow and the UIA read. Throw
+            # away the whole frame. Never replay a command or follow a new tab.
+            from .batches import counter_change, focused_document
+
+            if _retry_read and include_elements and counter_change(w, self._window()):
+                anchor = focused_document(elements)
+                if anchor:
+                    fresh = self.observe(
+                        private=True, include_image=include_image, include_elements=True, max_width=max_width,
+                        max_elements=max_elements, target_hwnd=w.hwnd, _retry_read=False,
+                    )
+                    if counter_change(w, fresh.foreground) and focused_document(fresh.elements) == anchor:
+                        return fresh
             raise TargetUnavailable("A janela mudou durante a observação")
+        # Calc can publish the window before registering the formula toolbar.
+        # Retry a whole initial observation once, never a click, an empty name
+        # (pending edit), or the loss of an already established selection.
+        if (_retry_read and include_elements and is_calc(w) and self._location is None
+                and calc_location(elements) is None
+                and not any(e.password or e.focused and e.role in {"EditControl", "ComboBoxControl"}
+                            for e in elements)):
+            time.sleep(0.04)
+            if not self.matches_target(w):
+                raise TargetUnavailable("A janela mudou durante a observação")
+            fresh = self.observe(
+                private=True, include_image=include_image, include_elements=True, max_width=max_width,
+                max_elements=max_elements, target_hwnd=w.hwnd, _retry_read=False,
+            )
+            if fresh.foreground != w:
+                self._location = None
+                raise TargetUnavailable("A janela mudou durante a observação")
+            return fresh
         notes = [
             "Segunda tela. Coordenadas da janela em pixels nativos. Não mude o foco nem abra outro aplicativo."
         ]
@@ -332,6 +433,10 @@ class WorkspaceDesktop(BaseDesktop):
             self._location = calc_location(elements)
             if self._location == "":
                 notes.append("Calc sem endereço ativo. Verifique se outra planilha está em edição.")
+            elif self._location is None:
+                notes.append("Barra de fórmulas indisponível. Não envie a grade até confirmar o endereço.")
+        elif w.class_name == "SALFRAME" and w.title.casefold().endswith(" writer"):
+            notes.append("Writer: se não houver cursor de texto visível, clique no ponto de inserção antes de digitar.")
         if getattr(self, "fence", None):
             notice = self.fence.consume()
             if notice:
@@ -403,9 +508,10 @@ class WorkspaceDesktop(BaseDesktop):
             or win32gui.GetWindowRect(hwnd) != self._rect
             or win32gui.IsIconic(hwnd)
             or not win32gui.IsWindowVisible(hwnd)
-            or not win32gui.IsWindowEnabled(hwnd)
         ):
-            raise TouchInterrupted("A janela foi fechada, movida ou bloqueada")
+            raise TouchInterrupted("A janela foi fechada, movida ou minimizada")
+        if not win32gui.IsWindowEnabled(hwnd):
+            raise TouchInterrupted("A janela foi desabilitada. Verifique se há um diálogo aberto.")
         if _monitor(hwnd) != (b.monitor, b.work):
             raise TouchInterrupted("O monitor da janela mudou")
         fg = win32gui.GetForegroundWindow()
@@ -431,11 +537,7 @@ class WorkspaceDesktop(BaseDesktop):
         return True
 
     def _uses_touch(self):
-        from .background import _winui_content_window
-
-        return self.transport == "touch" or (
-            self.transport == "auto" and _winui_content_window(self.bind.hwnd)
-        )
+        return self.transport == "touch"
 
     @_guarded
     def stroke(self, hwnd, points, abort_check=None, *, delay=0.007):
@@ -481,7 +583,8 @@ class WorkspaceDesktop(BaseDesktop):
                 self._stroke(hwnd, [(x, y), (x, y)], abort_check)
             return True, "toque secundário entregue"
         result = background.click_background(
-            hwnd, x, y, button, count, element, lambda: self._guard(hwnd, (x, y), abort_check), patterns=False
+            hwnd, x, y, button, count, element, lambda: self._guard(hwnd, (x, y), abort_check),
+            patterns=False, calc_selection=getattr(self, "_calc", False),
         )
         self._cursor = x, y
         self._guard(hwnd, None, abort_check)
@@ -520,6 +623,45 @@ class WorkspaceDesktop(BaseDesktop):
         self._guard(hwnd, None, abort_check)
         return result
 
+    def _keyboard_guard(self, hwnd, abort_check):
+        from . import background
+
+        if not getattr(self, "_office", False):
+            return lambda: self._guard(hwnd, None, abort_check)
+
+        # Writer and Calc may share a GUI thread. Wait only for *absent*
+        # focus, never for another document to yield focus to this one.
+        window = self._window()
+        deadline = time.monotonic() + 0.45
+        waited = False
+        while True:
+            self._guard(hwnd, None, abort_check)
+            editor = background._thread_focus(hwnd)
+            if editor:
+                if not background._belongs_to(hwnd, editor):
+                    raise TargetUnavailable("O editor ativo pertence a outro documento.")
+                break
+            if time.monotonic() >= deadline:
+                raise TargetUnavailable("Editor do LibreOffice indisponível. Observe novamente.")
+            waited = True
+            time.sleep(0.016)
+
+        def check():
+            self._guard(hwnd, None, abort_check)
+            if background._focused_hwnd(hwnd) != editor:
+                raise TouchInterrupted("O editor do LibreOffice mudou.")
+
+        if waited and self._calc:
+            step = current_step(self)
+            if step:
+                self._grid_location(step, after=False, abort_check=abort_check)
+            else:
+                self._check_sheet()
+        if not self.matches_target(window):
+            raise TargetUnavailable("O documento vinculado mudou.")
+        check()
+        return check
+
     @_guarded
     def type_background(self, hwnd, text, element=None, abort_check=None):
         from . import background
@@ -528,7 +670,11 @@ class WorkspaceDesktop(BaseDesktop):
         # LibreOffice posts input to a single SALFRAME. Its child editor can
         # appear asynchronously after the first character (especially in Calc).
         # Don't send a following Enter/click while the screen is still unchanged.
-        before = window_pixels(hwnd, self._rect) if text and self.bind.class_name == "SALFRAME" else None
+        step = current_step(self)
+        if step and (step.command.args != {"text": text} or element is not None or not text.replace(" ", "").isalnum()):
+            raise TargetUnavailable("Texto inesperado na grade do Calc.")
+        check = self._keyboard_guard(hwnd, abort_check)
+        before = window_pixels(hwnd, self._rect) if not step and text and self.bind.class_name == "SALFRAME" else None
         self._guard(hwnd, None, abort_check)
 
         def first_ready():
@@ -541,46 +687,61 @@ class WorkspaceDesktop(BaseDesktop):
             hwnd,
             text,
             element,
-            lambda: self._guard(hwnd, None, abort_check),
+            check,
             patterns=False,
             after_first=first_ready if before is not None and text.startswith("=") else None,
         )
-        self._guard(hwnd, None, abort_check)
+        check()
         if result[0] and before is not None:
             self._settled_frame(hwnd, before, abort_check)
+            check()
         return result
 
     def _settled_frame(self, hwnd, before, abort_check):
         from PIL import ImageChops
 
-        deadline = time.monotonic() + 0.9
+        deadline = time.monotonic() + 1.2
         candidate = None
         while True:
             self._guard(hwnd, None, abort_check)
             image = window_pixels(hwnd, self._rect)
             self._guard(hwnd, None, abort_check)
+            captured = time.monotonic()
+            if candidate is not None:
+                pending = ImageChops.difference(image, candidate).getbbox()
+                # An identical frame inherits the candidate's proven change.
+                if pending is None:
+                    return image
             change = ImageChops.difference(image, before).getbbox()
             if change and change[2] - change[0] > 2 and change[3] - change[1] > 2:
-                if candidate is not None:
-                    pending = ImageChops.difference(image, candidate).getbbox()
-                    if pending is None or pending[2] - pending[0] <= 2:
-                        return image
+                if candidate is not None and pending[2] - pending[0] <= 2:
+                    return image
                 candidate = image
             else:
                 candidate = None
             if time.monotonic() >= deadline:
                 raise TouchInterrupted(
-                    "Edição não estabilizada no LibreOffice. Confira o campo antes de repetir."
+                    "Edição não confirmada no LibreOffice. Confira o documento e o ponto de inserção. "
+                    "Não repita a digitação se houver dúvida."
                 )
-            time.sleep(0.032 if candidate is not None else 0.015)
+            # Count comparison time toward the interval between captures.
+            interval = 0.032 if candidate is not None else 0.015
+            time.sleep(max(0.0, interval - (time.monotonic() - captured)))
 
     @_guarded
     def press_background(self, hwnd, keys, abort_check=None):
         from . import background
 
         self._guard(hwnd, None, abort_check)
-        result = background.press_background(hwnd, keys, lambda: self._guard(hwnd, None, abort_check))
-        self._guard(hwnd, None, abort_check)
+        step = current_step(self)
+        if step and (step.command.args != {"keys": keys} or keys not in ("tab", "enter")):
+            raise TargetUnavailable("Tecla inesperada na grade do Calc.")
+        check = self._keyboard_guard(hwnd, abort_check)
+        if step:
+            result = background.press_background(hwnd, keys, check, grid_commit=True)
+        else:
+            result = background.press_background(hwnd, keys, check)
+        check()
         return result
 
     def focus_hwnd(self, hwnd):

@@ -1,12 +1,20 @@
 # Segurança e privacidade
 
+## O que revisar na RC12
+
+- Comece com uma janela de teste. O [vínculo da janela](clients.md) vale para o processo configurado. Permissões de outros servidores e ferramentas do cliente são independentes.
+- O cliente externo pode receber pixels da janela, texto de acessibilidade e o objetivo digitado. O uso de `--private` reduz o escopo da captura. Verifique exatamente o que está visível antes de compartilhar. A [máscara de aplicativos conhecidos](capture-privacy.md) tem limites.
+- A [central](agent-center.md) guarda identificadores de sessão e janela, atividade e progresso em `agent-hub.sqlite3`. O histórico de tentativas de envio usa assinaturas em `send-attempts.sqlite3`. A proteção depende de sinais reconhecidos na interface. Um botão personalizado pode não ser identificado.
+- O [Live](realtime.md) tem autorização de vídeo e controle do microfone separados. O provedor escolhido pode processar as imagens e o áudio habilitados. A interrupção cancela as ações restantes e não desfaz entregas já realizadas.
+- Histórico, relatórios, rotinas e configurações são locais e podem revelar o contexto do trabalho. Não anexe uma pasta de perfil a um relato de erro. Use arquivos de exemplo e retire identificadores privados.
+
 ## Modos (`safety.mode` ou `--mode` / `bemtevi_set_mode`)
 
 | Modo | O que acontece |
 |---|---|
 | `dry-run` | Toda ação que postaria input é **não executada** e reportada como `dry-run: <comando>`; `say/done/fail/wait` e anotações funcionam. Ótimo para revisar o plano de um modelo novo |
 | `review` (padrão) | Ações seguras executam; ações de risco abrem a **cápsula de confirmação ancorada no alvo** (contagem regressiva, Enter/Esc, botões ou voz); sem HUD/confirmador a resposta é não |
-| `auto` | Confirmações “macias” (rótulos de risco, atalhos perigosos) são puladas; bloqueios duros continuam |
+| `auto` | Algumas confirmações são dispensadas. Os bloqueios continuam e envios reconhecidos em aplicativos de comunicação ainda pedem confirmação |
 | `guide` | Nenhum input é postado; só `point/circle/highlight/clear/say/wait/done/fail` |
 
 ## O que pede confirmação (`review`)
@@ -172,3 +180,9 @@
 - **Limpeza**: `runs/` fica em `%LOCALAPPDATA%\bemtevi\runs`; apague quando quiser (nada mais depende dele).
   `history.retention_days`/`flagged_retention_days` existem na configuração como política-alvo; a limpeza
   automática dedicada ainda não foi implementada nesta versão.
+
+## English
+
+Start with a disposable document in Guide mode. The client can receive window images and accessible text. Restrict its target and review each tool permission. Other tools in the client can have broader access. Live audio and video are controlled separately. Check the provider’s retention settings before sharing.
+
+Review mode asks for approval on recognized risky actions. Custom controls can escape detection. Check the recipient and document contents yourself. A stopped batch can leave partial changes. Keep logs, routines, local databases, configuration and screenshots private. See [client setup](clients.md#english) and [agent coordination](agent-center.md#english).

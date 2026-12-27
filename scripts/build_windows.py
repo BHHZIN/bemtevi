@@ -1,4 +1,4 @@
-"""Build an offline, per-user NSIS installer from a wheel and the locked base environment.
+"""Build an offline NSIS installer from a wheel and the locked base + Live environment.
 
 Build on Windows x64 using uv and makensis. All staging is private to dist/.
 """
@@ -14,6 +14,7 @@ import tomllib
 from pathlib import Path
 from zipfile import ZipFile
 
+from check_release import check_runtime
 from verify_install import verify
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +35,9 @@ def stage(wheel, workspace):
     python = env / "Scripts/python.exe"
     req = workspace / "base.txt"
     run("uv", "venv", "--relocatable", "--python", runtime / "python.exe", env)
-    run("uv", "export", "--quiet", "--locked", "--no-dev", "--no-emit-project", "-o", req)
+    # uv's generated header contains the absolute output path of this build.
+    run("uv", "export", "--quiet", "--locked", "--no-dev", "--extra", "live",
+        "--no-header", "--no-emit-project", "-o", req)
     pip = ["uv", "pip", "install", "--python", python, "--link-mode", "copy"]
     run(*pip, "--require-hashes", "--only-binary", ":all:", "-r", req)
     run(*pip, "--no-deps", wheel)
@@ -62,6 +65,8 @@ def stage(wheel, workspace):
     shutil.copy2(req, app / "requirements.lock")
     run(app / "python.exe", "-B", "-c", (
         "import tkinter, win32api, uiautomation, mcp, bemtevi, pathlib, sys;"
+        "from websockets.sync.client import connect;"
+        "from sounddevice import RawInputStream, RawOutputStream;"
         "from bemtevi.bar_ui import app_icon;"
         "from bemtevi.integrations import bundled_launcher;"
         "assert sys.flags.isolated and bundled_launcher() and bemtevi.__version__ == sys.argv[1];"
@@ -72,6 +77,7 @@ def stage(wheel, workspace):
     for cache in app.rglob("__pycache__"):
         if cache.is_dir():
             shutil.rmtree(cache)
+    check_runtime(app)
     return app
 
 

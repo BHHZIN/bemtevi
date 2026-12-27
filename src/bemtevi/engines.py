@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -522,6 +523,8 @@ class EngineRun:
         on_event: Callable[[dict[str, Any]], None] | None = None,
         env_extra: dict[str, str] | None = None,
         prompt_stdin: str | None = None,
+        initial_images: list[bytes] | None = None,
+        initial_observe: bool = False,
     ):
         self.cmd = cmd
         self.parser = parser
@@ -529,11 +532,35 @@ class EngineRun:
         self.on_event = on_event or (lambda _ev: None)
         self.env_extra = dict(env_extra or {})
         self.prompt_stdin = prompt_stdin
+        self.initial_observe = initial_observe
+        self.initial_images = tuple(initial_images or ())
+        for image in self.initial_images:
+            if not isinstance(image, bytes) or not image.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
+                raise ValueError("Imagem inicial deve estar em PNG ou JPEG.")
+        self.codex_transport = "cold"
+        self.codex_timings: dict[str, float] = {}
+        self.codex_first_usage: dict[str, int] = {}
         self.proc: subprocess.Popen | None = None
         self._cancelled = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def _codex_mark(self, key: str) -> None:
+        self.codex_timings.setdefault(key, time.monotonic() - self._started_at)
+
+    def _codex_usage(self, usage: object) -> None:
+        """Keep only numeric counts from the first nonempty usage notification."""
+        if self.codex_first_usage or not isinstance(usage, dict):
+            return
+        last = usage.get("last")
+        if not isinstance(last, dict) or type(last.get("inputTokens")) is not int or last["inputTokens"] <= 0:
+            return
+        fields = ("inputTokens", "cachedInputTokens", "outputTokens", "reasoningOutputTokens")
+        self.codex_first_usage = {
+            name: last[name] for name in fields if type(last.get(name)) is int and last[name] >= 0
+        }
+
     def start(self) -> None:
+        self._started_at = time.monotonic()
         self._thread = threading.Thread(target=self._run, name="bemtevi-engine", daemon=True)
         self._thread.start()
 
@@ -572,6 +599,15 @@ class EngineRun:
             pass
 
     def _run(self) -> None:
+        warm = self.env_extra.get("BEMTEVI_CODEX_WARM", os.getenv("BEMTEVI_CODEX_WARM"))
+        if self.prompt_stdin is not None and warm == "1":
+            from .codex_warm import try_run
+
+            result = try_run(self)
+            if result is not None or self._cancelled.is_set():
+                self._emit({"type": "exit", "code": result if result is not None else -1,
+                            "cancelled": self._cancelled.is_set(), "session_id": None, "tail": []})
+                return
         tail: list[str] = []
         code = -1
         work = None

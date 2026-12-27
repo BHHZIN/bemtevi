@@ -16,8 +16,9 @@ BEMTEVI_APP_HTML = r"""<!doctype html>
 <style>
 :root {
   color-scheme:dark light;
-  --bg:#0D1119; --panel:#141B27; --edge:#2B3545; --ink:#F2F5FA; --muted:#A9B5C9;
-  --honey:#FFBF36; --mint:#6DE7BC; --warn:#FF989D; --focus:#8DBFFF; --hover:#212D40;
+  --bg:#1D2027; --panel:#14171E; --edge:#383B45; --ink:#F4F5F9; --muted:#ADB1C0;
+  --honey:#FFC245; --accent:#FFC245; --mint:#70DBB4; --warn:#FF8599; --focus:#8DBFFF;
+  --hover:#30333C;
 }
 @media (prefers-color-scheme:light) {
   :root:not([data-theme="dark"]) { color-scheme:light }
@@ -26,79 +27,91 @@ BEMTEVI_APP_HTML = r"""<!doctype html>
 :root[data-theme="dark"] { color-scheme:dark }
 @supports (color:light-dark(white,black)) {
   :root {
-    --bg:light-dark(#FFFFFF,#0D1119); --panel:light-dark(#F3F6FA,#141B27);
-    --edge:light-dark(#D9E1EC,#2B3545); --ink:light-dark(#142137,#F2F5FA);
-    --muted:light-dark(#516179,#A9B5C9); --mint:light-dark(#07694D,#6DE7BC);
-    --warn:light-dark(#A92335,#FF989D); --focus:light-dark(#1453AD,#8DBFFF);
-    --hover:light-dark(#E5ECF6,#212D40)
+    --bg:light-dark(#FFFFFF,#1D2027); --panel:light-dark(#F3F4F7,#14171E);
+    --edge:light-dark(#DADDE4,#383B45); --ink:light-dark(#1B1D24,#F4F5F9);
+    --muted:light-dark(#585F6D,#ADB1C0); --mint:light-dark(#087353,#70DBB4);
+    --warn:light-dark(#B21D3D,#FF8599); --focus:light-dark(#1453AD,#8DBFFF);
+    --hover:light-dark(#E6E8ED,#30333C); --accent:light-dark(#955700,#FFC245)
   }
 }
 * { box-sizing:border-box }
 [hidden] { display:none !important }
-body { margin:0; color:var(--ink); font:14px/1.42 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif }
-main { max-width:620px; margin:auto; padding:20px; border:1px solid var(--edge);
-  background:var(--bg); border-radius:20px; overflow-wrap:anywhere }
-header, .identity, .connection, button, dt, dd { display:flex; align-items:center }
-header { justify-content:space-between; flex-wrap:wrap; gap:12px }
-.identity { gap:13px }
-.orb { width:46px; height:46px; display:grid; place-items:center; flex:none;
-  background:radial-gradient(circle at 34% 19%,#FFF7B9,#FFD164 32%,var(--honey) 58%,#EE8C16 92%);
-  border-radius:50%; box-shadow:inset 0 1px 2px #FFFAC8, inset 0 -2px 3px #A94A0030,
-  0 0 0 4px #FFBF3610,0 1px 22px #FFB82930 }
-h1 { font-size:23px; letter-spacing:-.9px; line-height:1.12; margin:0; font-weight:720 }
-small,dt { color:var(--muted); font-size:13px }
-.connection { gap:9px; font-size:13px; color:var(--muted) }
-#link { display:flex; align-items:center; gap:7px }
-#link::before { content:""; background:currentColor; border-radius:50%; width:7px; height:7px }
-[data-tone="ok"] { color:var(--mint) }
-[data-tone="error"] { color:var(--warn) }
-dl { display:grid; grid-template-columns:1.25fr 1fr 1fr; margin:18px 0 14px;
-  background:var(--panel); padding:14px 0; border-radius:13px; border:1px solid var(--edge) }
-dl div { padding:0 15px }
-dl div+div { border-left:1px solid var(--edge) }
-dt { gap:7px }
-dd { margin:4px 0 0; font-weight:600; font-size:15px }
-svg { width:18px; height:18px; stroke:currentColor; stroke-width:1.7; fill:none;
+body { margin:0; color:var(--ink); font:14px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif }
+main { --pad:16px; max-width:560px; margin:auto; padding:var(--pad); border:1px solid var(--edge);
+  background:var(--bg); border-radius:16px; overflow-wrap:anywhere }
+header, .identity, .connection, button, .row, dl, dt, dl div, #link { display:flex; align-items:center }
+header, .row { justify-content:space-between; flex-wrap:wrap; gap:10px }
+.identity { gap:9px }
+.orb { width:30px; height:30px; border-radius:50%; background:var(--honey) }
+h1 { font-size:19px; letter-spacing:-.55px; margin:0; font-weight:700 }
+.connection, #link { gap:7px; font-size:13px; color:var(--muted); font-weight:600 }
+#link::before { content:""; background:var(--muted); border-radius:50%; width:8px; height:8px }
+#link[data-tone="ok"]::before { background:var(--mint) }
+#link[data-tone="error"]::before { background:var(--warn) }
+svg { width:17px; height:17px; stroke:currentColor; stroke-width:1.8; fill:none;
   stroke-linecap:round; stroke-linejoin:round; flex:none }
-.orb svg { width:100%; height:100%; fill:#101A29; stroke:none }
-dt svg { width:16px; height:16px }
-.actions { display:flex; gap:10px }
-button { justify-content:center; gap:8px; font:inherit; font-weight:600; min-height:44px;
-  border:1px solid var(--edge); border-radius:11px; padding:9px 12px;
-  background:var(--panel); color:inherit; cursor:pointer; transition:background .14s, transform .14s }
-.actions button { flex:1 }
+.orb svg { width:100%; height:100%; fill:#16171C; stroke:none }
+button { justify-content:center; gap:7px; font:inherit; font-weight:600; min-height:36px;
+  border:1px solid var(--edge); border-radius:9px; padding:7px 12px;
+  background:var(--bg); color:inherit; cursor:pointer; transition:background .14s, transform .14s }
 button:hover:enabled { background:var(--hover) }
 button:active:enabled { transform:scale(.985) }
-button:focus-visible { outline:3px solid var(--focus); outline-offset:3px }
+button:focus-visible { outline:3px solid var(--focus); outline-offset:2px }
 button:disabled { opacity:.5; cursor:default }
-#refresh { min-height:36px; width:36px; padding:0; border-color:transparent; background:transparent }
-#refresh:hover:enabled { background:var(--panel) }
-.primary { background:var(--honey); color:#261A06; border-color:#FFCA5C }
-.primary:hover:enabled { background:#FFCF66 }
-#stop { color:var(--warn); background:color-mix(in srgb,var(--warn) 9%,var(--bg)); border-color:color-mix(in srgb,var(--warn) 35%,var(--bg)) }
-#stop:hover:enabled { background:color-mix(in srgb,var(--warn) 16%,var(--bg)) }
-p { margin:0 0 12px }
-#notice { margin:12px 0 0; font-size:13px; color:var(--muted) }
+#refresh { width:36px; padding:0; border-color:transparent; color:var(--muted) }
+#refresh svg { width:20px; height:20px }
+.primary { background:var(--honey); color:#251900; border-color:transparent }
+.primary:hover:enabled { background:#FFD273 }
+.well { background:var(--panel); border-radius:11px; padding:12px }
+.destination { margin-top:12px; border:1px solid var(--edge) }
+.destination .identity { flex:1; min-width:min(148px,100%); gap:12px }
+.destination .identity svg { width:23px; height:23px; color:var(--muted) }
+small, dt, time, p, h2 { color:var(--muted); font-size:13px; margin:0 }
+strong { display:block; font-size:15px; font-weight:600 }
+dl { background:var(--panel); border-radius:10px; margin:10px 0 15px; padding:10px 13px; gap:14px }
+dl div { flex:1; gap:8px; flex-wrap:wrap }
+dl div+div { border-left:1px solid var(--edge); padding-left:16px }
+dt { gap:6px }
+dd { margin:0; font-weight:600 }
+.section { margin:0 calc(-1 * var(--pad)); padding:13px var(--pad) 9px; border-top:1px solid var(--edge) }
+h2 { font-weight:600 }
+time { font-variant-numeric:tabular-nums; font-size:12px }
+.summary { flex:1; min-width:min(125px,100%); padding-left:23px; position:relative }
+#activity::before { content:""; position:absolute; left:0; top:5px; width:9px; height:9px;
+  border:2px solid var(--muted); border-radius:50% }
+#activity[data-tone="ok"]::before { border-color:var(--mint) }
+#activity[data-tone="working"]::before { border-color:var(--accent) }
+#activity[data-tone="error"]::before { border-color:var(--warn) }
+#hint { margin-top:3px }
+#stop { border-radius:20px; color:var(--ink) }
+#stop svg { color:var(--warn) }
+#stop:hover:enabled { border-color:var(--warn) }
+#notice { margin:12px 0 0 }
 #notice[data-tone="error"] { color:var(--warn) }
-#confirm { padding:4px 0 0 }
+#question { font-size:14px; color:var(--ink); margin-bottom:12px }
+#confirm .row { justify-content:flex-end }
 @keyframes spin { to { transform:rotate(360deg) } }
 @media (prefers-reduced-motion:no-preference) {
   main[aria-busy=true] #refresh svg { animation:spin 1.1s linear infinite }
 }
 @media (prefers-reduced-motion:reduce) { button { transition:none } button:active:enabled { transform:none } }
-@media (max-width:440px) {
-  main { padding:15px }
-  dl { display:block; padding:4px 14px; margin-top:14px }
-  dl div { display:flex; align-items:center; justify-content:space-between; padding:9px 0; gap:10px }
-  dl div+div { border:0; border-top:1px solid var(--edge) }
-  dd { margin:0; font-size:14px }
-  .orb { width:39px; height:39px }
-  h1 { font-size:21px }
-  .connection { gap:3px }
-  .identity { gap:10px }
+@media (max-width:420px) {
+  main { --pad:12px }
+  dl { gap:10px; padding:9px 11px }
+  dl div { display:block }
+  dl div+div { padding-left:12px }
+  dd { margin-top:3px }
+  .destination .identity svg { width:20px; height:20px }
+  .destination .identity { gap:8px }
+  .connection { gap:8px }
+  .well { padding:10px }
+  .well button { padding:7px 10px }
 }
-@media (max-width:365px) { .actions { flex-direction:column; gap:8px } }
-@media (max-width:318px) { .connection { width:100%; justify-content:space-between } }
+@media (max-width:355px) {
+  .well button { flex:auto }
+  #actions .summary { min-width:100% }
+}
+@media (max-width:285px) { .connection { width:100%; justify-content:space-between } }
 </style>
 </head>
 <body>
@@ -117,7 +130,7 @@ p { margin:0 0 12px }
           <path fill="#FFF4D7" d="M39 63 54 60 62 55 66 52 74 51 67 58 58 63 48 65Z"/>
         </svg>
       </span>
-      <div><h1>bemtevi</h1><small>Barra flutuante</small></div>
+      <h1>bemtevi</h1>
     </div>
     <div class="connection">
       <span id="link" role="status">Conectando…</span>
@@ -126,26 +139,35 @@ p { margin:0 0 12px }
       </button>
     </div>
   </header>
+  <div class="row well destination">
+    <div class="identity">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+      <div><small>Alvo</small><strong id="target">Consultando…</strong></div>
+    </div>
+    <button id="open" class="primary" title="Abrir barra do bemtevi" disabled>
+      <span id="openLabel">Abrir barra</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+    </button>
+    <button id="retry" class="primary" hidden>Reconectar</button>
+  </div>
   <dl>
-    <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Atividade</dt>
-      <dd id="activity">Consultando…</dd></div>
     <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6q0 5-8 9-8-4-8-9V6zM9 12l2 2 4-5"/></svg>Modo</dt>
       <dd id="mode">—</dd></div>
     <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3M10 10h4v4h-4z"/></svg>Motor</dt>
       <dd id="engine">—</dd></div>
   </dl>
-  <div class="actions" id="actions">
-    <button id="open" class="primary" title="Abrir barra do bemtevi" disabled>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M10 14L21 3m-7 0h7v7"/></svg>
-      <span id="openLabel">Abrir barra</span>
-    </button>
-    <button id="new" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6M9 15l1-4 9-9 3 3-9 9z"/></svg>Nova conversa</button>
+  <div class="row section"><h2>Atividade</h2><time id="updated" hidden></time></div>
+  <div class="row well" id="actions">
+    <div class="summary" role="status">
+      <strong id="activity">Consultando…</strong>
+      <p id="hint" hidden></p>
+    </div>
+    <button id="new" title="Limpar a sessão e abrir a barra" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Nova tarefa</button>
     <button id="stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>Parar tarefa</button>
-    <button id="retry" class="primary" hidden>Reconectar</button>
   </div>
-  <section id="confirm" aria-labelledby="question" hidden>
-    <p id="question">A nova conversa limpa as mensagens da barra atual. Continuar?</p>
-    <div class="actions"><button id="cancel">Cancelar</button><button class="primary" id="continue">Iniciar conversa</button></div>
+  <section class="well" id="confirm" aria-labelledby="question" hidden>
+    <p id="question">Limpar as mensagens da barra e abrir o painel para uma nova tarefa?</p>
+    <div class="row"><button id="cancel">Cancelar</button><button class="primary" id="continue">Limpar e abrir</button></div>
   </section>
   <p id="notice" role="status" hidden></p>
 </main>
@@ -158,6 +180,13 @@ p { margin:0 0 12px }
   const engines = new Map([["hermes","Hermes"],["dive","Dive"],["opencode","OpenCode"],
                            ["codex","Codex"],["claude-code","Claude Code"],["live","Live"]]);
   const modes = new Map([["auto","Automático"],["review","Revisão"],["guide","Guia"],["dry-run","Simulação"]]);
+  const targets = new Map([["desktop","Área de trabalho"],["secondary","Segunda tela"],["window","Janela vinculada"]]);
+  // Only display known states. Never render arbitrary fields or user messages from the host.
+  const active = new Map([
+    ["running","Em execução"],["paused","Em pausa"],["confirming","Aguardando confirmação"],
+    ["listening","Ouvindo"],["transcribing","Transcrevendo"],["stopping","Parando…"]
+  ]);
+  const inactive = new Map([["failed","Falha na tarefa"],["done","Tarefa concluída"]]);
   const controls = ["refresh", "open", "new", "stop", "retry"].map(byId);
   let origin, pending, followUp, sequence = 0, connected = false, busy = false, running, lastHeight;
   // The immediate parent may be an opaque sandbox. Only the initialize reply can pin its origin.
@@ -176,6 +205,7 @@ p { margin:0 0 12px }
   }
   function theme(context) {
     if (["light","dark"].includes(context?.theme)) document.documentElement.dataset.theme = context.theme;
+    else if (context?.theme === "system") delete document.documentElement.dataset.theme;
   }
   window.addEventListener("message", event => {
     if (event.source !== host || host === window || (origin !== undefined && event.origin !== origin)) return;
@@ -187,6 +217,7 @@ p { margin:0 0 12px }
         if (pending) { clearTimeout(pending.timer); pending = undefined; }
         connected = false;
         clearTimeout(followUp);
+        panel.inert = true;
         controls.forEach(button => { button.disabled = true; });
         send({ id:message.id, result:{} });
       }
@@ -224,11 +255,21 @@ p { margin:0 0 12px }
   }
   function snapshot(data) {
     running = data?.ok && typeof data.busy === "boolean" ? data.busy : undefined;
-    text("activity", !data ? "—" : !data.ok ? "Sem resposta" :
-      running === true ? "Em tarefa" : running === false ? "Disponível" : "—");
+    const phase = data?.phase;
+    const label = !data ? "Estado indisponível" : !data.ok ? "Sem resposta" :
+      running === true ? active.get(phase) || "Em tarefa" :
+      running === false ? inactive.get(phase) || "Disponível" : "Estado desconhecido";
+    const tone = !data?.ok || (running === false && phase === "failed") ? "error" :
+      running === true ? "working" : running === false ? "ok" : "";
+    text("activity",label,tone);
+    text("hint",running === true && phase === "confirming" ? "Revise a ação na barra." :
+      running === true && phase === "paused" ? "Retome pela barra." :
+      running === false && phase === "failed" ? "Confira os detalhes na barra." : "");
+    text("target",data?.ok ? targets.get(data.target) || "Não informado" : "Indisponível");
+    text("updated",data?.ok ? "Consulta às " + new Date().toLocaleTimeString("pt-BR") : "");
     text("mode", data?.ok && modes.get(data.mode) || "—");
     text("engine", data?.ok && engines.get(data.engine) || "—");
-    text("openLabel",data?.ok ? "Focar barra" : "Abrir barra");
+    text("openLabel",data?.ok ? "Abrir painel" : "Abrir barra");
     byId("open").title = data?.ok ? "Focar barra do bemtevi" : "Abrir barra do bemtevi";
   }
   async function popup(args) {
@@ -297,7 +338,7 @@ p { margin:0 0 12px }
     } finally {
       busy = false;
       render();
-      if (focus) {
+      if (focus && document.activeElement === document.body) {
         const previous = byId(focus);
         (previous && previous.offsetWidth ? previous : byId(connected ? "open" : "retry")).focus();
       }
@@ -306,7 +347,7 @@ p { margin:0 0 12px }
   function confirmNew(show) {
     byId("confirm").hidden = !show;
     byId("actions").hidden = show;
-    byId("refresh").disabled = show;
+    byId("open").disabled = byId("refresh").disabled = show;
     text("notice","");
     byId(show ? "cancel" : "new").focus();
   }
@@ -314,7 +355,7 @@ p { margin:0 0 12px }
   byId("cancel").onclick = () => confirmNew(false);
   byId("continue").onclick = () => { confirmNew(false); perform("new"); };
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !byId("confirm").hidden) confirmNew(false);
+    if (connected && event.key === "Escape" && !byId("confirm").hidden) confirmNew(false);
   });
   byId("open").onclick = () => perform("show");
   byId("stop").onclick = () => perform("stop");

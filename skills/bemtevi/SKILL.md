@@ -11,6 +11,18 @@ metadata:
 
 # bemtevi — olhos, mãos e voz no Windows
 
+No Windows, comece com `bemtevi_observe`. Clientes no mesmo perfil dividem uma fila por janela.
+Se o Bemtevi indicar uma observação desatualizada, confira o efeito na janela novamente antes de planejar.
+Se houve cancelamento, aguarde o operador. Nunca repita um envio negado ou incerto por outro atalho.
+Para trocar o alvo de uma sessão livre, use `bemtevi_observe(rebind=true)` quando o operador solicitar.
+Uma janela vinculada localmente não permite mudar de alvo pelo MCP.
+
+Quando o operador iniciar `bemtevi trace IMAGEM.png --mcp --out PASTA_NOVA`, a sessão é exclusiva de decalque.
+Nesse servidor, `bemtevi_observe` mostra a referência ou a última prova. Use `bemtevi_act` com
+`mode="spline"` para curvas, `mode="polygon"` para polígonos ou `mode="exact"` para preservar os pixels
+visíveis do PNG. Confira a prova e as métricas antes de `mode="save"`. Só o operador define caminhos.
+Não misture comandos de desktop com esse servidor. Cópia automática e desenho livre são métodos distintos.
+
 bemtevi (o pássaro que vê e fala) dá ao agente controle de desktop com trava de segurança:
 captura de tela + elementos de UI Automation numerados (`#N`), comandos em linha, confirmação
 física para ações de risco, HUD na tela e um loop próprio (`bemtevi_run_task`) com escolha de modelo.
@@ -40,6 +52,18 @@ resposta de memória. Exceções: nunca tente burlar senhas, CAPTCHAs ou cofres.
 
 ## Estilo Skydive: use o PC como uma pessoa (receitas)
 
+- Quando o pedido já inclui uma imagem atual da janela vinculada, use-a como primeira observação se o alvo estiver inequívoco. Caso contrário, chame `bemtevi_observe`.
+- No Windows, use apenas o ponteiro próprio do Bemtevi. Se uma ação for recusada, confira o resultado. Não troque para outro controlador, toque ou mouse físico como alternativa.
+- Em um editor de texto, `type_html "<h1>Notas</h1><ul><li>Revisar</li></ul>"` digita marcação estática sem atributos ou scripts. Use uma string JSON, preferencialmente em uma linha. As ações de salvar e abrir uma prévia são separadas.
+- No Calc vinculado em `messages`, use `grid CÉLULA X Y [["Item","Valor"],["Total","12"]]` sozinho. Informe o endereço e o centro da célula inicial. A grade aceita até 12 textos alfanuméricos e não escreve fórmulas. Confira os valores após a ação.
+- Para uma sequência repetida de setas, envie `keys N up left down right` em um único `bemtevi_act`.
+  Escolha as direções e a quantidade conforme o pedido. O limite após a expansão é 24 teclas.
+  Em caso de mudança da janela ou recusa, observe antes de decidir o que falta. Não repita um lote incerto.
+- Para procurar uma cor em um vídeo pausado, observe a janela vinculada com transporte `messages`.
+  Envie `seek_color COR DURAÇÃO_S PASSO X0 X1 Y ESQUERDA TOPO DIREITA BASE` sozinho. Use `auto` para uma
+  ocorrência aproximada ou um passo em segundos de pelo menos duração/48 na busca ordenada. Informe os extremos
+  e a altura da barra linear de tempo e o retângulo do vídeo sem os controles. Até 48 amostras.
+  Verifique o quadro devolvido. Não use em um player de geometria desconhecida.
 - **Pesquisar na web**: `press ctrl+t` (nova aba) → `press ctrl+l` (barra de endereço) → `type "termo de busca"`
   → `press enter` → `wait 900`. A observação nova já mostra os resultados; então leia, role (`scroll X Y 0 3`)
   ou clique num resultado (`click #N`) e continue até ter a resposta. Se não houver navegador aberto:

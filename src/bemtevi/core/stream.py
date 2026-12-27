@@ -4,12 +4,13 @@ Used by the Live engine (adaptive frame pacing) and by the Dive loop (motion str
 Frames live only in memory: the ring drops anything older than `stream.ring_s` seconds and `stop()`
 clears it. Nothing here writes screenshots to disk.
 
-The native Rust core (`bemtevi-core stream_start`) is used when available (change-gated 15-30 fps
+The native Rust core (`bemtevi-core stream_start`) is used outside Windows when available (change-gated 15-30 fps
 capture with per-frame diff); otherwise a pure-Python capture thread provides the same interface.
 """
 from __future__ import annotations
 
 import io
+import sys
 import threading
 import time
 from collections import deque
@@ -258,7 +259,8 @@ class LiveFrameSource:
     # -- lifecycle -----------------------------------------------------------
     def start(self) -> str:
         backend = str(self.config.get("stream.backend", "auto") or "auto").lower()
-        if backend != "python":
+        # The Rust stream bypasses the per-frame Windows privacy checks.
+        if sys.platform != "win32" and backend != "python":
             try:
                 from .native import get_native
 

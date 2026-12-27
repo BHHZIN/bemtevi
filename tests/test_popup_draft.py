@@ -115,5 +115,6 @@ def test_app_status_exposes_only_public_state(bar):
     bar._start_control_server()
     result = json.loads(popup_tool_action("status"))
     assert result["ok"] and not result["busy"] and result["engine"] == "dive" and result["mode"] == "review"
-    assert set(result) == {"ok", "detail", "engine", "mode", "busy", "mini", "expanded"}
+    assert set(result) == {"ok", "detail", "engine", "mode", "busy", "mini", "expanded", "phase", "target"}
+    assert result["phase"] == "idle" and result["target"] == "desktop"
     assert all(secret not in result["detail"] for secret in ("pid=", "private", "user-data", "example-profile"))

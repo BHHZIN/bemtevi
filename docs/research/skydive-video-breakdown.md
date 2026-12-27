@@ -1,6 +1,6 @@
 # Skydive video breakdown → what bemtevi should build now
 
-Research note for `bemtevi` (D:\Skydive for Hermes). Source: YouTube video
+Research note for `bemtevi`. Source: YouTube video
 `https://youtu.be/aWAr232z0-g` — **"OpenAI Skydive Explained in 10 Mins"** (KodeKloud, 608 s), transcript
 `transcript_en.txt` (auto-captions; timestamps below are transcript timestamps in seconds).
 

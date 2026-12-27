@@ -7,6 +7,8 @@ import os
 import sys
 from functools import lru_cache
 
+from . import privacy
+from .affinity import TargetUnavailable
 from .native import get_native
 from .types import WindowInfo
 from .winapi import get_cursor_pos
@@ -204,7 +206,8 @@ def capture_screen(
     physical screen rectangle (l,t,w,h) represented by the image.
     """
     size, capture_rect = capture_geometry(monitor, crop, max_width)
-    if _native_capture_enabled():
+    masks = privacy.protected_rects()
+    if not masks and _native_capture_enabled():
         core = _native_core()
         if core is not None:
             try:
@@ -212,6 +215,8 @@ def capture_screen(
                     monitor, capture_rect if crop is not None else None,
                     max_width=int(max_width), cursor=bool(cursor), quality=int(quality)
                 )
+                if privacy.protected_rects():
+                    raise TargetUnavailable("A tela mudou durante a captura.")
                 if crop is None:
                     return frame.jpeg, frame.size, frame.capture
                 if frame.capture == capture_rect and frame.size == size:
@@ -220,18 +225,27 @@ def capture_screen(
                     with Image.open(io.BytesIO(frame.jpeg)) as image:
                         if image.format == "JPEG" and image.size == size:
                             return frame.jpeg, size, capture_rect
+            except TargetUnavailable:
+                raise
             except Exception:
-                pass
+                masks = privacy.protected_rects()
     from PIL import Image, ImageDraw
 
     ctor = _mss_ctor()
     cl, ct, cw, ch = capture_rect
     with ctor() as sct:
         shot = sct.grab({"left": cl, "top": ct, "width": cw, "height": ch})
-        if crop is not None and tuple(shot.size) != (cw, ch):
+        if masks != privacy.protected_rects():
+            raise TargetUnavailable("A tela mudou durante a captura.")
+        if (crop is not None or masks) and tuple(shot.size) != (cw, ch):
             if sys.platform != "darwin" or tuple(shot.size) != (2 * cw, 2 * ch):
                 raise RuntimeError("captura privada recusada: escala inesperada")
         img = Image.frombytes("RGB", shot.size, shot.rgb)
+    # Cover the full physical area before resampling or JPEG compression.
+    for left, top, right, bottom in masks:
+        box = max(0, left - cl), max(0, top - ct), min(cw, right - cl), min(ch, bottom - ct)
+        if box[0] < box[2] and box[1] < box[3]:
+            img.paste((0, 0, 0), box)
     # Retina returns backing pixels for a region requested in points. Normalize
     # private frames even when the logical window is smaller than max_width.
     if img.size != size and (crop is not None or (max_width and cw > max_width)):

@@ -1,5 +1,7 @@
 # Comparativo rápido (dez/2026)
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 | | **bemtevi** | OpenAI Skydive | Freefall | Opensky (saadkamal) | DeskDive | iCode Dive |
 |---|---|---|---|---|---|---|
 | Licença | MIT | fechado | MIT | MIT | MIT/Apache-2.0 | Apache-2.0 |

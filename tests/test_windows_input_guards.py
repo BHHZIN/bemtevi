@@ -160,3 +160,54 @@ def test_timeout_after_mouse_down_releases_without_replaying(monkeypatch):
     with pytest.raises(RuntimeError, match="clique"):
         background.click_background(7, 40, 60)
     assert events == [background.WM_MOUSEMOVE, background.WM_LBUTTONDOWN, background.WM_LBUTTONUP]
+
+
+@pytest.mark.parametrize("release_ok", [True, False])
+def test_calc_waits_for_one_release_without_retry(monkeypatch, release_ok):
+    events = []
+
+    def send(target, message, flags, pos, timeout=260):
+        events.append((message, timeout))
+        return release_ok or message != background.WM_LBUTTONUP
+
+    monkeypatch.setattr(background, "IS_WINDOWS", True)
+    monkeypatch.setattr(background, "_is_chromium_window", lambda hwnd: False)
+    monkeypatch.setattr(background, "_mouse_target", lambda *args: (7, 1))
+    monkeypatch.setattr(background, "_sendmsg", send)
+    monkeypatch.setattr(background, "_post", lambda *args: pytest.fail("replayed click"))
+    if release_ok:
+        assert background.click_background(7, 40, 60, patterns=False, calc_selection=True)[0]
+    else:
+        with pytest.raises(RuntimeError, match="soltar"):
+            background.click_background(7, 40, 60, patterns=False, calc_selection=True)
+    assert events == [(background.WM_MOUSEMOVE, 160), (background.WM_LBUTTONDOWN, 900),
+                      (background.WM_LBUTTONUP, 900)]
+
+
+@pytest.mark.parametrize(("elapsed", "delay"), [(0.0004, 0.0006), (0.002, 0.0)])
+def test_wm_char_pacing_counts_live_checks_and_still_yields(monkeypatch, elapsed, delay):
+    sleeps, events = [], []
+    ticks = iter([0.0, elapsed, 1.0, 1.0 + elapsed, 2.0])
+    monkeypatch.setattr(background, "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=sleeps.append))
+    monkeypatch.setattr(background, "_post", lambda *args: events.append("post") or True)
+    monkeypatch.setattr(background, "IS_WINDOWS", True)
+    monkeypatch.setattr(background, "_focused_hwnd", lambda hwnd: events.append("focus") or 42)
+    monkeypatch.setattr(background, "check_typing_focus", lambda *args: events.append("password"))
+    assert background.type_background(101, "a" * 17, abort_check=lambda: events.append("abort"))[0]
+    assert events == ["abort", "focus"] + ["abort", "focus", "password", "abort", "post"] * 17
+    assert sleeps == pytest.approx([delay, delay])
+
+
+@pytest.mark.parametrize("reason", ["takeover", "focus"])
+def test_wm_char_rechecks_between_surrogates_across_yield(monkeypatch, reason):
+    posted = []
+    monkeypatch.setattr(background, "IS_WINDOWS", True)
+    monkeypatch.setattr(background, "time", SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: None))
+    monkeypatch.setattr(background, "_post", lambda hwnd, msg, code, lp: posted.append(code) or True)
+    monkeypatch.setattr(background, "check_typing_focus", lambda *args: None)
+    monkeypatch.setattr(background, "_focused_hwnd", lambda hwnd: 43 if reason == "focus" and len(posted) == 8 else 42)
+    with pytest.raises(InterruptedError if reason == "takeover" else background.TypingBlocked):
+        background.type_background(
+            101, "a" * 7 + "\U0001f4c5z", abort_check=lambda: reason == "takeover" and len(posted) == 8
+        )
+    assert posted == [ord("a")] * 7 + [0xD83D]

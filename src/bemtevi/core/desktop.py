@@ -6,7 +6,9 @@ import sys
 import time
 
 from . import act, windows
-from .documents import calc_location, check_location, is_calc
+from .affinity import TargetUnavailable
+from .documents import check_location, is_calc
+from .privacy import protected, require_public
 from .screen import (
     DEFAULT_JPEG_QUALITY,
     DEFAULT_MAX_WIDTH,
@@ -117,6 +119,10 @@ class BaseDesktop:
 class WindowsDesktop(BaseDesktop):
     real_pointer = True
     mcp_pointer = None
+    # Only a local foreground session can unlock the system input primitives.
+    # This is deliberately independent of the executor's fallback settings.
+    shared_input_locked = True
+    window_capture_only = False
 
     def __init__(self, *, max_width: int = DEFAULT_MAX_WIDTH, max_elements: int = 120, quality: int = 72, cursor: bool = True):
         if not IS_WINDOWS:
@@ -151,7 +157,11 @@ class WindowsDesktop(BaseDesktop):
         if not self.matches_target(target):
             raise RuntimeError("O documento mudou. Observe novamente.")
         if is_calc(target):
-            check_location(None, calc_location(enumerate_bound_elements(target.hwnd, max_elements=180)))
+            from .uia import read_calc_location
+
+            check_location(None, read_calc_location(target.hwnd))
+            if not self.matches_target(target):
+                raise RuntimeError("O documento mudou. Observe novamente.")
 
     @staticmethod
     def point_on_target(hwnd: int, x: int, y: int) -> bool:
@@ -195,6 +205,11 @@ class WindowsDesktop(BaseDesktop):
                 pinned = True
             else:
                 pin_missing = True
+        if fg:
+            require_public(fg.process)
+        if real_fg and protected(real_fg.process):
+            real_fg = None
+        owner = window_pid(fg.hwnd) if fg and (include_elements or self.window_capture_only) else None
         monitors = list_monitors()
         mon, crop = observation_region(
             None if private and pin_missing else fg, monitors, private=private, target_hwnd=target_hwnd
@@ -206,7 +221,25 @@ class WindowsDesktop(BaseDesktop):
             notes.append("private mode: captura limitada ao retângulo visível da janela alvo")
 
         t0 = time.perf_counter()
-        if include_image:
+        if self.window_capture_only:
+            # Only the selected HWND, never overlapping windows or screen crops.
+            import io
+
+            from .workspace import window_pixels
+
+            if not fg or pin_missing:
+                raise TargetUnavailable("Nenhuma janela disponível. Escolha o alvo e observe novamente.")
+            if not owner:
+                raise TargetUnavailable("Não foi possível validar o processo da janela.")
+            l, t, r, b = fg.rect
+            cap, size = (l, t, r - l, b - t), (r - l, b - t)
+            jpeg = None
+            if include_image:
+                buf = io.BytesIO()
+                with window_pixels(fg.hwnd, fg.rect) as img:
+                    img.save(buf, format="PNG", compress_level=2)
+                jpeg = buf.getvalue()
+        elif include_image:
             jpeg, size, cap = capture_screen(
                 mon, crop, max_width=mw, cursor=self.cursor, quality=self.quality
             )
@@ -218,8 +251,12 @@ class WindowsDesktop(BaseDesktop):
         t0 = time.perf_counter()
         elements: list[ElementInfo] = []
         if include_elements and fg is not None:
+            if not owner or window_pid(fg.hwnd) != owner:
+                raise TargetUnavailable("A janela mudou antes da leitura.")
             reader = enumerate_bound_elements if is_calc(fg) else enumerate_window_elements
             elements = reader(fg.hwnd, max_elements=me)
+            if window_pid(fg.hwnd) != owner:
+                raise TargetUnavailable("A janela mudou durante a leitura.")
             if private:
                 cl, ct, cw, ch = cap
                 cr, cb = cl + cw, ct + ch
@@ -233,14 +270,20 @@ class WindowsDesktop(BaseDesktop):
         uia_ms = int((time.perf_counter() - t0) * 1000)
 
         wins: list[WindowInfo] = []
-        try:
-            own = windows.own_ui_pids()
-            wins = windows.list_windows(limit=12, exclude_pids=own)
-        except Exception:
+        if self.window_capture_only:
+            live = windows.window_info(fg.hwnd)
+            if not live or live.process != fg.process or live.title != fg.title or live.rect != fg.rect or window_pid(fg.hwnd) != owner:
+                raise TargetUnavailable("A janela mudou. Observe novamente.")
+            wins = [fg]
+        else:
             try:
-                wins = windows.list_windows(limit=12)
+                own = windows.own_ui_pids()
+                wins = windows.list_windows(limit=12, exclude_pids=own)
             except Exception:
-                wins = []
+                try:
+                    wins = windows.list_windows(limit=12)
+                except Exception:
+                    wins = []
 
         if fg is not None and fg.process and fg.process != "?":
             elev = process_elevated(window_pid(fg.hwnd))
@@ -253,14 +296,15 @@ class WindowsDesktop(BaseDesktop):
             capture=cap,
             image_size=size,
             image=jpeg,
+            image_mime="image/png" if self.window_capture_only else "image/jpeg",
             elements=elements,
-            windows=wins,
+            windows=[w for w in wins if not protected(w.process)],
             foreground=fg,
             capture_ms=capture_ms,
             uia_ms=uia_ms,
-            private=private and crop is not None,
+            private=self.window_capture_only or (private and crop is not None),
             notes=notes,
-            human_foreground=real_fg,
+            human_foreground=None if self.window_capture_only else real_fg,
             pinned=pinned,
         )
 
@@ -268,7 +312,7 @@ class WindowsDesktop(BaseDesktop):
         return get_cursor_pos()
 
     def set_cursor_pos(self, x: int, y: int) -> bool:
-        if not IS_WINDOWS:
+        if not IS_WINDOWS or self.shared_input_locked:
             return False
         try:
             import ctypes
@@ -295,9 +339,10 @@ class WindowsDesktop(BaseDesktop):
         return validate_element(hwnd, el)
 
     # -- actions -------------------------------------------------------------
-    @staticmethod
-    def _with_passthrough(fn):
+    def _with_passthrough(self, fn):
         """Run a pointer/keyboard action with the floating popup click-through, then restore it."""
+        if self.shared_input_locked:
+            raise PermissionError("Mouse e teclado físicos bloqueados nesta sessão.")
         try:
             windows.set_popup_clickthrough(True)
         except Exception:
@@ -344,16 +389,22 @@ class WindowsDesktop(BaseDesktop):
         return background.scroll_background(hwnd, x, y, dx, dy, abort_check=abort_check)
 
     def focus_hwnd(self, hwnd: int) -> bool:
+        if self.shared_input_locked:
+            return False
         return windows.bring_to_front(int(hwnd))
 
     def restore_foreground(self, hwnd: int) -> bool:
+        if self.shared_input_locked:
+            return False
         return windows.restore_foreground(int(hwnd))
 
     # -- background mode: UIA patterns + window messages, cursor stays where the human left it -----
     def click_background(self, hwnd: int, x: int, y: int, button: str = "left", count: int = 1, element=None, abort_check=None) -> tuple[bool, str]:
         from . import background
 
-        return background.click_background(hwnd, x, y, button, count, element, abort_check)
+        return background.click_background(
+            hwnd, x, y, button, count, element, abort_check, patterns=not self.shared_input_locked
+        )
 
     def drag_background(self, hwnd: int, x1: int, y1: int, x2: int, y2: int, abort_check=None) -> tuple[bool, str]:
         from . import background
@@ -379,13 +430,16 @@ class WindowsDesktop(BaseDesktop):
         return background.press_background(hwnd, keys, abort_check)
 
     def open(self, target: str) -> tuple[bool, str]:
+        if self.shared_input_locked:
+            return False, "Abrir outro aplicativo pode tomar o foco. Selecione uma janela existente."
         return windows.open_target(target)
 
     def list_windows(self, limit: int = 20) -> list[WindowInfo]:
-        return windows.list_windows(limit)
+        return [w for w in windows.list_windows(limit) if not protected(w.process)]
 
     def foreground(self) -> WindowInfo | None:
-        return windows.foreground_window()
+        fg = windows.foreground_window()
+        return fg if fg and not protected(fg.process) else None
 
 
 def create_desktop(

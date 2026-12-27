@@ -1,5 +1,7 @@
 # Comparing bemtevi and Freefall on the same tasks
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 `evals/compare_agents.py` is a small, honest comparison harness: both agents get the same
 deterministic task suite (`seq`, `form`, `pick` from `evals/reflex_bench.py`), and the raw JSON
 records exactly what ran, what was skipped and which model each adapter resolved to.

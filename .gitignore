@@ -11,9 +11,29 @@ build/
 
 # Local state / secrets
 .env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.sqlite*-wal
+*.sqlite*-shm
+*.sqlite*-journal
+*.key
+*.pfx
+*.pem
+*.log
+secrets.dat
+/config.toml
+/.hermes/
+/.codex/
+/.claude/settings.local.json
 *.local
 runs/
-evals/results/*.jsonl
+/evals/results/
+/evals/recordings/
+/docs/RETOMADA.md
+/docs/benchmarks/artifacts/*_paint_window.png
+/docs/benchmarks/artifacts/*_replay_fast.mp4
 
 # OS / editors
 .DS_Store

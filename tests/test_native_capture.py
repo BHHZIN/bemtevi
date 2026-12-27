@@ -167,6 +167,7 @@ def test_truncated_frame_raises_typed_error(fake_core, monkeypatch):
 
 
 def test_screen_uses_native_capture_when_opted_in(fake_core, monkeypatch):
+    monkeypatch.setattr(screen.privacy, "protected_rects", set)
     monkeypatch.setenv("BEMTEVI_NATIVE_CAPTURE", "1")
     monkeypatch.setattr(screen, "_mss_ctor", lambda: pytest.fail("mss não deveria ser usado"))
     jpeg, size, cap = screen.capture_screen(MON)
@@ -176,6 +177,7 @@ def test_screen_uses_native_capture_when_opted_in(fake_core, monkeypatch):
 
 
 def test_screen_falls_back_when_native_capture_fails(fake_core, monkeypatch):
+    monkeypatch.setattr(screen.privacy, "protected_rects", set)
     monkeypatch.setenv("BEMTEVI_NATIVE_CAPTURE", "1")
     monkeypatch.setenv("FAKE_CORE_MODE", "malformed")
     _fake_mss(monkeypatch)
@@ -202,6 +204,7 @@ def test_config_native_capture_enables(monkeypatch):
 
 
 def test_capture_without_opt_in_does_not_spawn(monkeypatch):
+    monkeypatch.setattr(screen.privacy, "protected_rects", set)
     monkeypatch.setenv("BEMTEVI_NATIVE_CAPTURE", "0")
     calls: list[int] = []
     monkeypatch.setattr(screen, "get_native", lambda *a, **k: calls.append(1))

@@ -114,7 +114,7 @@ def test_typing_secrets_is_denied_and_never_echoed():
     _cfg, _desk, _hud, pol, _ex, obs = _env()
     secret = "sk-abcdefghijklmnopqrstuvwxyz123456"
     for text in (f"minha chave é {secret}", "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "AKIAIOSFODNN7EXAMPLE",
-                 "-----BEGIN RSA PRIVATE KEY-----", "AIzaSyA1234567890abcdefghijklmnopqrstuv"):
+                 "-----BEGIN RSA PRIVATE KEY-----", "AIza" + "X" * 35):
         d = _eval(pol, f'type "{text}"', obs)
         assert d.verdict == Verdict.DENY and "segredo" in d.reason.lower()
         assert secret not in d.reason and "ghp_" not in d.reason

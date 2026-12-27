@@ -61,6 +61,7 @@ def test_desktop_actions_run_with_popup_clickthrough(monkeypatch):
     monkeypatch.setattr(desktop_mod.act, "scroll_at", lambda *a, **k: calls.append("scroll"))
 
     d = object.__new__(desktop_mod.WindowsDesktop)
+    d.shared_input_locked = False  # explicit local foreground session with mocked physical APIs
     assert d.click(10, 20) is True
     d.type_text("oi")
     d.press("enter")
@@ -119,6 +120,7 @@ def test_desktop_action_restores_clickthrough_on_error(monkeypatch):
 
     monkeypatch.setattr(desktop_mod.act, "press_combo", boom)
     d = object.__new__(desktop_mod.WindowsDesktop)
+    d.shared_input_locked = False  # explicit local foreground session with mocked physical APIs
     try:
         d.press("enter")
     except RuntimeError:

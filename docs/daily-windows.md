@@ -1,5 +1,7 @@
 # Windows · tarefas de uso diário e proteção de foco
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 Na medição de 27/12/2026 UTC, o Bemtevi concluiu **35 de 40** tarefas e o backend Computer Use do Hermes concluiu **30 de 40**. O resultado é específico desta máquina, destes programas e da entrada em segundo plano. Houve 25 pares em que ambos concluíram a mesma tarefa na mesma repetição. Nesses pares, a mediana de leitura mais execução foi de **261,1 ms** para o Bemtevi e **1.103,4 ms** para o Hermes.
 
 ## Resultados com os documentos abertos

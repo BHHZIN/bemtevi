@@ -284,7 +284,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     own = bool(cfg.get("desktop.own_cursor", True))
     bg = bool(cfg.get("desktop.background", False))
     borrowed = str(cfg.get("desktop.own_cursor_fallback", "")).strip().lower() == "always"
-    physical = cfg.get("desktop.background_fallback") is True if bg else borrowed or not own
+    physical = sys.platform != "win32" and (
+        cfg.get("desktop.background_fallback") is True if bg else borrowed or not own
+    )
     add(
         "WARN" if physical else "OK",
         "mouse e teclado",
@@ -568,6 +570,15 @@ def cmd_workspaces(args: argparse.Namespace) -> int:
     else:
         for w in found:
             _out(f"hwnd:{w.hwnd}   {w.process}   {w.title}")
+    return 0
+
+
+def cmd_parallel(args: argparse.Namespace) -> int:
+    from .parallel import run_parallel
+
+    batches = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
+    counts = run_parallel(args.hwnd, batches)
+    _out(json.dumps({"completed": counts}))
     return 0
 
 
@@ -940,8 +951,17 @@ def cmd_mcp(args: argparse.Namespace) -> int:
             cfg.set("desktop.background_fallback", False)
         else:
             cfg.set("desktop.own_cursor", False)
+    client_mode = Mode(args.client_mode) if getattr(args, "client_mode", "") else None
+    if client_mode is not None:
+        local = mode_from_str(cfg.get("safety.mode"), Mode.REVIEW)
+        if local in (Mode.DRY_RUN, Mode.GUIDE) or (client_mode == Mode.AUTO and local == Mode.REVIEW):
+            client_mode = local
+    session_mode = os.environ.get("BEMTEVI_SESSION_MODE")
+    if session_mode in ("guide", "dry-run", "review") and client_mode not in (Mode.GUIDE, Mode.DRY_RUN):
+        local = mode_from_str(cfg.get("safety.mode"), Mode.REVIEW)
+        client_mode = local if local in (Mode.GUIDE, Mode.DRY_RUN) else Mode(session_mode)
     return run_mcp(
-        client_mode=Mode(args.client_mode) if getattr(args, "client_mode", "") else None,
+        client_mode=client_mode,
         fake=bool(args.fake),
         headless=bool(args.headless or args.no_hud),
         no_hooks=bool(args.no_hooks),
@@ -1313,6 +1333,83 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 # parser
 # ---------------------------------------------------------------------------
 
+def cmd_agents(args: argparse.Namespace) -> int:
+    if args.agents_action is None:
+        from .agents_ui import open_agents_window
+
+        open_agents_window()
+        return 0
+    from .agent_hub import AgentHub
+
+    hub = AgentHub()
+    if args.agents_action == "cancel":
+        cancelled = hub.cancel(args.agent_id)
+        _out(json.dumps({"cancel_requested": cancelled}))
+        return 0 if cancelled else 1
+    _out(json.dumps(hub.list_agents(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_routines(args: argparse.Namespace) -> int:
+    if args.routine_action is None:
+        from .agents_ui import open_agents_window
+
+        open_agents_window(tab="demonstrations")
+        return 0
+    from .demonstrations import load_routine, preview_routine, replay_routine
+    from .trace_io import local_path
+
+    routine = load_routine(local_path(args.file))
+    _out(json.dumps(preview_routine(routine), ensure_ascii=False, indent=2))
+    if args.routine_action == "preview":
+        return 0
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        _err("Revise e aprove a execução em um terminal interativo ou na Central de agentes.")
+        return 2
+    if input(f"Reproduzir na janela {args.hwnd}? Digite REPRODUZIR para confirmar. ").strip() != "REPRODUZIR":
+        return 1
+    completed = replay_routine(routine, args.hwnd, approved=True)
+    _out(f"{completed} ação(ões) concluída(s).")
+    return 0
+
+
+def cmd_trace(args: argparse.Namespace) -> int:
+    """Local GUI, non-interactive conversion, or a dedicated stdio session."""
+    from .trace_io import local_path, read_source
+
+    if args.out is None and not args.mcp and args.mode is None:
+        from .trace_ui import open_trace_window
+
+        open_trace_window(initial=args.image)
+        return 0
+    if args.image is None or args.out is None:
+        _err("Para exportar ou usar MCP, indique um PNG e --out PASTA_NOVA.")
+        return 2
+    try:
+        output = local_path(args.out, new=True)
+        source = read_source(args.image)
+        if args.mcp:
+            from .trace_mcp import run_trace_mcp
+
+            return run_trace_mcp(source, output)
+        from .trace import save_trace, trace_image
+
+        result = trace_image(source, mode=args.mode or "spline")
+        save_trace(result, output)
+    except FileExistsError:
+        _err("O destino já existe. Escolha uma pasta nova.")
+        return 2
+    except OSError:
+        _err("Não foi possível ler o PNG ou gravar o decalque. Verifique o caminho e as permissões.")
+        return 2
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+    _out(json.dumps({"mode": result.mode, "width": result.width, "height": result.height,
+                     "paths": result.paths, **result.metrics}, allow_nan=False))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="bemtevi",
@@ -1380,6 +1477,10 @@ def build_parser() -> argparse.ArgumentParser:
     ws = sub.add_parser("workspaces", help="lista janelas disponíveis na tela secundária do Windows")
     ws.add_argument("--json", action="store_true")
     ws.set_defaults(func=cmd_workspaces)
+    parallel = sub.add_parser("parallel", help="executa lotes simultâneos em janelas secundárias (Windows)")
+    parallel.add_argument("--hwnd", type=int, action="append", required=True, help="repita para cada janela")
+    parallel.add_argument("--file", required=True, help="JSON com uma lista de comandos por janela, em ordem")
+    parallel.set_defaults(func=cmd_parallel)
     o = sub.add_parser("observe", help="captura tela + elementos e imprime o resumo (não age)")
     add_workspace(o)
     o.add_argument("--private", action="store_true")
@@ -1417,6 +1518,31 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--dir", help="diretório de trabalho para opencode/hermes")
     add_common_run(v)
     v.set_defaults(func=cmd_voice)
+
+    agents = sub.add_parser("agents", help="central de agentes conectados e fila por janela")
+    actions = agents.add_subparsers(dest="agents_action")
+    actions.add_parser("list", help="lista conexões MCP e lotes em JSON")
+    cancel = actions.add_parser("cancel", help="interrompe o lote da sessão selecionada")
+    cancel.add_argument("agent_id", help="identificador completo de agents list")
+    agents.set_defaults(func=cmd_agents)
+
+    routines = sub.add_parser("routines", help="gravação e reprodução de demonstrações locais")
+    operations = routines.add_subparsers(dest="routine_action")
+    for verb in ("preview", "play"):
+        operation = operations.add_parser(verb)
+        operation.add_argument("file", type=Path, metavar="ARQUIVO.json")
+        if verb == "play":
+            operation.add_argument("--hwnd", type=int, required=True)
+    routines.set_defaults(func=cmd_routines)
+
+    tr = sub.add_parser("trace", help="abre o decalque local ou converte um PNG em SVG e PNG")
+    tr.add_argument("image", nargs="?", type=Path, metavar="PNG", help="imagem de referência local")
+    tr.add_argument("--out", type=Path, metavar="PASTA_NOVA", help="exporta sem abrir a janela")
+    trace_mode = tr.add_mutually_exclusive_group()
+    trace_mode.add_argument("--mode", choices=("spline", "polygon", "exact"),
+                            help="curvas (padrão), polígonos ou faixas de cor exatas")
+    trace_mode.add_argument("--mcp", action="store_true", help="MCP stdio só para o PNG e a saída indicados")
+    tr.set_defaults(func=cmd_trace)
 
     mc = sub.add_parser("mcp", help="inicia o servidor MCP (stdio) para OpenCode / Hermes Agent / Claude Code")
     add_workspace(mc)
@@ -1496,7 +1622,7 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--mute", action="store_true", help="não fala as respostas (TTS desligado)")
     pp.add_argument("--background", dest="background", action="store_true", default=None, help="motor Dive age sem mover o cursor (background mode)")
     pp.add_argument("--foreground", dest="background", action="store_false", help="permite ao motor Dive usar o cursor físico")
-    pp.add_argument("--expanded", action="store_true", help="abre já com o chat expandido (padrão: pílula compacta)")
+    pp.add_argument("--expanded", action="store_true", help="abre diretamente o painel de tarefas")
     pp.add_argument("--orb", action="store_true", help="usa o estilo orbe no canto (equivale a popup.compact_style = orb)")
     pp.add_argument("--no-activate", dest="no_activate", action="store_true", help=argparse.SUPPRESS)
     pp.add_argument("--fake", action="store_true")
@@ -1514,12 +1640,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    try:
-        from .core.secrets import apply_secrets_to_env
+    raw_args = sys.argv[1:] if argv is None else argv
+    if not raw_args or raw_args[0] not in ("trace", "agents", "routines"):
+        try:
+            from .core.secrets import apply_secrets_to_env
 
-        apply_secrets_to_env()
-    except Exception:
-        pass
+            apply_secrets_to_env()
+        except Exception:
+            pass
     # Windows consoles may use a legacy code page (cp1252): never crash while printing help.
     for stream in (sys.stdout, sys.stderr):
         try:

@@ -1,13 +1,13 @@
 [project]
 name = "bemtevi"
-version = "0.24.0rc5"
-description = "Voice-first, open-source computer-use companion for Hermes Agent and OpenCode (Windows-first)."
+version = "0.24.0rc12"
+description = "Windows desktop control for Codex, Hermes and other MCP clients, with a visual pointer and per-window queues."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Bruno Henrique (BHHZIN)" }]
-keywords = ["computer-use", "voice", "mcp", "hermes-agent", "opencode", "windows", "macos", "skydive-alternative"]
+keywords = ["computer-use", "voice", "mcp", "hermes-agent", "codex", "opencode", "windows", "macos"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: MacOS X",
@@ -30,12 +30,23 @@ dependencies = [
     "PyYAML>=6.0",
     "mss>=9.0",
     "Pillow>=10.0",
+    "vtracer==1.1.0",
+    "resvg-py==0.6.0",
     "pywin32>=306; sys_platform == 'win32'",
     "uiautomation>=2.0.18; sys_platform == 'win32'",
     "pystray>=0.19",
 ]
 
+[project.urls]
+Repository = "https://github.com/BHHZIN/bemtevi"
+Issues = "https://github.com/BHHZIN/bemtevi/issues"
+Changelog = "https://github.com/BHHZIN/bemtevi/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
+live = [
+    "sounddevice>=0.4.6",
+    "websockets>=13",
+]
 voice = [
     "sounddevice>=0.4.6",
     "numpy>=1.26",
@@ -76,10 +87,20 @@ include = [
     "/native/bemtevi-core/src", "/native/bemtevi-core/Cargo.*", "/native/bemtevi-core/README.md",
     "/README.md", "/README.en.md", "/LICENSE", "/CHANGELOG.md", "/CONTRIBUTING.md",
     "/pyproject.toml", "/uv.lock", "/docs/*.md", "/docs/media/*.png",
+    "/docs/benchmarks/2026-12-21-native-v0.9.0.json", "/docs/benchmarks/2026-12-22-ttft-models.json",
+    "/docs/benchmarks/2026-12-22-reflex-v0.22.0.json", "/docs/benchmarks/2026-12-22-dive-pilot-v0.22.0.json",
+    "/docs/benchmarks/2026-12-22-dive-fast-pilot-v0.22.0.json", "/docs/benchmarks/artifacts/draw_cat_f175a832db98.png",
+    "/docs/benchmarks/2026-12-22-hermes-cu-deepseek-v4.1-flash-fast.json",
+    "/docs/benchmarks/2026-12-23-compare-bemtevi-freefall.json", "/docs/benchmarks/2026-12-23-compare-bemtevi-freefall.md",
+    "/docs/benchmarks/2026-12-23-plan-only-compare.json",
     "/docs/benchmarks/2026-12-26-background-drag.json", "/docs/benchmarks/2026-12-26-terra-paint.json",
     "/docs/benchmarks/2026-12-27-daily-windows.json", "/docs/benchmarks/2026-12-27-terra-windows.json",
 ]
-exclude = ["/evals/results", "/docs/RETOMADA.md", "**/__pycache__", "*.pyc"]
+exclude = [
+    "/evals/results", "/docs/RETOMADA.md", "/docs/x-post-*.md", "/docs/hermes-pr-plan.md",
+    "**/__pycache__", "*.pyc", "**/.env", "**/.env.*", "**/*.local", "**/*.sqlite*",
+    "**/secrets.dat", "**/*.pem", "**/*.key", "**/*.pfx", "**/config.toml", "**/*.log",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

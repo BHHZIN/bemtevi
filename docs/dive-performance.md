@@ -1,5 +1,7 @@
 # Dive em simulação local
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 Em 25/12/2026 no Windows, Python 3.12.10, bemtevi 0.23.1 local, HEAD
 `6d3d1b2` com alterações, comparei o loop anterior (blob `c662191`)
 e o atualizado. Usei `CountingDesktop` derivado de `FakeDesktop`,

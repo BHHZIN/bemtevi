@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -16,7 +17,7 @@ from .brain.providers.registry import create_provider, new_session_id
 from .config import Config, runs_dir
 from .core.affinity import MonitorAffinity, observe_with_affinity
 from .core.consent import ensure_consent
-from .core.desktop import create_desktop
+from .core.desktop import WindowsDesktop, create_desktop
 from .core.executor import Executor
 from .core.grammar import InstantGrammar
 from .core.hooks import InputMonitor, NullMonitor
@@ -83,13 +84,19 @@ class Runtime:
         self.fake = fake
         self.headless = headless
         self.assume_yes = assume_yes
+        # Codex may run the CLI directly instead of using its configured
+        # MCP server. Never treat an agent-supplied flag as human consent.
+        self.agent_session = not fake and bool(
+            os.getenv("CODEX_THREAD_ID") or os.getenv("CODEX_SESSION_ID")
+            or os.getenv("BEMTEVI_AGENT_CURSOR") == "1"
+        )
 
         selector = str(self.config.get("desktop.workspace", "") or "").strip()
         if desktop is None and selector and not fake:
             from .core.workspace import WorkspaceDesktop
 
             desktop = WorkspaceDesktop(
-                selector, transport=self.config.get("desktop.workspace_input", "auto"),
+                selector, transport="messages" if self.agent_session else self.config.get("desktop.workspace_input", "auto"),
                 max_elements=int(self.config.get("capture.max_elements", 120)),
             )
         if desktop is None:
@@ -101,6 +108,11 @@ class Runtime:
                 cursor=bool(self.config.get("capture.cursor", True)),
             )
         self.desktop = desktop
+        if isinstance(desktop, WindowsDesktop):
+            # A stored fallback, planner or environment cannot opt into
+            # sharing input. The local, explicit CLI foreground switch can.
+            desktop.window_capture_only = self.agent_session
+            desktop.shared_input_locked = self.agent_session or background is not False
         self.isolated = bool(getattr(desktop, "isolated", False))
         self._default_desktop = None if self.isolated else desktop
         if self.isolated:
@@ -116,7 +128,7 @@ class Runtime:
         self.hud: BaseHUD = hud
 
         if monitor is None:
-            if (headless and not self.isolated) or fake or no_hooks:
+            if (headless and not self.isolated and not self.agent_session) or fake or no_hooks:
                 monitor = NullMonitor()
             else:
                 from .core.hooks import mouse_takeover_for_config
@@ -126,7 +138,7 @@ class Runtime:
                     toggle_combo=str(self.config.get("popup.hotkey", "ctrl+alt+b") or "") or None,
                     listen_combo=str(self.config.get("voice.listen_hotkey", "ctrl+shift+space") or "") or None,
                     move_threshold_px=float(self.config.get("safety.takeover_move_px", 6) or 6),
-                    mouse_takeover=self.isolated or mouse_takeover_for_config(self.config),
+                    mouse_takeover=self.isolated or self.agent_session or mouse_takeover_for_config(self.config),
                 )
         self.monitor = monitor
         if self.isolated and hasattr(self.desktop,"connect_monitor"):
@@ -157,6 +169,8 @@ class Runtime:
 
         self.policy = PolicyEngine(self.config)
         self.executor = Executor(self.desktop, self.policy, self.config, self.hud, self.monitor, background=background)
+        if not fake:
+            self.attach_agent_pointer()
         try:
             self.executor.affinity = self.affinity
         except Exception:
@@ -189,6 +203,25 @@ class Runtime:
             task_active = self.active_task() is not None
         return observe_with_affinity(self.desktop, self.affinity, task_active=bool(task_active), **kwargs)
 
+    def attach_agent_pointer(self):
+        """One native marker for the whole session, independent of the popup process."""
+        from .core.workspace_pointer import WorkspacePointer
+
+        marker = self.agent_session
+        desk = self.desktop
+        visible = marker or self.executor._overlay_cursor_mode() not in ("off", "none", "0", "false", "")
+        if self.isolated:
+            desk.pointer_enabled = visible
+            return
+        if (not isinstance(desk, WindowsDesktop) or not desk.shared_input_locked or not visible
+                or desk.mcp_pointer is not None or (self.fake and self.headless)):
+            return
+        try:
+            ttl = float(self.config.get("overlay.cursor_ttl_s", 3) or 3)
+        except (TypeError, ValueError):
+            ttl = 3.0
+        desk.mcp_pointer = WorkspacePointer(ttl=max(12.0, ttl))
+
     def select_workspace(self, selector: str = "", transport: str = "auto") -> None:
         """Local, session-only choice made by an idle operator. Never called by the planner."""
         from .core.hooks import mouse_takeover_for_config
@@ -197,6 +230,8 @@ class Runtime:
         if self.active_task() or self.executor.batch_stop is not None or self._takeover_busy()[0]:
             raise RuntimeError("Pare a tarefa atual antes de trocar a janela.")
         if selector:
+            if self.agent_session:
+                transport = "messages"
             if self.fake:
                 raise RuntimeError("Use uma sessão real para acessar outra tela.")
             next_desktop = WorkspaceDesktop(selector, transport=transport,
@@ -212,6 +247,10 @@ class Runtime:
         previous = self.desktop
         self.isolated = bool(selector)
         self.desktop = self.executor.desktop = next_desktop
+        if getattr(previous, "mcp_pointer", None):
+            previous.mcp_pointer.hide()
+        if not self.fake:
+            self.attach_agent_pointer()
         self.affinity.release("workspace")
         self.executor._agent_cursor = None
         if self._monitor_scope:
@@ -219,7 +258,7 @@ class Runtime:
                 self.monitor.scope_fn = next_desktop.input_in_scope
             else:
                 self.monitor.scope_fn = self.affinity.input_in_scope if self.affinity.enabled else None
-        self.monitor.mouse_takeover = self.isolated or mouse_takeover_for_config(self.config)
+        self.monitor.mouse_takeover = self.isolated or self.agent_session or mouse_takeover_for_config(self.config)
         if previous is not next_desktop and getattr(previous, "isolated", False):
             previous.close()
 
@@ -407,6 +446,7 @@ class Runtime:
         on_event: Any = None,
         context: list[str] | None = None,
         background_mode: bool | None = None,
+        agent_link=None,
     ) -> dict[str, Any]:
         goal = (goal or "").strip()
         if not goal:
@@ -484,6 +524,7 @@ class Runtime:
             background_mode=background_mode,
             affinity=self.affinity,
         )
+        runner.agent_link = agent_link
         task = Task(
             id="task_" + uuid.uuid4().hex[:8],
             goal=goal,

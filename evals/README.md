@@ -1,5 +1,19 @@
 # Evals e benchmarks do bemtevi
 
+Para uma comparação pública entre Bemtevi, Skydive e Freefall, siga o [protocolo de comparação](../docs/comparison-protocol.md). Mantenha pilotos, simulações e resultados de execução em séries separadas.
+
+## Coordenação de clientes no Windows
+
+```powershell
+uv run --no-sync python evals/daily_windows.py agents --out dist/qa-agents
+```
+
+Use uma pasta nova. A prova requer as CLIs instaladas, o Codex autenticado, o compilador C# do .NET Framework e uma tela secundária. Ela cria um desktop Win32 descartável, abre duas janelas WinForms de teste e confere seus contadores de cliques e a janela em primeiro plano. O Codex recebe chamadas MCP diretas pelo servidor de aplicativo. O Hermes usa o plugin nativo com planejador HTTP local. Nenhum deles usa inferência paga neste comando.
+
+O modo `agents` tem três cenários fixos. Em janelas separadas o resultado esperado é um clique por cliente. Em conflito na mesma janela o segundo cliente deve aguardar e recusar o plano desatualizado. Ao cancelar apenas o Codex durante a espera, só a janela do Hermes deve receber o clique. Confira `result.json`, `codex.png` e `hermes.png`. A sobreposição é intencional e não mede latência de modelo.
+
+O [protocolo da RC10](../docs/rc10-evals.md) descreve verificação de documentos, reprodução de mercado em ambiente fechado e avaliação de fidelidade com referência. Os módulos de simulação não conectam o produto a uma corretora. Os dados de conta e a referência de desenho do usuário ficam fora do pacote.
+
 ## Tarefas diárias no Windows
 
 O [protocolo de tarefas diárias](../docs/daily-windows.md) usa aplicativos instalados,

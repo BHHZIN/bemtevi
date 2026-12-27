@@ -16,7 +16,7 @@ MON = {"left": -1200, "top": -100, "width": 1200, "height": 900}
 
 
 def window(rect):
-    return WindowInfo(101, "Demo", "?", "Demo", rect)
+    return WindowInfo(101, "Demo", "demo.exe", "Demo", rect)
 
 
 @pytest.fixture(params=[desktop, linux, macos], ids=["windows", "linux", "macos"])
@@ -27,6 +27,8 @@ def backend(request, monkeypatch):
     if module is desktop:
         monkeypatch.setattr(module, "IS_WINDOWS", True)
         monkeypatch.setattr(module, "enable_dpi_awareness", lambda: None)
+        monkeypatch.setattr(module, "window_pid", lambda hwnd: 11)
+        monkeypatch.setattr(module, "process_elevated", lambda pid: False)
         monkeypatch.setattr(module.windows, "app_foreground_window", lambda: state.fg)
         monkeypatch.setattr(module.windows, "foreground_window", lambda: pytest.fail("unexpected fallback"))
         monkeypatch.setattr(module.windows, "window_info", lambda hwnd: None)
@@ -44,6 +46,7 @@ def backend(request, monkeypatch):
 
 @pytest.fixture
 def grabs(monkeypatch):
+    monkeypatch.setattr(screen.privacy, "protected_rects", set)
     requests = []
 
     def grab(region):

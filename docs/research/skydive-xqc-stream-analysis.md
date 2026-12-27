@@ -1,7 +1,7 @@
 # Stream da xQc sobre o OpenAI Skydive — análise do transcript (UI, interação, velocidade e o que replicar no bemtevi)
 
 - **Vídeo:** "xQc Limit-tests OpenAI's Newest product Skydive!" — YouTube `De2aCf-1fs8` (`https://youtu.be/De2aCf-1fs8`), ~66 min (última fala transcrita em `65:43.68`; legendas até `66:00.23`).
-- **Fonte desta análise:** `C:\Users\BRUNO HENRIQUE\AppData\Local\Temp\opencode\skydive_xqc\xQc Limit-tests OpenAI's Newest product Skydive! [De2aCf-1fs8].en-orig.vtt` — WebVTT de legendas automáticas em inglês (2.141 cues).
+- O material analisado foi a legenda automática em inglês do [vídeo de xQc](https://www.youtube.com/watch?v=De2aCf-1fs8).
 - **Escopo:** análise **somente do transcript** (nenhum frame foi assistido). Tudo o que é visual e não foi verbalizado está marcado como **não observável** ou **inferência**.
 - **Método:** parser em Python removeu tags `<00:..>` e duplicatas rolantes do auto-caption → **1.001 linhas únicas (~6,2 mil palavras)**; leitura integral do texto limpo; buscas por palavras-chave (`fast/slow/seconds/speed`, `type/click/write`, `mouse/cursor`, `window/screen/response`, `voice/TTS/reader`, `stop/pause`, `memory/learn`, `Skydive/Codex/ChatGPT/Windows`) e leitura de janelas de ±30–60 s em torno de cada acerto.
 

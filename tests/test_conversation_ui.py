@@ -68,7 +68,7 @@ def test_status_and_controls_follow_the_session(chat):
     assert not chat.text.get("1.0", "end-1c")
     set_language("es")
     chat._apply_language_live()
-    assert panel.headline.cget("text") == "¿Qué vamos a hacer?"
+    assert panel.headline.cget("text") == "Acciones rápidas"
     assert "Explicar la pantalla" in panel.suggestions[0].cget("text")
 
 
@@ -78,6 +78,49 @@ def test_pending_confirmation_has_priority_over_suggestions(chat):
     assert not chat.entry.get("1.0", "end-1c")
     chat._send.assert_not_called()
     assert not chat._confirm_fut.done()
+
+
+def test_desktop_panel_modes_timeline_and_details(chat):
+    from bemtevi.core.types import Mode
+
+    panel = chat._conversation
+    panel._select_mode(Mode.GUIDE)
+    assert chat.mode == Mode.GUIDE
+    assert chat._panel_target() == "desktop"
+    chat._add_user("Conferir os totais")
+    chat.busy = True
+    chat._set_status("Lendo a planilha", "working")
+    chat._add_chip("Localizou a janela", "chip_ok")
+    chat.root.update_idletasks()
+    assert panel.goal == "Conferir os totais" and panel.steps[-1][0] == "chip_ok"
+    assert panel.canvas.winfo_manager() == "place" and not chat.text.winfo_manager()
+    assert chat._panel_phase() == "running"
+    panel._select_mode(Mode.REVIEW)
+    assert chat.mode == Mode.GUIDE
+    panel._toggle_detail()
+    assert chat.text.winfo_manager() == "place" and not panel.canvas.winfo_manager()
+    assert "Localizou a janela" in chat.text.get("1.0", "end")
+    assert all(item.bind("<Return>") and item.bind("<space>") for item in panel.modes.values())
+    chat._finish_busy()
+    chat._set_status("Pronto", "ok")
+    chat._new_chat()
+    assert panel.idle and not panel.steps and not panel.goal
+
+
+def test_mini_signal_includes_stop_while_running(chat):
+    from types import SimpleNamespace
+
+    chat.busy = True
+    chat._set_status("Lendo", "working")
+    chat._set_expanded(False)
+    chat._set_mini_open(False)
+    chat._place()
+    chat.root.update_idletasks()
+    assert chat._mini_visible_size()[0] > chat._mini_orb_size
+    assert chat._mini_badge.winfo_manager() == "place"
+    chat._stop_current = Mock()
+    chat._on_mini_badge(SimpleNamespace(x=165))
+    chat._stop_current.assert_called_once()
 
 
 def test_unavailable_optional_voice_keeps_the_keyless_home_usable(chat, monkeypatch):

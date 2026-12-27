@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from ..config import Config
 from ..ui import tr3 as T
+from .send_guard import SEND_KEYS, identify_send
 from .types import Command, Mode, Observation, PolicyDecision, Verdict, WindowInfo
 
 DRY_RUN_REASON = "dry-run"
@@ -15,7 +16,7 @@ DRY_RUN_REASON = "dry-run"
 ANNOTATION_KINDS = {"say", "done", "fail", "wait", "point", "circle", "highlight", "callout", "clear"}
 ACTION_KINDS = {"move", "click", "double", "right", "drag", "scroll", "type", "press", "focus", "open"}
 
-SEND_BY_KEY_COMBOS = {"enter", "ctrl+enter", "ctrl+shift+enter", "alt+s"}
+SEND_BY_KEY_COMBOS = SEND_KEYS
 DANGEROUS_EXTENSIONS = (
     ".exe", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
     ".msi", ".msp", ".scr", ".hta", ".com", ".pif", ".reg", ".lnk", ".cpl", ".jar",
@@ -182,6 +183,10 @@ class PolicyEngine:
             if obs.element(ref) is None:
                 return PolicyDecision(Verdict.DENY, T(f"elemento #{ref} não existe na observação atual", f"element #{ref} is not in the current observation", f"el elemento #{ref} no existe en la observación actual"), "low")
 
+        send = identify_send(cmd, obs)
+        if send is not None and (kind == "double" or int(cmd.args.get("count", 1)) != 1):
+            return PolicyDecision(Verdict.DENY, T("envio múltiplo bloqueado", "multiple send blocked", "envío múltiple bloqueado"), "high")
+
         if kind == "type":
             ref = cmd.args.get("ref")
             if ref is not None and obs is not None:
@@ -192,12 +197,19 @@ class PolicyEngine:
                 focused = next((e for e in obs.elements if e.focused), None)
                 if focused is not None and focused.password and ref is None:
                     return PolicyDecision(Verdict.DENY, T("campo de senha focado: digitação bloqueada", "focused password field: typing blocked", "campo de contraseña enfocado: escritura bloqueada"), "high")
-            return self._typed_decision(str(cmd.args.get("text", "")), ctx)
+            if send is not None and send.control and str(send.control[0]).casefold() in {"buttoncontrol", "button", "menuitemcontrol", "splitbuttoncontrol", "hyperlinkcontrol"}:
+                return PolicyDecision(Verdict.DENY, T("digitação em botão de envio bloqueada", "typing into a send button blocked", "escritura en botón de envío bloqueada"), "high")
+            decision = self._typed_decision(str(cmd.args.get("text", "")), ctx)
+            if decision.verdict != Verdict.DENY and send is not None:
+                return PolicyDecision(Verdict.CONFIRM, T("digitação pode enviar mensagem", "typing may send a message", "escribir puede enviar un mensaje"), "high")
+            return decision
 
         if kind == "press":
             combo = str(cmd.args.get("keys", "")).lower().replace(" ", "")
             if combo == "ctrl+alt+delete":
                 return PolicyDecision(Verdict.DENY, T("ctrl+alt+delete não é permitido", "ctrl+alt+delete is not allowed", "ctrl+alt+delete no está permitido"), "high")
+            if send is not None:
+                return PolicyDecision(Verdict.CONFIRM, T("Enviar mensagem?", "Send message?", "¿Enviar mensaje?"), "high")
             if combo in SEND_BY_KEY_COMBOS:
                 typed = (ctx.typed_recent or "").strip()
                 if len(typed) >= self.send_text_min_chars:
@@ -221,7 +233,11 @@ class PolicyEngine:
                 el = obs.element(int(cmd.args["ref"]))
                 if el is not None and not el.enabled:
                     return PolicyDecision(Verdict.DENY, T(f"elemento #{el.id} está desabilitado", f"element #{el.id} is disabled", f"el elemento #{el.id} está deshabilitado"), "low")
+            if send is not None and send.explicit_destination:
+                return PolicyDecision(Verdict.CONFIRM, T("Enviar mensagem?", "Send message?", "¿Enviar mensaje?"), "high")
             label, _ = self._label_for(cmd, ctx)
+            if send is not None:
+                return self._confirm(ctx, T("Enviar mensagem?", "Send message?", "¿Enviar mensaje?"), "high")
             hit = self.risky_text(label)
             if hit:
                 return self._confirm(ctx, T(f"ação de risco ({hit}) em: {label or 'alvo'}", f"risky action ({hit}) on: {label or 'target'}", f"acción de riesgo ({hit}) en: {label or 'objetivo'}"), "high")

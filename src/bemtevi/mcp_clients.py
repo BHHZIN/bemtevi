@@ -66,10 +66,24 @@ def _launcher(exe: str) -> list[str]:
     return [exe]
 
 
-def codex_command(exe: str, model: str, server: list[str]) -> list[str]:
+class CodexCommand(list[str]):
+    """Keep the structured launch parameters alongside the ordinary exec argv."""
+
+    def __init__(self, args, launcher, model, settings):
+        super().__init__(args)
+        self.original = tuple(args)
+        self.launcher = tuple(launcher)
+        self.model = model
+        self.settings = settings
+
+
+def codex_command(exe: str, model: str, server: list[str], *, effort: str = "medium") -> CodexCommand:
     """Connect only this server for the turn. The prompt goes through stdin."""
+    if effort not in ("low", "medium"):
+        raise ValueError("Use low ou medium para o esforço do Codex.")
+    launcher = _launcher(exe)
     cmd = [
-        *_launcher(exe), "exec", "--ignore-user-config", "--ephemeral", "--sandbox", "read-only",
+        *launcher, "exec", "--ignore-user-config", "--ephemeral", "--sandbox", "read-only",
         "--skip-git-repo-check", "--disable", "shell_tool", "--json", "--model", model,
     ]
     settings = {
@@ -79,10 +93,11 @@ def codex_command(exe: str, model: str, server: list[str]) -> list[str]:
         "mcp_servers.bemtevi.enabled_tools": list(TOOLS),
         "mcp_servers.bemtevi.env_vars": [
             "BEMTEVI_HOME", "BEMTEVI_NO_AUTOSTART", "BEMTEVI_NO_VOICE", "BEMTEVI_NATIVE", "PYTHONUTF8",
+            "BEMTEVI_AGENT_CURSOR", "BEMTEVI_NO_POPUP",
         ],
         "mcp_servers.bemtevi.startup_timeout_sec": 30,
         "mcp_servers.bemtevi.tool_timeout_sec": 180,
-        "model_reasoning_effort": "medium",
+        "model_reasoning_effort": effort,
         "web_search": "disabled",
     }
     # exec cannot prompt for individual RPCs. The limited Bemtevi server
@@ -91,7 +106,7 @@ def codex_command(exe: str, model: str, server: list[str]) -> list[str]:
         settings[f"mcp_servers.bemtevi.tools.{name}.approval_mode"] = "approve"
     for name, value in settings.items():
         cmd.extend(["-c", name + "=" + json.dumps(value, ensure_ascii=False)])
-    return [*cmd, "-"]
+    return CodexCommand([*cmd, "-"], launcher, model, settings)
 
 
 def claude_command(exe: str, model: str, server: list[str]) -> list[str]:
@@ -117,6 +132,10 @@ class CodexStreamParser:
             event = json.loads(line)
         except ValueError:
             return []
+        return self.feed_event(event)
+
+    def feed_event(self, event: object) -> list[dict]:
+        """Share projection between exec JSONL and already decoded app-server events."""
         if not isinstance(event, dict):
             return []
         item = event.get("item") or {}

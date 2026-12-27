@@ -40,7 +40,41 @@ def check_typing_control(control, expected: ElementInfo | None = None) -> None:
             raise TypingBlocked(password=False)
 
 
-def check_typing_focus(hwnd: int, child: int, expected: ElementInfo | None = None) -> None:
+class FramePasswordCheck:
+    """Reuse only the UIA property request during one synchronous text dispatch."""
+
+    def __init__(self):
+        self._request = None
+
+    def checked(self, hwnd: int, *, foreground: bool) -> bool:
+        try:
+            from uiautomation.uiautomation import _AutomationClient
+
+            api = _AutomationClient.instance().IUIAutomation
+            if self._request is None:
+                request = api.CreateCacheRequest()
+                request.AddProperty(30019)
+                self._request = request
+            # Keep foreground semantics: the focused field can be a virtual
+            # descendant of the SALFRAME. Never substitute its parent here.
+            if foreground:
+                field = api.GetFocusedElementBuildCache(self._request)
+                if foreground_hwnd() != hwnd:
+                    raise TypingBlocked(password=False)
+            else:
+                field = api.ElementFromHandleBuildCache(hwnd, self._request)
+            protected = field.GetCachedPropertyValue(30019)
+        except (InterruptedError, TypingBlocked):
+            raise
+        except Exception:
+            return False
+        if protected:
+            raise TypingBlocked()
+        return protected is False
+
+
+def check_typing_focus(hwnd: int, child: int, expected: ElementInfo | None = None, *,
+                       frame_check: FramePasswordCheck | None = None) -> None:
     """Check the target window only, without activating it or reading any value."""
     if not IS_WINDOWS or not hwnd:
         return
@@ -48,17 +82,23 @@ def check_typing_focus(hwnd: int, child: int, expected: ElementInfo | None = Non
         try:
             import win32gui
 
-            edit = win32gui.GetClassName(child).lower().startswith(("edit", "richedit"))
+            class_name = win32gui.GetClassName(child).lower()
+            edit = class_name.startswith(("edit", "richedit"))
             # GWL_STYLE / ES_PASSWORD on native Win32 edit controls.
             protected = edit and bool(win32gui.GetWindowLong(child, -16) & 0x20)
         except Exception:
+            class_name = ""
             protected = False
         if protected:
             raise TypingBlocked()
     try:
         import uiautomation as auto
 
-        if foreground_hwnd() == hwnd:
+        foreground = foreground_hwnd() == hwnd
+        if child and class_name == "salframe" and expected is None and frame_check is not None:
+            if frame_check.checked(child, foreground=foreground):
+                return
+        if foreground:
             control = auto.GetFocusedControl()
             if foreground_hwnd() != hwnd:
                 return
@@ -66,6 +106,8 @@ def check_typing_focus(hwnd: int, child: int, expected: ElementInfo | None = Non
             control = auto.ControlFromHandle(child)
         else:
             return
+    except (TypingBlocked, InterruptedError):
+        raise
     except Exception:
         return
     if control is not None:
@@ -255,7 +297,7 @@ def enumerate_window_elements(
     return out
 
 
-def _cached_elements(array, role_names, limit):
+def _cached_elements(array, role_names, limit, *, location_only=False):
     """Project one UIA snapshot only. Never request Value or Text patterns."""
     out = []
     seen = set()
@@ -275,6 +317,13 @@ def _cached_elements(array, role_names, limit):
         protected = bool(get(30019))
         name = "" if protected else (get(30005) or "").strip().replace("\n", " ").replace("\r", " ")[:120]
         if not name and role not in _CTRL_TYPES_WITHOUT_NAME_OK:
+            continue
+        if location_only:
+            out.append(ElementInfo(
+                # Preserve the source index so a grid can bind the exact COM element.
+                id=i + 1, role=role, name=name, password=protected,
+                rect=(round(x), round(y), round(x + w), round(y + h)),
+            ))
             continue
         rid = runtime_key(get(30000) or "")
         if rid and rid in seen:
@@ -297,7 +346,38 @@ def _cached_elements(array, role_names, limit):
     return out
 
 
-def enumerate_bound_elements(hwnd: int, *, max_elements: int = 120):
+def _calc_elements(snapshot, roles, limit):
+    """Keep the address pair even when long toolbars fill the observation budget."""
+    from .documents import calc_location
+
+    elements = _cached_elements(snapshot, roles, max(limit, 320))
+    head = elements[:limit]
+    if len(elements) <= limit or calc_location(head) is not None:
+        return head
+    bars = [e for e in elements if e.role == "ToolBarControl"]
+    for box in elements:
+        if box.role != "ComboBoxControl":
+            continue
+        for bar in bars:
+            if calc_location([bar, box]) is None:
+                continue
+            # Never hide a password, focus, or root to accommodate the pair.
+            keep = {e.id for e in elements if e.focused or e.password or not e.depth}
+            keep.update((bar.id, box.id))
+            if len(keep) > limit:
+                return head
+            for e in head:
+                if len(keep) == limit:
+                    break
+                keep.add(e.id)
+            out = [e for e in elements if e.id in keep]
+            for i, e in enumerate(out, 1):
+                e.id = i
+            return out
+    return head
+
+
+def enumerate_bound_elements(hwnd: int, *, max_elements: int = 120, calc_retry=False):
     """Gather the window's properties in a single call instead of a round trip per field."""
     if IS_WINDOWS and hwnd:
         try:
@@ -310,12 +390,96 @@ def enumerate_bound_elements(hwnd: int, *, max_elements: int = 120):
                 request.AddProperty(prop)
             element = auto.ControlFromHandle(hwnd).Element
             snapshot = element.FindAllBuildCache(7, uia.CreateTrueCondition(), request)
-            elements = _cached_elements(snapshot, auto.ControlTypeNames, max_elements)
+            project = _calc_elements if calc_retry else _cached_elements
+            elements = project(snapshot, auto.ControlTypeNames, max_elements)
             if elements:
                 return elements
+        except InterruptedError:
+            raise
         except Exception:  # Some COM providers do not implement BuildCache.
             pass
     return enumerate_window_elements(hwnd, max_elements=max_elements)
+
+
+def _calc_snapshot(hwnd: int, *, grid=False):
+    """Query both roles in the same UIA tree traversal, even if the box precedes its toolbar."""
+    import uiautomation as auto
+    from uiautomation.uiautomation import _AutomationClient
+
+    uia = _AutomationClient.instance().IUIAutomation
+    condition = uia.CreateOrCondition(
+        uia.CreatePropertyCondition(30003, 50021),  # ControlType = ToolBar
+        uia.CreatePropertyCondition(30003, 50003),  # ControlType = ComboBox
+    )
+    request = uia.CreateCacheRequest()
+    for prop in (30001, 30003, 30005, 30019, 30022):
+        request.AddProperty(prop)
+    if grid:
+        request.AddProperty(30008)  # HasKeyboardFocus
+    root = auto.ControlFromHandle(hwnd).Element
+    matches = root.FindAllBuildCache(4, condition, request)  # TreeScope_Descendants
+    return matches, request, auto.ControlTypeNames
+
+
+def _calc_controls(hwnd: int) -> list[ElementInfo]:
+    matches, _, roles = _calc_snapshot(hwnd)
+    return _cached_elements(matches, roles, 180, location_only=True)
+
+
+def calc_grid_reader(hwnd: int):
+    """Keep one UIA element for this synchronous batch only, never a cached address."""
+    from .documents import calc_location
+
+    def full_read():
+        return read_calc_location(hwnd)
+
+    if not IS_WINDOWS or not hwnd:
+        return full_read
+    try:
+        matches, request, roles = _calc_snapshot(hwnd, grid=True)
+        controls = _cached_elements(matches, roles, 180, location_only=True)
+        bars = [e for e in controls if e.role == "ToolBarControl"]
+        for candidate in controls:
+            if candidate.role == "ComboBoxControl" and calc_location([*bars, candidate]) is not None:
+                box = matches.GetElement(candidate.id - 1)
+                rect = tuple(box.GetCachedPropertyValue(30001))
+                break
+        else:
+            return full_read
+    except InterruptedError:
+        raise
+    except Exception:
+        return full_read
+
+    def read():
+        try:
+            get = box.BuildUpdatedCache(request).GetCachedPropertyValue
+            if (get(30003) != 50003 or get(30019) or get(30022) or get(30008)
+                    or tuple(get(30001) or ()) != rect):
+                return None
+            return (get(30005) or "").strip()
+        except InterruptedError:
+            raise
+        except Exception:
+            return full_read()
+
+    return read
+
+
+def read_calc_location(hwnd: int) -> str | None:
+    """An empty name signals a pending edit. Never retry it as a missing control."""
+    from .documents import calc_location
+
+    if IS_WINDOWS and hwnd:
+        try:
+            location = calc_location(_calc_controls(hwnd))
+            if location is not None:
+                return location
+        except InterruptedError:
+            raise
+        except Exception:
+            pass  # Some providers cannot filter a BuildCache request.
+    return calc_location(enumerate_bound_elements(hwnd, max_elements=180))
 
 
 def same_target(previous: ElementInfo, live: ElementInfo) -> bool:

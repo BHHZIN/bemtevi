@@ -5,14 +5,12 @@ windows, live frame stream, diff and synthetic input.
 
 ## Build & test (Windows)
 
-The toolchain is rustup in user space plus the MSVC linker from Visual Studio.
-From a shell with `~/.cargo/bin` on PATH:
+Use a Developer PowerShell for Visual Studio with MSVC and stable Rust on PATH.
+From the repository root, run the packaging script. It tests the crate, remaps
+local paths in panic locations and checks the executable before bundling it.
 
-```bat
-call "D:\GameDev\VS2026\VC\Auxiliary\Build\vcvars64.bat"
-cd native\bemtevi-core
-cargo test --release
-cargo build --release --bin bemtevi-core
+```powershell
+.\scripts\build-native.ps1
 ```
 
 ## Protocol

@@ -1,5 +1,7 @@
 # GPT Terra no Bemtevi e no Hermes Computer Use
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 Em duas rodadas de seis tarefas, o Bemtevi concluiu **9 de 12** e o Hermes Computer Use **10 de 12**. Na segunda rodada os dois terminaram cinco de seis. A amostra é pequena e uma tela do Writer na primeira rodada ficou ambígua. A diferença de um caso não permite declarar um vencedor geral.
 
 | Meta verificada no aplicativo | Bemtevi | Hermes |

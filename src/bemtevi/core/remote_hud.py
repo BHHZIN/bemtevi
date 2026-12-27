@@ -16,6 +16,7 @@ import socket
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any
 
 from .overlay import BaseHUD, NullHUD, TkHUD
@@ -190,6 +191,31 @@ class RemoteHud(BaseHUD):
             pass
         self._spawn_failed_at = time.time()
         return False
+
+    @contextmanager
+    def watch_stop(self, batch_stop: threading.Event):
+        """Follow the local Stop button while an external MCP batch owns execution."""
+        initial = self._call("stop_epoch", timeout=.3)
+        if not initial or not initial.startswith("ok epoch="):
+            yield
+            return
+        finished = threading.Event()
+
+        def watch():
+            while not finished.wait(.08):
+                reply = self._call("stop_epoch", timeout=.3)
+                if reply != initial:
+                    if not finished.is_set():
+                        batch_stop.set()
+                    return
+
+        thread = threading.Thread(target=watch, name="bemtevi-panel-stop", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            finished.set()
+            thread.join(timeout=.8)
 
     def _fb(self) -> BaseHUD:
         if self._fallback is None:

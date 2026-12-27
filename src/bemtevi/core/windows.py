@@ -9,8 +9,9 @@ import time
 import webbrowser
 
 from .native import get_native
+from .privacy import current_process
 from .types import WindowInfo
-from .winapi import IS_WINDOWS, process_name, window_pid, window_rect
+from .winapi import IS_WINDOWS, window_pid, window_rect
 
 if IS_WINDOWS:
     import win32con  # type: ignore[import-not-found]
@@ -30,7 +31,7 @@ def _win_from_native(d: dict) -> WindowInfo | None:
         return WindowInfo(
             hwnd=int(d.get("hwnd", 0)),
             title=str(d.get("title", "")),
-            process=str(d.get("process", "?")),
+            process=current_process(window_pid(int(d["hwnd"]))),
             class_name=str(d.get("class_name", "")),
             rect=(int(r[0]), int(r[1]), int(r[2]), int(r[3])),
             foreground=bool(d.get("foreground", False)),
@@ -66,7 +67,7 @@ def foreground_window() -> WindowInfo | None:
     return WindowInfo(
         hwnd=hwnd,
         title=title,
-        process=process_name(window_pid(hwnd)),
+        process=current_process(window_pid(hwnd)),
         class_name=cls,
         rect=window_rect(hwnd),
         foreground=True,
@@ -122,7 +123,7 @@ def list_windows(limit: int = 30, *, exclude_pids: set[int] | None = None) -> li
                 WindowInfo(
                     hwnd=int(hwnd),
                     title=title.strip(),
-                    process=process_name(window_pid(hwnd)),
+                    process=current_process(window_pid(hwnd)),
                     class_name=cls,
                     rect=(int(l), int(t), int(r), int(b)),
                     foreground=int(hwnd) == fg,
@@ -233,7 +234,7 @@ def _winfo(hwnd: int) -> WindowInfo:
     return WindowInfo(
         hwnd=int(hwnd),
         title=title,
-        process=process_name(window_pid(hwnd)),
+        process=current_process(window_pid(hwnd)),
         class_name=cls,
         rect=window_rect(hwnd),
         foreground=True,

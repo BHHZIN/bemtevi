@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.24.0rc12 · Prévia para Windows
+
+- Abra **Central de agentes** no menu da barra ou execute `bemtevi agents`. Acompanhe o progresso e cancele um lote individual. Janelas diferentes podem trabalhar em paralelo. Na mesma janela, a fila exige nova observação se outro agente tiver agido.
+- O executor reconhece botões de envio e atalhos em aplicativos de comunicação, confere o destino antes de executar e bloqueia repetições recentes entre processos do mesmo perfil. Quando a interface expõe o destinatário, a proteção também alcança outra janela da conversa.
+- A opção **Live com vídeo da janela** compartilha apenas o alvo autorizado. Microfone e vídeo têm controles separados. Uma interrupção por voz durante a ação cancela o restante do lote e exige nova observação.
+- Em **Demonstrações**, ensine cliques, rolagens e arrastos retos. Revise o arquivo local antes de reproduzi-lo em uma janela compatível na tela secundária.
+- O instalador Windows inclui áudio e WebSocket para o Live. O processo de compilação do núcleo Rust substitui os caminhos locais por caminhos genéricos.
+
+## 0.24.0rc11 · Prévia local
+
+- Decalque local na barra, no orbe e em `bemtevi trace`. Compare o original e o resultado com zoom sincronizado. Exporte o SVG, o PNG e as métricas em uma nova pasta. Curvas e polígonos usam os motores Rust incluídos no pacote. A cópia exata preserva os pixels visíveis do PNG.
+- O servidor separado `bemtevi trace imagem.png --mcp --out pasta-nova` recebe a referência e o destino do operador. Ele não controla o desktop. As ferramentas só podem observar, preparar uma prévia e salvar uma vez.
+- No Windows, o ponteiro do Bemtevi identifica clientes MCP reconhecidos. A identificação é visual e não altera permissões.
+- A busca de quadros pelo MCP aceita passo `auto` em até duas passagens. O modo numérico mantém a busca ordenada.
+- O Calc busca a caixa de endereço além do limite inicial de elementos e aguarda a célula prevista a cada avanço da grade. O Writer reaproveita a definição da consulta de acessibilidade e lê a proteção do campo a cada unidade de texto.
+
+## 0.24.0rc10 · Prévia local
+
+- Writer e Calc agora conferem o editor de destino durante a digitação. Se o foco estiver ausente, o Bemtevi espera brevemente e confere de novo o documento. Se outra janela receber o foco da aplicação, ele interrompe a ação sem trocar de janela.
+- O Calc aguarda a mudança de célula com intervalos crescentes. A perda do endereço, uma edição pendente ou uma célula inesperada continuam interrompendo o lote. O MCP orienta a selecionar o ponto de inserção no Writer quando o cursor de texto não está visível.
+- O perfil Terra com esforço baixo reduz o contexto de programação e registra os tempos da primeira ação e o uso de tokens, quando disponível. O teste mantém a tarifa padrão. A busca no vídeo reduz a região de interesse diretamente e compensa o tempo de captura.
+- A área de avaliações ganhou medição de fidelidade visual, decalque vetorial opcional, reprodução de faixas de cor e uma bancada local para avaliar decisões e formulários de ordens com cotações históricas. Esses ensaios não dão ao MCP comum acesso a uma corretora.
+
+## 0.24.0rc9 · Prévia local
+
+- A preparação do Codex confere o catálogo completo. Ao receber a tarefa, o cliente revalida a conta e a conexão do Bemtevi em paralelo. Mudanças na configuração invalidam a preparação.
+- Em uma janela vinculada por mensagens, o cliente restrito recebe instruções curtas sobre os comandos disponíveis. A imagem inicial autorizada já vale como observação.
+- A navegação por setas no Chromium tolera contadores numéricos durante uma leitura de acessibilidade quando a janela e o documento em foco continuam identificados. A comparação visual agrupa a sequência de setas.
+- O Calc aceita uma forma compacta de `grid` e conserva a matriz JSON. Uma leitura inicial sem a caixa de endereço permite uma nova observação. A digitação por mensagens mantém as verificações de senha, janela e interrupção a cada unidade UTF-16.
+- A busca de vídeo ajusta a espera após detectar atraso de decodificação, mantendo as duas leituras de confirmação.
+
+## 0.24.0rc8 · Prévia local
+
+- O perfil Rápido do Terra prepara instruções curtas para operar o desktop. O cliente registra tempos de preparação, envio e início da primeira ferramenta sem gravar imagens ou texto na medição.
+- O MCP acompanha a janela durante as ações e informa variação visual por etapa. Antes de outro clique ou arrasto por coordenadas, confere se a região de destino mudou. Na grade do Calc, a comparação ocorre entre células concluídas.
+- A rolagem protegida exige movimento visual no sentido solicitado. O Bemtevi interrompe o lote quando o efeito fica incerto.
+- No Windows, a observação bloqueia janelas de gerenciadores de senhas reconhecidos e cobre seus retângulos nas capturas do monitor. O Live usa o caminho de observação com filtros do Python.
+- O comando `parallel` aceita documentos do mesmo processo em janelas independentes, com títulos distintos e sem sobreposição.
+
+## 0.24.0rc7 · Prévia local
+
+- O Codex pode preparar uma sessão efêmera para a janela autorizada. O servidor só observa a janela após o pedido, e a barra usa a primeira imagem no mesmo turno.
+- O MCP do Windows mantém o cursor próprio, inclusive sem painel. O executor e o backend bloqueiam os atalhos para entrada física. A seleção automática de transporte usa mensagens.
+- Os comandos `type_html` e `grid` cobrem marcação estática e pequenas tabelas. A entrada no Calc valida a célula inicial após o clique e acompanha a seleção em todo o lote.
+- A busca de vídeo aproveita o tempo de captura e inspeção dos controles entre amostras. Mudanças em contadores do título do Chromium podem provocar uma nova leitura da mesma janela.
+
+## 0.24.0rc6 · Prévia local
+
+- Painel de tarefas com os controles de voz e modo, escolha de janela, atividade e parada. O histórico de conversa fica em **Detalhes**. O cartão MCP mostra o estado e a categoria do alvo.
+- O Codex pode reutilizar o processo local por até dois minutos. Cada tarefa recebe sua própria conversa efêmera e conexão MCP.
+- O MCP aceita sequências limitadas de setas e busca de quadros por cor. O Calc consulta especificamente os controles da barra de fórmulas.
+- No Windows, `bemtevi parallel` opera até quatro janelas selecionadas localmente, sem entrada física.
+
 ## v0.24.0rc5 · Pré-lançamento para Windows x64 · 27/12/2026
 
 - O instalador prepara o cache do servidor MCP antes do primeiro uso, sem abrir a barra ou acessar o desktop.
@@ -180,7 +233,7 @@
 
 - **`core/hermes_profile.py` (novo)**: `hermes_default_root`, `profile_name_for_home`, `list_profiles` e `detect_hermes_home(explicit=None, env=None)` com prioridade: explícito → `HERMES_HOME` concreto (perfil com `config.yaml`) → `%APPDATA%\Hermes\active-profile.json` (`profile` ou `connectionProfiles.local`; `default` resolve a raiz) → `<root>/active_profile` → raiz padrão com `config.yaml` → perfil com `config.yaml` mais recente. `HERMES_HOME` apontando para a raiz fica só como fallback para o perfil ativo do Desktop vencer.
 - **`popup.py`**: `self._hermes_home_explicit = bool(hermes_home)` e `self.hermes_profile`; `_refresh_hermes_profile()` detecta automaticamente (ou deriva o nome do explícito), atualiza `hermes_home`/`hermes_profile` e reinicia `hermes_session`/`hermes_continue` se o perfil mudou; chamado no `__init__`, no início do motor Hermes (`_start_engine`), em `_apply_open_context` (botão Hermes Desktop marca explícito + nome; sem `hermes_home` segue o ativo), em `_set_engine('hermes')` (nota `— motor: Hermes · perfil operator (auto) —`). `_context_detail`, `_start_engine` e o status do controle (`hermes_profile=...`) mostram o perfil. `env_extra["HERMES_HOME"]` passa o perfil detectado ao CLI do Hermes.
-- **Atalho próprio como app (`cli.py::cmd_shortcut`)**: alvos `popup --show --expanded` (via `bemteviw.exe` ou `pythonw -m bemtevi`), ícone `bemtevi.ico`, `WindowStyle=1`, descrição “bemtevi — app flutuante de computer use (estilo Skydive)”; help de `--hermes-home` atualizado (“vazio = detecta o perfil ativo automaticamente”). Atalhos criados nesta máquina em `%USERPROFILE%\Desktop\bemtevi.lnk` e `%APPDATA%\Microsoft\Windows\Start Menu\Programs\bemtevi.lnk` e verificado ao vivo: abrir pelo alvo do atalho sem `HERMES_HOME` de perfil (raiz) subiu `expanded=1 mini=0 cwd=D:\Skydive for Hermes ... hermes_home=...\profiles\operator hermes_profile=operator`.
+- **Atalho próprio como app (`cli.py::cmd_shortcut`)**: alvos `popup --show --expanded` (via `bemteviw.exe` ou `pythonw -m bemtevi`), ícone `bemtevi.ico`, `WindowStyle=1`, descrição “bemtevi — app flutuante de computer use (estilo Skydive)”; help de `--hermes-home` atualizado (“vazio = detecta o perfil ativo automaticamente”).
 - **Testes/versão**: novo `tests/test_hermes_profile.py` (2 testes: prioridade da detecção e auto-detecção no popup com reset de sessão/explicit); 275 testes passando; versão 0.16.0 em pacote/plugins; wheel `bemtevi-0.16.0-py3-none-any.whl`.
 
 ## v0.15.0 — controle de velocidade Fast / Normal / Slow (otimização + ritmo ajustável pelo usuário)

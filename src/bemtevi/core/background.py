@@ -13,16 +13,25 @@ foreground fallback (unless the caller opts into `desktop.background_fallback`).
 from __future__ import annotations
 
 import ctypes
+import struct
 import time
 from typing import Any
 
-from .uia import TypingBlocked, check_typing_control, check_typing_focus, runtime_key
+from .uia import FramePasswordCheck, TypingBlocked, check_typing_control, check_typing_focus, runtime_key
 from .winapi import IS_WINDOWS
 
 if IS_WINDOWS:
     from ctypes import wintypes
 
     user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+    class GUITHREADINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD),
+            ("hwndActive", wintypes.HWND), ("hwndFocus", wintypes.HWND), ("hwndCapture", wintypes.HWND),
+            ("hwndMenuOwner", wintypes.HWND), ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND),
+            ("rcCaret", wintypes.RECT),
+        ]
 else:  # pragma: no cover
     wintypes = None
     user32 = None
@@ -209,8 +218,8 @@ def _belongs_to(hwnd: int, child: int) -> bool:
         return False
 
 
-def _focused_hwnd(hwnd: int) -> int:
-    """HWND that has keyboard focus inside the target window's GUI thread (works while it is in background)."""
+def _thread_focus(hwnd: int) -> int:
+    """Raw GUI thread focus. Never use this HWND as a message destination."""
     if not IS_WINDOWS or not hwnd:
         return 0
     try:
@@ -218,22 +227,18 @@ def _focused_hwnd(hwnd: int) -> int:
         if not tid:
             return 0
 
-        class GUITHREADINFO(ctypes.Structure):
-            _fields_ = [
-                ("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD),
-                ("hwndActive", wintypes.HWND), ("hwndFocus", wintypes.HWND), ("hwndCapture", wintypes.HWND),
-                ("hwndMenuOwner", wintypes.HWND), ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND),
-                ("rcCaret", wintypes.RECT),
-            ]
-
         gti = GUITHREADINFO()
         gti.cbSize = ctypes.sizeof(GUITHREADINFO)
         if user32.GetGUIThreadInfo(int(tid), ctypes.byref(gti)):
-            focus = int(gti.hwndFocus or 0)
-            return focus if _belongs_to(hwnd, focus) else 0
+            return int(gti.hwndFocus or 0)
     except Exception:
         pass
     return 0
+
+
+def _focused_hwnd(hwnd: int) -> int:
+    focus = _thread_focus(hwnd)
+    return focus if _belongs_to(hwnd, focus) else 0
 
 
 # ---------------------------------------------------------------------------
@@ -321,7 +326,7 @@ def _uia_click_or_ancestor(ctrl: Any, abort_check=None) -> str | None:
 
 def click_background(
     hwnd: int, x: int, y: int, button: str = "left", count: int = 1, element: Any = None, abort_check=None,
-    *, patterns: bool = True,
+    *, patterns: bool = True, calc_selection: bool = False,
 ) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "background requer Windows"
@@ -371,7 +376,15 @@ def click_background(
         lp = _client_lparam(target, x, y)
         if lp is None or not _post(target, WM_MOUSEMOVE, 0, lp):
             return False, "background: ponto indisponível"
-    dispatch = _sendmsg if use_send else _post
+    def dispatch(control, message, flags, pos):
+        if not use_send:
+            return _post(control, message, flags, pos)
+        # Calc can update its formula bar and accessibility tree on mouse-up.
+        # Give that one dispatch time to return, without sleeping or replaying.
+        if calc_selection:
+            return _sendmsg(control, message, flags, pos, 900)
+        return _sendmsg(control, message, flags, pos)
+
     clicks = max(1, int(count))
     for i in range(clicks):
         if abort_check is not None and abort_check():
@@ -395,22 +408,24 @@ def _post_chars(hwnd: int, text: str, abort_check=None, *, after_first=None) -> 
     if not hwnd:
         return False
     units = str(text).replace("\r\n", "\n").encode("utf-16-le")
-    for i in range(0, len(units), 2):
+    total = len(units) // 2
+    started = time.monotonic() if total > 8 else 0.0
+    for i, (code,) in enumerate(struct.iter_unpack("<H", units)):
         if abort_check is not None and abort_check():
             raise InterruptedError("background interrompido")
-        code = int.from_bytes(units[i : i + 2], "little")
         if code == 0x0A:  # newline → CR for edit controls
             code = 0x0D
         if not _post(hwnd, WM_CHAR, code, 1):
             if i:
                 raise RuntimeError("WM_CHAR: digitação parcial, envio cancelado")
             return False
-        if i == 0 and after_first is not None and len(units) > 2 and code == ord("="):
+        if i == 0 and after_first is not None and total > 1 and code == ord("="):
             after_first()
-        # Preserve the per-unit takeover / password check, but yield in small
-        # groups instead of incurring Windows timer granularity for each unit.
-        if (i + 2) % 16 == 0 and i + 2 < len(units):
-            time.sleep(.001)
+        # Yield every eight units. Count time spent in live focus/password
+        # checks toward pacing instead of always adding another millisecond.
+        if (i + 1) % 8 == 0 and i + 1 < total:
+            time.sleep(max(0.0, 0.001 - (time.monotonic() - started)))
+            started = time.monotonic()
     return True
 
 
@@ -459,13 +474,17 @@ def type_background(hwnd: int, text: str, element: Any = None, abort_check=None,
         return True, "UIA ValuePattern"
     # Only unqualified typing can intentionally address the focused control.
     focus = _focused_hwnd(hwnd)
+    frame_check = FramePasswordCheck() if focus == hwnd else None
 
     def stop_typing() -> bool:
         if abort_check is not None and abort_check():
             return True
         if _focused_hwnd(hwnd) != focus:
             raise TypingBlocked(password=False)
-        check_typing_focus(hwnd, focus)
+        if frame_check is None:
+            check_typing_focus(hwnd, focus)
+        else:
+            check_typing_focus(hwnd, focus, frame_check=frame_check)
         return bool(abort_check is not None and abort_check())
 
     if focus and _post_chars(focus, text, stop_typing, after_first=after_first):
@@ -473,7 +492,7 @@ def type_background(hwnd: int, text: str, element: Any = None, abort_check=None,
     return False, "background: não achei campo editável (use o modo foreground ou aponte um EditControl)"
 
 
-def press_background(hwnd: int, keys: str, abort_check=None) -> tuple[bool, str]:
+def press_background(hwnd: int, keys: str, abort_check=None, *, grid_commit=False) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "background requer Windows"
     from . import act
@@ -518,7 +537,12 @@ def press_background(hwnd: int, keys: str, abort_check=None) -> tuple[bool, str]
                     raise RuntimeError("background: envio parcial de teclas")
                 return False, "background: falha ao enviar tecla"
             pressed.append(vk)
-            time.sleep(0.02 if vk == key_vk else 0.004)
+            # Directional messages are enqueued in order. They need no
+            # physical key hold. Retain the delay for modifiers and editors.
+            # The grid waits for the live cell transition after key-up.
+            commit = grid_commit and key_vk in (0x09, 0x0D)
+            if modifiers or (not commit and key_vk not in (0x25, 0x26, 0x27, 0x28)):
+                time.sleep(0.02 if vk == key_vk else 0.004)
     finally:
         released = True
         for vk in reversed(pressed):

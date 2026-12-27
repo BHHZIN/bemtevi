@@ -190,7 +190,7 @@ def test_cli_and_defaults_for_floating_bar():
     assert p.parse_args(["popup", "--no-activate"]).no_activate is True
     cfg = Config()
     assert cfg.get("popup.compact_style") == "bar"
-    assert cfg.get("popup.bar_width") == 780 and cfg.get("popup.bar_height") == 640
+    assert cfg.get("popup.bar_width") == 460 and cfg.get("popup.bar_height") == 462
     assert cfg.get("popup.autostart") is True
     assert cfg.get("popup.opencode_pure") is True
 

@@ -1,5 +1,7 @@
 # Freefall on Windows: one bounded planning run
 
+> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+
 Date: 2026-12-23. Machine: Windows 11, Freefall **0.3.0** installed per-user by MSI at
 `$env:LOCALAPPDATA\Programs\Freefall` (PATH not updated; entry points are
 `freefall.cmd`, `freefall-brain.cmd` and `bin\freefall-windows.exe`, called by full path).

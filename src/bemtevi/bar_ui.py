@@ -243,6 +243,9 @@ def mic_icon(
         fill = mix(pal["BAR_HOVER"], pal["FG"], 0.06 if hover else 0.0)
         outline = mix(pal["BORDER"], pal["FG"], 0.18 if hover else 0.02)
         fg = mix(pal["DIM"], pal["FG"], 0.42 if hover else 0.12)
+        if s >= 36:
+            fill = mix(pal["BAR"], pal["ACCENT"], .15 if hover else .035)
+            outline = fg = pal["ACCENT"] if _rgb(pal["BAR"])[0] < 175 else pal["FG"]
     d.ellipse((m, m, S - m, S - m), fill=fill, outline=outline, width=max(ss, round(S * 0.035)))
     cx, cy = S / 2.0, S / 2.0
     # capsule
@@ -427,7 +430,23 @@ def line_icon(name: str, color: str, size: int = 18) -> Image.Image:
     def line(*values):
         pen.line(coords(*values), fill=color, width=stroke, joint="curve")
 
-    if name == "history":
+    if name == "collapse":
+        line(5, 12, 19, 12)
+    elif name == "menu":
+        for x in (5, 12, 19):
+            pen.ellipse(coords(x-1.5, 10.5, x+1.5, 13.5), fill=color)
+    elif name == "settings":
+        _draw_gear(pen, 12*scale, 12*scale, 25*scale, _SS, color, (0, 0, 0, 0))
+    elif name == "log":
+        for y in (6, 12, 18):
+            line(4, y, 6, y)
+            line(9, y, 21, y)
+    elif name == "pause":
+        for x in (7, 15):
+            pen.rounded_rectangle(coords(x, 5, x + 3, 19), radius=scale, fill=color)
+    elif name == "play":
+        pen.polygon(coords(6, 4, 20, 12, 6, 20), fill=color)
+    elif name == "history":
         pen.arc(coords(3, 3, 21, 21), 207, 513, fill=color, width=stroke)
         line(3, 3, 3, 9, 9, 9)
         line(12, 7, 12, 12, 16, 15)

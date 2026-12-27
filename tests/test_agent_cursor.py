@@ -292,20 +292,20 @@ def test_harness_context_summary_and_compact_mode():
     p = object.__new__(PopupChat)
     p.cfg = Config()
     p.engine = "opencode"
-    p.cwd = r"D:\Skydive for Hermes"
+    p.cwd = r"D:\Projeto de exemplo"
     p.hermes_home = ""
     p.oc_session = None
     p.hermes_session = None
     p.expanded = False
-    assert p._context_summary() == "OpenCode · Skydive for Hermes · sessão nova"
-    assert p._context_detail(full=True) == r"D:\Skydive for Hermes · sessão nova"
+    assert p._context_summary() == "OpenCode · Projeto de exemplo · sessão nova"
+    assert p._context_detail(full=True) == r"D:\Projeto de exemplo · sessão nova"
     assert p._should_expand_on_send() is False
     p.oc_session = "ses_1234abcd000000000000000000"
-    assert p._context_summary() == "OpenCode · Skydive for Hermes · ses_1234abcd…"
+    assert p._context_summary() == "OpenCode · Projeto de exemplo · ses_1234abcd…"
     p.engine = "hermes"
     p.hermes_home = r"C:\Users\X\AppData\Local\hermes\profiles\operator"
     summary = p._context_summary()
-    assert summary.startswith("Hermes · Skydive for Hermes · operator · ")
+    assert summary.startswith("Hermes · Projeto de exemplo · operator · ")
     p.engine = "dive"
     assert p._should_expand_on_send() is True
     p.engine = "opencode"

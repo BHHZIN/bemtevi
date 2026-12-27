@@ -6,7 +6,7 @@ flutuante é aberto por um **botão no Hermes Desktop**, não por um comando `/`
 
 ## Primeira conexão no Windows
 
-A RC5 prepara os módulos do MCP durante a instalação. Se já usa o Hermes, atualize o plugin em
+O instalador da RC12 prepara os módulos do MCP durante a instalação. Se já usa o Hermes, atualize o plugin em
 **Integrações** e reabra o cliente. No primeiro pedido, o plugin aguarda até 90 segundos pelo
 `initialize` do processo filho e continua assim que recebe a resposta. O limite vale só para
 a negociação de cada conexão. O plugin não reenvia cliques ou textos se a ação perder o prazo.

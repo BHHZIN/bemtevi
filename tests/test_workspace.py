@@ -440,11 +440,18 @@ def test_picker_theme_keyboard_and_busy_states(monkeypatch, tmp_path, tk_display
         panel.root.update_idletasks()
         assert panel.root.bind("<Alt-Key-2>")
         assert panel._main_menu_obj.type(6) == "cascade"
+        panel._apply_language_live()
+        assert panel._main_menu_obj.entrycget(7, "label") == popup.T("Decalque…", "Trace…", "Calco…")
+        assert panel._orb_menu_obj.entrycget(6, "label") == panel._main_menu_obj.entrycget(7, "label")
+        assert panel._orb_menu_obj.entrycget(9, "label") == popup.tr("tray.stop")
+        assert panel._main_menu_obj.entrycget("end", "label") == popup.tr("tray.quit")
+        assert panel._main_menu_obj.entrycget(8, "label") == popup.T(
+            "Central de agentes…", "Agent center…", "Central de agentes…")
         panel._load_workspace_choices()
         menu = panel._workspace_menu
         assert menu.entrycget(0, "state") == "disabled" and "mspaint.exe" in menu.entrycget(2, "label")
         menu.invoke(2)
-        assert bound == [("hwnd:501:pid:50", "auto")]
+        assert bound == [("hwnd:501:pid:50", "messages")]
         panel.busy = True
         panel._load_workspace_choices()
         assert menu.index("end") == 0 and menu.entrycget(0, "state") == "disabled"
@@ -459,7 +466,7 @@ def test_picker_theme_keyboard_and_busy_states(monkeypatch, tmp_path, tk_display
         assert menu.entrycget(2, "label").startswith("✓")
         assert "mspaint.exe" in panel._idle_hint()
         menu.invoke(0)
-        assert bound[-1] == ("", "auto")
+        assert bound[-1] == ("", "messages")
         errors = []
 
         def unavailable(*a):

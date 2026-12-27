@@ -52,6 +52,8 @@ jobs:
         run: |
           uv build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --no-sync python scripts/check_release.py dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $wheel = (Get-ChildItem dist -Filter '*.whl' -File -ErrorAction Stop).FullName
           $clean = Join-Path $env:RUNNER_TEMP 'bemtevi check'
           uv venv --python 3.12 $clean

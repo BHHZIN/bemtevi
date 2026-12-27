@@ -1,4 +1,6 @@
-# Benchmarks — bemtevi
+# Histórico dos testes do Bemtevi
+
+> Estes ensaios registram versões, ambientes e métodos diferentes. A comparação oficial da RC12 ou da v1 com Skydive e Freefall ainda não foi executada. Veja o [protocolo proposto](comparison-protocol.md).
 
 Em 27/12/2026, o [teste de tarefas diárias no Windows](daily-windows.md) comparou entrada
 em segundo plano no Writer, no Calc e no Edge com o backend Computer Use do Hermes.

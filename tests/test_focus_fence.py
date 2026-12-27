@@ -234,8 +234,9 @@ def test_office_waits_for_settled_change_without_retyping(monkeypatch, frozen):
     post = Mock(return_value=(True, "posted"))
     monkeypatch.setattr(background, "type_background", post)
     if frozen:
-        with pytest.raises(TouchInterrupted, match="estabilizada"):
+        with pytest.raises(TouchInterrupted, match="Edição não confirmada no LibreOffice") as error:
             desk.type_background(50, "=A2*B2")
+        assert "Não repita a digitação" in str(error.value)
     else:
         ok, _ = desk.type_background(50, "=A2*B2")
         assert ok

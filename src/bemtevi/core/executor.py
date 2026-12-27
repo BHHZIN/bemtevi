@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import sqlite3
 import threading
 import time
 import unicodedata
@@ -20,6 +21,7 @@ from .desktop import BaseDesktop
 from .hooks import NullMonitor
 from .overlay import BaseHUD, NullHUD
 from .policy import DRY_RUN_REASON, PolicyContext, PolicyEngine
+from .send_guard import SendGuard, SendTarget, identify_send
 from .types import (
     ActionResult,
     Command,
@@ -307,6 +309,7 @@ class Executor:
         self._typed_ts = 0.0
         self._typed_hwnd: int | None = None
         self._typed_window_s = 180.0
+        self._send_guard = SendGuard()
         # Guide mode: request text used to rank automatic section highlights (set by callers)
         # and the last (observation, request) already annotated so batches never stack duplicates.
         self.guide_request = ""
@@ -356,7 +359,7 @@ class Executor:
         A foreground window or a quiet monitor is not consent. In particular
         legacy 'auto' configurations must also remain isolated.
         """
-        if getattr(self.desktop, "isolated", False):
+        if getattr(self.desktop, "isolated", False) or getattr(self.desktop, "shared_input_locked", False):
             return False
         try:
             raw = self.config.get("desktop.own_cursor_fallback", "never")
@@ -657,7 +660,7 @@ class Executor:
 
     def _lane(self, background: bool | None = None) -> str:
         """Input lane: explicit 'background'/'foreground' or 'own' (default: the agent's own cursor)."""
-        if getattr(self.desktop, "isolated", False):
+        if getattr(self.desktop, "isolated", False) or getattr(self.desktop, "shared_input_locked", False):
             return "own"
         if background is not None:
             return "background" if background else "foreground"
@@ -676,6 +679,8 @@ class Executor:
 
     def _borrow(self, fn, *, action_point: tuple[int, int], hwnd: int, abort):
         """Own-cursor fallback: run a foreground action, then restore the human's cursor/window."""
+        if getattr(self.desktop, "shared_input_locked", False):
+            raise PermissionError("O cursor do sistema está bloqueado.")
         try:
             before = self.desktop.cursor_pos()
         except Exception:
@@ -712,6 +717,8 @@ class Executor:
                 self._restore_foreground(prev_fg.hwnd, hwnd)
 
     def _bg_fallback(self) -> bool:
+        if getattr(self.desktop, "shared_input_locked", False):
+            return False
         try:
             # An MCP client asking for background must not unlock a different
             # fallback policy than the one chosen locally for the own cursor.
@@ -924,14 +931,76 @@ class Executor:
         allow_confirm: bool = True,
         background: bool | None = None,
         request: str | None = None,
+        continuing_arrows: bool = False,
+    ) -> tuple[PolicyDecision, ActionResult]:
+        options = dict(allow_confirm=allow_confirm, background=background, request=request,
+                       continuing_arrows=continuing_arrows)
+        send = identify_send(cmd, obs) if mode not in (Mode.GUIDE, Mode.DRY_RUN) else None
+        if send is None or self.policy.evaluate(cmd, self.context(obs, mode)).verdict == Verdict.DENY:
+            return self._execute(cmd, obs, mode, **options)
+        assert obs is not None and obs.foreground is not None
+        draft = self._recent_typed(obs.foreground.hwnd)
+        if cmd.kind == "type":
+            draft += str(cmd.args.get("text", ""))
+        try:
+            token, prior = self._send_guard.reserve(send, draft.strip())
+        except (OSError, sqlite3.Error):
+            return self._send_denied(cmd, T("não foi possível reservar o envio com segurança", "could not safely reserve the send", "no se pudo reservar el envío con seguridad"))
+        if token is None:
+            return self._send_denied(cmd, T("envio sensível já tentado; confira o destino antes de continuar", "sensitive send already attempted; check the destination before continuing", "envío sensible ya intentado; comprueba el destino antes de continuar"))
+        result = None
+        try:
+            result = self._execute(cmd, obs, mode, send=send, send_token=token, force_send_confirm=prior, **options)
+            return result
+        finally:
+            try:
+                self._send_guard.finish(token, uncertain=result is None or not result[1].ok)
+            except (OSError, sqlite3.Error):
+                # The pending reservation remains valid even if finalization fails.
+                pass
+
+    @staticmethod
+    def _send_denied(cmd: Command, reason: str) -> tuple[PolicyDecision, ActionResult]:
+        return PolicyDecision(Verdict.DENY, reason, "high"), ActionResult(
+            ok=False, kind=cmd.kind, denied=True, detail=reason,
+        )
+
+    def _match_send_target(self, cmd: Command, obs: Observation, send: SendTarget) -> bool:
+        try:
+            assert obs.foreground is not None
+            live = self.desktop.observe(
+                include_image=False, include_elements=True, private=obs.private,
+                target_hwnd=obs.foreground.hwnd if obs.pinned else None,
+            )
+            point = self._target_point(cmd, obs) if cmd.kind in ("click", "double") else None
+            return identify_send(cmd, live, screen_point=point) == send
+        except Exception:
+            return False
+
+    def _execute(
+        self,
+        cmd: Command,
+        obs: Observation | None,
+        mode: Mode,
+        *,
+        allow_confirm: bool = True,
+        background: bool | None = None,
+        request: str | None = None,
+        continuing_arrows: bool = False,
+        send: SendTarget | None = None,
+        send_token: str | None = None,
+        force_send_confirm: bool = False,
     ) -> tuple[PolicyDecision, ActionResult]:
         t0 = time.perf_counter()
         speed.set_active(speed.resolve(self.config))
         ctx = self.context(obs, mode)
         decision = self.policy.evaluate(cmd, ctx)
+        if send is not None and force_send_confirm and decision.verdict == Verdict.ALLOW:
+            decision = PolicyDecision(Verdict.CONFIRM, T("novo envio ao destino", "new send to destination", "nuevo envío al destino"), "high")
         kind = cmd.kind
         a = cmd.args
-        if getattr(self.desktop, "isolated", False) and mode not in (Mode.GUIDE, Mode.DRY_RUN):
+        guarded = getattr(self.desktop, "isolated", False) or getattr(self.desktop, "shared_input_locked", False)
+        if guarded and mode not in (Mode.GUIDE, Mode.DRY_RUN):
             from .focus import dialog_trigger
             if decision.verdict != Verdict.DENY and dialog_trigger(kind, a, obs):
                 reason = T(
@@ -944,9 +1013,9 @@ class Executor:
                 )
             if kind in ("open", "focus") or background is False:
                 reason = T(
-                    "A segunda tela está vinculada. Não é permitido mudar o foco ou usar o mouse físico.",
-                    "The secondary window is bound. Changing focus or using the physical mouse is disabled.",
-                    "La ventana secundaria está vinculada. No se puede cambiar el foco ni usar el ratón físico.",
+                    "Sessão protegida. Não é permitido mudar o foco ou usar o mouse físico.",
+                    "Protected session. Changing focus or using the physical mouse is disabled.",
+                    "Sesión protegida. No se puede cambiar el foco ni usar el ratón físico.",
                 )
                 return PolicyDecision(Verdict.DENY, reason, "high"), ActionResult(
                     ok=False, kind=kind, denied=True, detail=reason
@@ -965,10 +1034,15 @@ class Executor:
                 return decision, ActionResult(ok=True, kind=kind, target=target, detail=detail, simulated=True, dry_run=True, ms=0)
             return decision, ActionResult(ok=False, kind=kind, target=target, detail=decision.reason, denied=True, ms=0)
 
+        if send is not None and not self._match_send_target(cmd, obs, send):
+            return self._send_denied(cmd, T("destino de envio mudou; observe novamente", "send destination changed; observe again", "el destino de envío cambió; observa de nuevo"))
+
         if decision.verdict == Verdict.CONFIRM:
             if not allow_confirm:
                 return decision, ActionResult(ok=False, kind=kind, target=target, detail="confirmação necessária", denied=True, ms=0)
             prompt = f"{human_command(cmd, obs)}? ({decision.reason})"
+            if send is not None:
+                prompt = f"{T('Destino', 'Destination', 'Destino')}: {send.label} · {prompt}"
             if decision.excerpt:
                 prompt = f"{prompt} · {decision.excerpt}"
             self.hud.status(T("Aguardando sua confirmação… (Enter = sim, Esc = não ou diga sim/não)", "Waiting for your confirmation… (Enter = yes, Esc = no or say yes/no)", "Esperando tu confirmación… (Enter = sí, Esc = no o di sí/no)"), "confirm")
@@ -1074,7 +1148,21 @@ class Executor:
             if obs.pinned and kind not in ("focus", "open") and (
                 not fg_hwnd or (callable(match) and not match(obs.foreground))
             ):
+                if continuing_arrows and kind == "press" and getattr(self.desktop, "isolated", False):
+                    from .batches import arrows_only, refresh_navigation
+
+                    if arrows_only([cmd]):
+                        # The previous key may have updated a counter during the quiet
+                        # interval. We have not dispatched this key yet. Re-enter the
+                        # policy gate once with the newly verified document.
+                        fresh = refresh_navigation(self.desktop, obs)
+                        check_input()
+                        return self.execute(cmd, fresh, mode, allow_confirm=allow_confirm,
+                                            background=background, request=request)
                 raise RuntimeError(T("janela fixada mudou", "pinned window changed", "ventana fijada cambió"))
+            if send is not None and (not self._match_send_target(cmd, obs, send) or not send_token or not self._send_guard.valid(send_token)):
+                return self._send_denied(cmd, T("destino ou reserva de envio mudou; observe novamente", "send destination or reservation changed; observe again", "el destino o reserva de envío cambió; observa de nuevo"))
+            check_input()
             if bg and obs.foreground and obs.foreground.class_name == "SALFRAME" and kind in (
                 "click", "double", "right", "drag", "scroll", "type", "press"
             ):
@@ -1119,7 +1207,7 @@ class Executor:
                     )
                     if ok:
                         detail = bdetail
-                    elif self._bg_fallback() or own:
+                    elif send is None and (self._bg_fallback() or own):
                         if own:
                             if isolated:
                                 ok = False
@@ -1223,12 +1311,27 @@ class Executor:
                 if bg:
                     if own or getattr(self.desktop, "mcp_pointer", None):
                         self._emit_cursor(sx, sy, ms=self._cursor_move_ms(sx, sy))
-                    guarded = getattr(self.desktop, "scroll_background_guarded", None)
-                    if callable(guarded):
-                        ok, bdetail = guarded(fg_hwnd, sx, sy, dx, dy, abort)
+
+                    def dispatch_scroll():
+                        check_input()
+                        send = getattr(self.desktop, "scroll_background_guarded", None)
+                        if callable(send):
+                            return send(fg_hwnd, sx, sy, dx, dy, abort)
+                        return self.desktop.scroll_background(fg_hwnd, sx, sy, dx, dy)
+
+                    verify = getattr(self.desktop, "shared_input_locked", False) or (
+                        getattr(self.desktop, "isolated", False)
+                        and getattr(self.desktop, "transport", None) == "messages"
+                    )
+                    if verify:
+                        from .action_effect import verified_scroll
+
+                        ok, bdetail = verified_scroll(
+                            self.desktop, obs.foreground, sx, sy, dx, dy, check_input, dispatch_scroll
+                        )
                     else:
-                        ok, bdetail = self.desktop.scroll_background(fg_hwnd, sx, sy, dx, dy)
-                    if not ok and (self._bg_fallback() or own):
+                        ok, bdetail = dispatch_scroll()
+                    if not verify and not ok and (self._bg_fallback() or own):
                         if own:
                             if isolated:
                                 ok = False
@@ -1289,7 +1392,7 @@ class Executor:
                             detail += T(" (sem roubar foco)", " (no focus steal)", " (sin robar foco)")
                 if not ok and isolated:
                     detail = self._deferred(detail)
-                elif not attempt_bg or (not ok and (own or self._bg_fallback())):
+                elif not attempt_bg or (send is None and not ok and (own or self._bg_fallback())):
                     check_input()
                     ok = True
                     if el is not None:
@@ -1340,7 +1443,7 @@ class Executor:
                     ok, detail = self.desktop.press_background(fg_hwnd, keys, abort_check=abort)
                 if not ok and isolated:
                     detail = self._deferred(detail)
-                elif not bg_keys or (not ok and self._bg_fallback()):
+                elif not bg_keys or (send is None and not ok and self._bg_fallback()):
                     with self._keyboard_target(fg_hwnd, abort, activate=own, restore=self._co_work(obs)) as stop:
                         guarded = getattr(self.desktop, "press_guarded", None)
                         if callable(guarded):
@@ -1417,7 +1520,9 @@ class Executor:
         ms = int((time.perf_counter() - t0) * 1000)
         # Track typed bursts (same window, 3 min) so Enter/alt+s after composing asks for review.
         if kind == "type":
-            if ok:
+            if send is not None:
+                self._reset_typed()
+            elif ok:
                 if self._typed_burst and self._typed_hwnd is not None and fg_hwnd and int(self._typed_hwnd) != int(fg_hwnd):
                     self._typed_burst = ""
                 if not self._typed_burst:
