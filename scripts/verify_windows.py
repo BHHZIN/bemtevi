@@ -10,7 +10,7 @@ from pathlib import Path
 from verify_install import check, verify
 
 
-def check_installer(setup: Path, *, hermes=False):
+def check_installer(setup: Path, *, hermes=False, slow_start=False):
     setup = setup.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="bemtevi QA ") as tmp:
         base = Path(tmp)
@@ -26,8 +26,14 @@ def check_installer(setup: Path, *, hermes=False):
         options = f"/PORTABLE /D={dest}"
         check(launch(setup, options) == 0, "installer failed")
         check((app / "bemtevi-portable.txt").exists(), "portable mode missing")
+        packages = app / "Lib/site-packages"
+        for module in ("bemtevi/mcp_server", "mcp/__init__", "mcp/server/mcpserver/__init__"):
+            source = packages / (module + ".py")
+            cache = source.parent / "__pycache__" / (source.stem + ".cpython-312.pyc")
+            check(cache.is_file() and cache.stat().st_size > 16, f"missing startup cache for {module}")
+        print("Windows installer OK | MCP cache before first launch", flush=True)
         check(launch(setup, options) == 2, "installer should refuse an occupied folder")
-        verify(app / "bemtevi.exe", hermes=hermes)
+        verify(app / "bemtevi.exe", hermes=hermes, slow_start=slow_start)
         env = dict(os.environ)
         env.update(
             BEMTEVI_HOME=str(base / "state"), HERMES_HOME=str(base / "hermes"),
@@ -78,7 +84,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("setup", type=Path)
     parser.add_argument("--hermes", action="store_true")
+    parser.add_argument("--slow-start", action="store_true")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Windows required")
-    check_installer(args.setup, hermes=args.hermes)
+    check_installer(args.setup, hermes=args.hermes, slow_start=args.slow_start)

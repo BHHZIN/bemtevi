@@ -15,6 +15,10 @@ any OpenAI-compatible endpoint).
 
 ## Windows preview · 0.24.0rc5
 
+[Download the x64 installer and verify its SHA-256](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc5).
+The installer is unsigned and prepares the local MCP cache. Existing Hermes users should
+refresh the native plugin under **Integrations**, then restart Hermes.
+
 On Windows, a **Bemtevi** label identifies the MCP pointer even when the bar is closed.
 When switching documents, the agent checks the window and the selection reported by Calc.
 If a formula is still being edited in another spreadsheet, finish editing and observe again.

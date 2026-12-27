@@ -62,6 +62,41 @@ def test_reader_reports_bad_reply_and_unblocks_every_call_on_eof(plugin):
     assert not bridge._ready and bridge._proc is None
 
 
+def test_cold_start_uses_one_handshake_and_preserves_tool_deadlines(plugin, monkeypatch):
+    proc = Mock()
+    proc.poll.return_value = None
+    bridge = plugin._Bridge()
+    start = Mock(side_effect=lambda: setattr(bridge, "_proc", proc))
+    request = Mock(return_value={})
+    monkeypatch.setattr(bridge, "_spawn", start)
+    monkeypatch.setattr(bridge, "_request", request)
+    bridge.call_tool("bemtevi_observe", {}, timeout_s=0.25)
+    bridge.call_tool("bemtevi_act", {"commands": "click #2"}, timeout_s=0.5)
+    start.assert_called_once()
+    init, observe, act = request.call_args_list
+    assert init.args[0] == "initialize"
+    assert init.args[2] == (90 if plugin.sys.platform == "win32" else 30)
+    assert observe.args[2] == 0.25 and act.args[2] == 0.5
+    assert proc.stdin.write.call_count == 1
+    assert "notifications/initialized" in proc.stdin.write.call_args.args[0]
+
+
+def test_failed_initialize_shuts_down_without_dispatching_input(plugin, monkeypatch):
+    bridge = plugin._Bridge()
+    proc = Mock()
+    proc.poll.return_value = None
+    bridge._proc = proc
+    request = Mock(side_effect=TimeoutError("initialize"))
+    shutdown = Mock()
+    monkeypatch.setattr(bridge, "_request", request)
+    monkeypatch.setattr(bridge, "_shutdown", shutdown)
+    with pytest.raises(TimeoutError):
+        bridge.call_tool("bemtevi_act", {"commands": "click #2"})
+    assert request.call_count == 1 and request.call_args.args[0] == "initialize"
+    shutdown.assert_called_once_with(proc)
+    assert bridge._proc is None and not bridge._ready
+
+
 def test_timeout_never_replays_an_action(plugin):
     bridge = plugin._Bridge()
     proc = Mock()

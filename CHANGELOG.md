@@ -1,6 +1,12 @@
 # Changelog
 
-## Não lançado
+## v0.24.0rc5 · Pré-lançamento para Windows x64 · 27/12/2026
+
+- O instalador prepara o cache do servidor MCP antes do primeiro uso, sem abrir a barra ou acessar o desktop.
+- No Windows, o plugin do Hermes aguarda até 90 segundos pelo primeiro retorno de cada servidor. Chamadas simultâneas compartilham a conexão. Ações mantêm seus próprios prazos e não são repetidas automaticamente.
+- O teste de instalação verifica a imagem retornada pelo MCP, a saída do processo filho e, com `--slow-start`, uma resposta atrasada em 31 segundos.
+- A barra desenha a engrenagem sem depender de uma fonte de símbolos. No macOS, o plugin evita criar janelas Tk em uma thread secundária quando não consegue acessar a barra.
+- Para atualizar o Hermes, reinstale o plugin nativo em **Integrações** e reinicie o cliente. O instalador não substitui o plugin já copiado para o perfil do agente.
 
 ### 0.24.0rc5 · Documentos e cursor do MCP
 
@@ -43,7 +49,7 @@
 - O comparador distingue resultado observado, simulação e execução sem verificação. O piloto pareado inclui dez cenários, com cinco variantes de cada um.
 - Corrigida a animação que podia ficar com a escala da seta ligeiramente abaixo de 1 após um clique.
 
-### Trabalho anterior ainda sem publicação nesta árvore
+### Outras mudanças incluídas desde a última publicação
 
 - **Linux X11 experimental** (`core/linux.py`, `core/desktop.py`): `LinuxDesktop` com captura mss, input XTEST via ctypes (`libXtst`/`libX11`), digitação keysym→keycode com shift e remapeamento de keycode livre, `press` de combos, foreground por `_NET_ACTIVE_WINDOW`/`XGetInputFocus`, `focus_hwnd`, `xdg-open`; sem árvore AT-SPI ainda. Verificado de ponta a ponta no WSL2/WSLg: o executor focou o Firefox, clicou no campo, digitou `BEMTEVI-42` e clicou ENVIAR, com o servidor registrando `{"code": "BEMTEVI-42", "ok": true}`. Guia em `docs/linux.md`.
 - **Console Windows**: `bemtevi --help` não quebra mais em consoles com code page legado (cp1252) — `main()` reconfigura stdout/stderr com `errors="replace"` e o “→” do help virou ASCII.

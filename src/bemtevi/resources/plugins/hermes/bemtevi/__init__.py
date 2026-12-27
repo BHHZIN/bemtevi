@@ -18,6 +18,10 @@ import threading
 from pathlib import Path
 
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+# Windows can spend tens of seconds loading a freshly installed Python runtime.
+# Wait on the same request so concurrent callers share one child. Tool deadlines
+# and cancellation are independent of the time spent negotiating the session.
+_INITIALIZE_TIMEOUT_S = 90.0 if sys.platform == "win32" else 30.0
 
 
 def _find_bemtevi() -> str | None:
@@ -181,9 +185,9 @@ class _Bridge:
                     "initialize",
                     {
                         "protocolVersion": "2025-06-18", "capabilities": {},
-                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.2"},
+                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.5"},
                     },
-                    30.0,
+                    _INITIALIZE_TIMEOUT_S,
                 )
                 proc = self._proc
                 self._write(proc, {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})

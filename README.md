@@ -15,6 +15,10 @@ qualquer endpoint OpenAI-compatível).
 
 ## Prévia para Windows · 0.24.0rc5
 
+[Baixe o instalador x64 e confira o SHA-256](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc5).
+O executável ainda não possui assinatura digital. O instalador prepara o cache local do MCP.
+Se você já usava o Hermes, atualize o plugin nativo em **Integrações** e reinicie o Hermes.
+
 No Windows, a seta com o nome **Bemtevi** identifica as ações do MCP mesmo sem a barra aberta.
 Na troca de documentos, o agente confere a janela e a seleção exposta pelo Calc. Se uma fórmula
 ficar pendente em outra planilha, conclua a edição e peça uma nova observação.

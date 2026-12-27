@@ -52,6 +52,15 @@ Section "bemtevi"
   SetOutPath "$INSTDIR\app"
   File /r "${APP}\*"
   IfErrors failed
+  ; Populate only the bundled interpreter's local cache. No server, user
+  ; profile, microphone, network connection or desktop is needed for imports.
+  DetailPrint "Preparando o servidor MCP para o primeiro uso..."
+  nsExec::Exec /TIMEOUT=90000 '"$INSTDIR\app\python.exe" -I -c "import bemtevi.cli, bemtevi.mcp_server, mcp.server.mcpserver"'
+  Pop $1
+  ${If} $1 != "0"
+    DetailPrint "O cache do MCP será preparado no primeiro uso."
+  ${EndIf}
+  ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors failed
   ${If} $Portable == "1"

@@ -4,6 +4,13 @@ No Hermes (CLI e Desktop) o bemtevi é um **plugin nativo** (`$HERMES_HOME/plugi
 entram no registro nativo do Hermes (toolset `bemtevi`) — **sem `mcp_servers` no `config.yaml`** — e o app
 flutuante é aberto por um **botão no Hermes Desktop**, não por um comando `/` no chat.
 
+## Primeira conexão no Windows
+
+A RC5 prepara os módulos do MCP durante a instalação. Se já usa o Hermes, atualize o plugin em
+**Integrações** e reabra o cliente. No primeiro pedido, o plugin aguarda até 90 segundos pelo
+`initialize` do processo filho e continua assim que recebe a resposta. O limite vale só para
+a negociação de cada conexão. O plugin não reenvia cliques ou textos se a ação perder o prazo.
+
 ## O que o plugin nativo registra
 
 - **Ferramentas nativas**: `bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, `bemtevi_task_status`,

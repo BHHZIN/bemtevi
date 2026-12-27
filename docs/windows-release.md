@@ -1,6 +1,6 @@
 # Instalar e validar a prévia para Windows
 
-O pacote 0.24.0rc5 é uma candidata local para Windows x64. O executável ainda não tem
+O [pacote 0.24.0rc5](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc5) é uma prévia para Windows x64. O executável ainda não tem
 assinatura Authenticode. Confira a origem e compare o SHA-256 com o manifesto da mesma compilação
 antes de abrir o arquivo. A assinatura digital e o teste em uma VM limpa continuam pendentes.
 
@@ -10,7 +10,7 @@ antes de abrir o arquivo. A assinatura digital e o teste em uma VM limpa continu
    Tk e o núcleo Rust 0.10.0. Os arquivos ficam em `%LOCALAPPDATA%\Programs\bemtevi\app`.
 2. Escolha **Configurar o bemtevi**. Comece com **Testar sem chave**. A demonstração usa uma tela
    simulada e não movimenta o mouse do Windows.
-3. Em **Integrações**, selecione apenas os agentes desejados. Para Hermes, escolha o plugin nativo.
+3. Em **Integrações**, selecione apenas os agentes desejados. Para Hermes, instale ou atualize o plugin nativo.
    Ele inicia o MCP via stdio. Reabra o Hermes Desktop e confira o botão. O instalador não altera o PATH.
 4. O Menu Iniciar reúne **bemtevi**, **Configurar**, **Histórico**, **ChatGPT via Codex** e **Claude Code via MCP**.
    Os dois últimos exigem as respectivas CLIs instaladas e conectadas. Confira o alvo das ações em modo
@@ -46,12 +46,13 @@ uv run --no-sync ruff check src tests evals scripts
 uv run --no-sync pytest
 uv build --out-dir dist/rc5
 uv run --no-sync python scripts/build_windows.py --out dist/rc5 --makensis (Get-Command makensis.exe).Source
-uv run --no-sync python scripts/verify_windows.py dist/rc5/bemtevi-0.24.0rc5-windows-x64.exe
+uv run --no-sync python scripts/verify_windows.py dist/rc5/bemtevi-0.24.0rc5-windows-x64.exe --slow-start
 ```
 
 O último teste instala em uma pasta temporária com espaços e acentos. Verifica atendimento MCP,
 proteção contra sobrescrita, desinstalação com arquivo em uso, nova instalação e preservação de um
-arquivo estranho ao pacote. O modo portátil de teste omite registro e atalhos. Com Hermes disponível,
+arquivo estranho ao pacote. A opção `--slow-start` atrasa em 31 s a leitura das respostas em um teste
+adicional com três chamadas concorrentes. O modo portátil de teste omite registro e atalhos. Com Hermes disponível,
 acrescente **--hermes** para validar também o manifesto do plugin instalado.
 
 ## Antes da distribuição pública
@@ -66,9 +67,11 @@ acrescente **--hermes** para validar também o manifesto do plugin instalado.
 
 ## Windows quick start
 
-The local x64 preview bundles Python, Tk and the native engine. It is unsigned. Verify its source
+The x64 preview bundles Python, Tk and the native engine. It is unsigned. Verify its source
 and digest. Run the installer, select **Configurar o bemtevi** and try the keyless demo. The setup
-wizard offers the Hermes native plugin backed by MCP over stdio. Restart Hermes after setup.
+wizard offers the Hermes native plugin backed by MCP over stdio. Refresh the plugin and restart Hermes after setup.
+The installer primes the MCP import cache offline. The Windows plugin allows up to 90 seconds
+for server initialization. Tool timeouts are unchanged.
 The installer uses the current user’s profile and leaves PATH unchanged. The Start menu includes
 the app, setup wizard and history. Voice requires the separate Python voice extra.
 

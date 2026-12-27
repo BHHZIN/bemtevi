@@ -22,7 +22,7 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def verify(exe: Path, *, hermes=False):
+def verify(exe: Path, *, hermes=False, slow_start=False):
     exe = exe.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="bemtevi check ") as temp:
         home = Path(temp)
@@ -82,8 +82,16 @@ def verify(exe: Path, *, hermes=False):
                 def tool(name, **kwargs):
                     return registered[f"bemtevi_{name}"]["handler"](kwargs)
 
+                start = time.perf_counter()
+                bridge.ensure()
+                initialized = time.perf_counter()
+                child = bridge._proc
                 obs = tool("observe", rebind=True)
+                observed = time.perf_counter()
+                check(child is not None and bridge._proc is child, "first observation replaced the MCP process")
                 check(isinstance(obs, dict) and obs.get("_multimodal"), "no multimodal observation")
+                print(f"Hermes startup | initialize={initialized - start:.3f}s | "
+                      f"first observation={observed - initialized:.3f}s | same process", flush=True)
                 check("Demo" in obs["text_summary"], "unexpected desktop")
                 check(any(c.get("type") == "image_url" for c in obs["content"]), "image missing")
                 server = bridge._proc
@@ -125,6 +133,30 @@ def verify(exe: Path, *, hermes=False):
                 check(bridge._proc is not server, "no new child")
             finally:
                 bridge.close()
+            if slow_start:
+                # Delay only the reader in the verifier. The installed plugin,
+                # launcher, MCP server and the real timeouts are unchanged.
+                class SlowReader(mod._Bridge):
+                    starts = 0
+
+                    def _reader(self, proc):
+                        self.starts += 1
+                        time.sleep(31)
+                        super()._reader(proc)
+
+                slow = SlowReader(fake=True)
+                try:
+                    start = time.perf_counter()
+                    with ThreadPoolExecutor(max_workers=3) as pool:
+                        calls = [pool.submit(slow.call_tool, "bemtevi_task_status", {}) for _ in range(3)]
+                        for future in calls:
+                            result = future.result(timeout=110)
+                            check(json.loads(result["content"][0]["text"])["status"] == "none", "slow start failed")
+                    elapsed = time.perf_counter() - start
+                    check(slow.starts == 1 and elapsed >= 31 and slow._ready, "duplicate or premature initialization")
+                    print(f"Hermes delayed reader OK | {elapsed:.3f}s | 1 child | 3 callers", flush=True)
+                finally:
+                    slow.close()
     print(f"{version} OK | demo | Hermes x9 | MCP stdio | multimodal | guide | 6 concurrent | restart")
 
 
@@ -132,5 +164,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
     parser.add_argument("--hermes", action="store_true", help="also run the installed Hermes validator")
+    parser.add_argument("--slow-start", action="store_true", help="delay the first MCP response for 31 seconds")
     args = parser.parse_args()
-    verify(args.exe, hermes=args.hermes)
+    verify(args.exe, hermes=args.hermes, slow_start=args.slow_start)
