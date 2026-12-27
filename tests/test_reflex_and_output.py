@@ -38,7 +38,7 @@ def test_prepare_opencode_engine_copies_repo_skill_and_context_helper(tmp_path, 
     copied = (root / "skills" / "bemtevi" / "SKILL.md").read_text(encoding="utf-8")
     # The source checkout must ship its own up-to-date skill (not a stale global copy).
     assert copied == repo_skill.read_text(encoding="utf-8")
-    assert "Reflexos rápidos" in copied and "Fale simples (estilo ELI5)" in copied
+    assert "Fast reflexes" in copied and "Simple language (ELI5)" in copied
     plugin = root / "plugins" / "bemtevi"
     assert (plugin / "context.js").exists()
     index = (plugin / "index.js").read_text(encoding="utf-8")
@@ -162,12 +162,12 @@ def test_reflex_and_eli5_guidance_in_prompts_skill_and_plugin():
     for frag in ("ELI5", "2-6", "200-500"):
         assert frag in MCP_INSTRUCTIONS, frag
     skill = (ROOT / "skills" / "bemtevi" / "SKILL.md").read_text(encoding="utf-8")
-    for frag in ("## Reflexos rápidos", "## Fale simples (estilo ELI5)", "2–6 comandos", "3–6 bullets"):
+    for frag in ("## Fast reflexes", "## Simple language (ELI5)", "2–6 commands", "3–6 bullets"):
         assert frag in skill, frag
     index = (ROOT / "src" / "bemtevi" / "resources" / "plugins" / "opencode" / "bemtevi" / "index.js").read_text(
         encoding="utf-8"
     )
-    assert "REFLEXO RÁPIDO" in index and "ELI5" in index
+    assert "FAST REFLEXES" in index and "ELI5" in index
 
 
 def test_set_popup_clickthrough_toggles_overlays_and_restores_them(monkeypatch):

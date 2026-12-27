@@ -1,6 +1,6 @@
 # Comparing bemtevi and Freefall on the same tasks
 
-> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+> Historical record. See the [comparison protocol](comparison-protocol.md) for future official evaluations.
 
 `evals/compare_agents.py` is a small, honest comparison harness: both agents get the same
 deterministic task suite (`seq`, `form`, `pick` from `evals/reflex_bench.py`), and the raw JSON
@@ -189,29 +189,20 @@ A separate Tk controller grades ten workflows. The protected window only detects
 in that window. A scripted pause tests application interruption. Neither establishes
 physical takeover safety or whole-desktop isolation.
 
-## 6. Estado real no Windows (verificado em 2026-12-23)
+## 6. Windows status (December 23, 2026)
 
-- O MSI `Freefall-windows-x64.msi` v0.3.0 instala por usuário em
-  `%LOCALAPPDATA%\Programs\Freefall` (o instalador avisa `Error 1924` ao tentar atualizar o
-  `PATH`; chame pelos caminhos completos `freefall.cmd` / `bin\freefall-windows.exe`).
-- O cliente Windows executa em segundo plano com `--mode background --private NOME`. A medição
-  de 23/12 usou `guide`. Naquele dia o adaptador de execução genérico não localizou a CLI no PATH.
-- A comparação das três tarefas de ponta a ponta ainda precisa de um adaptador ligado à janela
-  correta e do mesmo modelo configurado nos dois lados.
+Freefall 0.3.0 installed under the per-user Programs directory. The MSI reported Error 1924 while updating PATH, so use the actual freefall.cmd or freefall-windows.exe path. Background private mode was available. The initial planning run used guide mode, and the generic execution adapter could not locate the CLI.
 
-## 7. Resultado medido (smoke real, bemtevi-only)
+## 7. Measured execution smoke test
 
-Rodada real em 2026-12-23 com `opencode-go/deepseek-v4.1-flash-fast` (Windows 11, Python 3.12.10),
-1 trial nas 3 tarefas (`seq`, `form`, `pick`):
+Windows 11, Python 3.12.10, opencode-go/deepseek-v4.1-flash-fast, one trial each for seq, form and pick.
 
-| Adapter | Runs | Skipped | Sucesso | Tempo p50 | Resposta-ação p50 | Chamadas modelo/ferramenta |
+| Adapter | Runs | Skipped | Success | Median time | Median action response | Model/tool calls |
 |---|---:|---:|---:|---:|---:|---:|
-| bemtevi | 3 | 0 | **3/3** | 37,9 s | 2 774 ms | 22 / 22 |
-| freefall | 0 | 3 | — | — | — | — (`freefall not installed` no PATH) |
+| Bemtevi | 3 | 0 | 3/3 | 37.9 s | 2774 ms | 22/22 |
+| Freefall | 0 | 3 | — | — | — | — |
 
-JSON bruto: [`benchmarks/2026-12-23-compare-bemtevi-freefall.json`](benchmarks/2026-12-23-compare-bemtevi-freefall.json)
-e resumo [`...md`](benchmarks/2026-12-23-compare-bemtevi-freefall.md). **Isto não é uma comparação**:
-só o lado bemtevi foi medido. O Freefall ficou registrado como `skipped` porque a CLI não estava no PATH.
+Freefall was skipped because the CLI was unavailable on PATH. [Raw results](benchmarks/2026-12-23-compare-bemtevi-freefall.json) and [summary](benchmarks/2026-12-23-compare-bemtevi-freefall.md).
 
 ## 8. Caveats (read before quoting numbers)
 

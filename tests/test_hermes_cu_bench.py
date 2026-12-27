@@ -784,7 +784,7 @@ def test_summary_markdown_and_n_aware_totals():
     assert "105.0 ms" in md and "6/6" in md
     assert "(n=1)" in md and "p50 (n=2)" not in md
     assert "timeout(s)" in md
-    assert "draw_cat_x.png" in md and "Artefatos" in md
+    assert "draw_cat_x.png" in md and "Artifacts" in md
     assert b._model_slug("opencode-go:deepseek-v4.1-flash-fast") == "opencode-go-deepseek-v4.1-flash-fast"
 
 

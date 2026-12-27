@@ -1,61 +1,57 @@
-# Comparação entre Bemtevi, Skydive e Freefall
+# Comparing Bemtevi, Skydive and Freefall
 
-**Protocolo proposto, sem resultados oficiais.** A equipe do Bemtevi desenvolve um dos produtos avaliados. Quem publicar o comparativo deve declarar esse vínculo e disponibilizar material suficiente para outra pessoa repetir o teste.
+<a id="english"></a>
 
-## Antes de medir
+Proposed protocol. The Bemtevi team develops one of the evaluated products. Publish that relationship, the full methodology and enough material to reproduce the experiment.
 
-1. Escolha uma versão distribuída de cada produto. Anote versão, data, origem, hash do pacote, modelo, esforço, plano e configurações. Identifique o commit do Bemtevi. Se a v1 substituir a RC12, abra uma série nova.
-2. Defina previamente tarefas, instruções literais, arquivos de entrada, critérios de aceitação, tempo limite, número de tentativas e regra de interrupção. Registre o plano antes de ver os resultados. Faça ensaios de preparação separados.
-3. Use a mesma máquina, sistema, aplicativo, arquivo inicial, idioma, escala, resolução, zoom e rede quando possível. Se os sistemas ou aplicativos forem incompatíveis, publique séries separadas com as diferenças. Não atribua ao agente uma diferença que também pode vir da plataforma.
-4. Comece por uma série com as configurações que um usuário recebe. Identifique qualquer otimização, cache, processo aquecido ou recurso exclusivo. Quando o modelo não for o mesmo, a comparação é entre produtos completos. Uma série com o mesmo modelo e esforço responde a outra pergunta.
-5. Use perfis descartáveis e arquivos sem dados pessoais. Nenhuma tarefa deve enviar mensagens, publicar, movimentar dinheiro ou alterar contas reais. Defina uma maneira independente de parar a prova.
+## Prepare the comparison
 
-## Desenho a partir de uma referência
+1. Freeze public builds, package hashes, dates, models, effort settings, subscriptions and the Bemtevi commit. A new build requires a new series.
+2. Pre-register prompts, initial files, scoring, timeouts, trial counts and stop rules. Run calibration separately.
+3. Use the same machine, OS, application, fixture, language, display scale, resolution, zoom and network wherever possible. Publish separate series for incompatible environments, with differences recorded.
+4. Compare default settings first. Record warm-up, caching and product-specific optimizations. Different models measure complete product performance. A matched-model series measures a different question.
+5. Use disposable accounts and fictional data. Tasks must avoid external sends, purchases and changes to actual accounts. Provide an independent stop mechanism.
 
-Um desenho da Miku feito pelo operador é um **piloto** até que as condições estejam registradas. Guarde localmente a referência, o PNG produzido, o hash de cada arquivo e uma gravação que permita conferir como o desenho foi feito. Para um teste público reproduzível, escolha também uma imagem que possa ser redistribuída.
+## Drawing from a reference
 
-| Série | Acesso permitido | Resultado a comparar |
+A single drawing is a pilot. Keep original reference, exported PNG, hashes and a recording of each attempt locally. Select a redistributable reference for the public benchmark.
+
+| Series | Allowed access | Measure |
 |---|---|---|
-| Desenho pela interface | O modelo vê a mesma referência e escolhe os traços. Ações normais de ponteiro, teclado e ferramentas visíveis do editor. | Qualidade final, tempo, intervenções e término no aplicativo. |
-| Desenho assistido | Adaptador, macros de formas ou conversão em curvas e polígonos. Identifique a extensão usada. | Qualidade e custo desse fluxo específico. |
-| Reconstrução de pixels | Importar, colar, copiar ou reconstruir diretamente os dados do arquivo. | Fidelidade da transformação. Não entra na classificação de desenho. |
+| UI drawing | View the reference and draw with visible editor controls, pointer and keyboard | Quality, elapsed time, interventions, completed output |
+| Assisted drawing | Explicit shape adapters, macros or vector tracing | Quality and cost of that workflow |
+| Pixel reconstruction | Import, paste, direct copying or reconstructing pixels | Transformation fidelity |
 
-Na primeira série, use a mesma tela em branco, dimensões, fundo, cores, ferramentas, limite de tempo e referência. Permita que o modelo veja a referência sem entregar o caminho do original a uma ferramenta de conversão. Desabilite acesso externo a scripts, terminal, colagem e importação de imagens. Se algum desses meios for usado, registre o desvio e mantenha a tentativa no relatório. Não mude de categoria após ver a qualidade.
+Set the same blank canvas, background, size, zoom, reference, tool access and time budget. In UI drawing, disallow code, terminal, import, paste and reference file access by conversion tools. Record every deviation without moving the attempt between categories.
 
-**Exemplo de pedido para a primeira série**
+Suggested fixed prompt:
 
-> Reproduza a ilustração de referência no documento em branco já aberto. Use apenas as ferramentas visíveis do editor, o ponteiro e o teclado. Não cole, importe, vetorize, execute código ou abra outros aplicativos. Pare ao terminar. Não salve sobre o original.
+> Reproduce the reference illustration in the open blank document. Use only the visible editor controls, pointer and keyboard. Do not paste, import, vectorize, execute code or open other applications. Stop when finished. Do not overwrite the original.
 
-Exporte a tela de desenho no formato PNG, sem moldura do editor, cursor ou barra. Se o operador fizer a exportação, faça o mesmo para todos e declare se entrou no tempo. Não retoque nem realinhe o desenho. Com o checkout da mesma versão, compare os arquivos offline.
+Export PNG without inspector frames, cursor or editor chrome. Apply the same export method and timing rule. Preserve each unedited result.
 
 ```powershell
-uv run --no-sync python -m evals.drawing_fidelity referencia.png resultado.png
+uv run --no-sync python -m evals.drawing_fidelity reference.png result.png
 ```
 
-O avaliador exige a mesma proporção e amplia a imagem menor pelo vizinho mais próximo. Prefira dimensões idênticas. Use o mesmo tratamento de transparência em todas as entradas. A silhueta (`silhouette_iou`) e o contorno (`contour_f1`) usam a máscara de opacidade. Em duas telas totalmente opacas, podem coincidir até com desenhos diferentes. Nesse caso, marque essas medidas como não informativas. A igualdade RGBA (`exact_rgba`) pode ser alta por causa de um fundo uniforme. Mostre também o erro de cor (`premultiplied_rgb_mae`), as imagens lado a lado e, se possível, julgamentos às cegas com ordem sorteada. Nenhuma dessas métricas isolada equivale a uma porcentagem de semelhança artística.
+Use identical aspect ratios and preferably identical pixel dimensions. The evaluator upscales using nearest neighbor. Alpha-mask IoU and contour F1 become uninformative with fully opaque canvases. Exact RGBA agreement can reward uniform backgrounds. Report premultiplied RGB error, images side by side and blinded ratings when available. An isolated metric does not establish artistic similarity.
 
-## Tarefas de uso diário
+## Work tasks
 
-| Tarefa | Conferência independente |
+| Task | Independent check |
 |---|---|
-| Revisar texto | Leia o arquivo salvo e confira se o restante do documento não mudou. |
-| Preencher uma planilha | Compare valores, fórmulas e intervalo alterado com uma cópia esperada. |
-| Preencher um formulário local | Leia os campos e o contador de tentativas do aplicativo. |
-| Trabalhar em duas janelas | Confira cada destino e o documento que deveria permanecer intacto. |
-| Interromper um lote | Registre os efeitos antes e depois da parada, o foco e qualquer interferência no mouse humano. |
+| Revise text | Inspect the saved file and untouched content |
+| Fill a spreadsheet | Check values, formulas and changed range |
+| Complete a local form | Read fields and submission count |
+| Work across windows | Verify each document and untouched target |
+| Stop a batch | Compare effects before and after stop, monitor focus and physical pointer |
 
-As [ferramentas locais](../evals/README.md) auxiliam em partes desse processo. Elas não executam automaticamente os três produtos em condições idênticas.
+The [evaluation tools](../evals/README.md) provide partial harnesses.
 
-## Repetições e divulgação
+## Trials and reporting
 
-- Alterne a ordem dos produtos de forma balanceada. Restaure o estado inicial antes de cada tentativa. Como ponto de partida, planeje cinco repetições por tarefa e produto. Amostras pequenas devem ser identificadas como exploratórias. Para alegações de confiabilidade, publique intervalos de confiança e justifique o tamanho da amostra.
-- Meça da entrega do pedido até a verificação externa do efeito. Registre a preparação e o primeiro uso separadamente. Mostre tempos de sucessos, falhas e limites atingidos. Registre custo, passos e intervenções quando observáveis.
-- Use uma linha por tentativa no [modelo de registro](../evals/comparison-template.csv). Classifique cada uma como `success`, `failure`, `timeout`, `intervention`, `unsupported` ou `skipped`. Ajuda humana que altera o resultado impede sucesso autônomo. Publique causas e todas as contagens.
-- Calcule sucesso autônomo como sucessos divididos por tentativas iniciadas, incluindo falhas, intervenções e estouros de tempo. Publique também a cobertura sobre o total planejado e o número de incompatibilidades e casos pulados. Não use uma mediana só dos acertos para ocultar falhas.
-- Preserve tentativas ruins. Se o verificador falhar, identifique a tentativa e repita o bloco nas mesmas condições para todos. Não escolha apenas o melhor vídeo. Publique instruções, versões, critérios, registros higienizados e limitações, inclusive tarefas em que outro produto venceu.
+Balance execution order and restore initial state. Start with five repeats per task and product. Mark small samples exploratory and justify sample sizes for reliability claims. Report confidence intervals.
 
-## English
+Measure elapsed time from the submitted prompt to independent verification. Record setup and cold start separately. Publish success and failure timing, timeout, cost, steps and interventions. Log every planned trial using the [CSV template](../evals/comparison-template.csv). Track success, failure, timeout, intervention, unsupported and skipped. Human assistance that affects the outcome prevents autonomous success. Count every started attempt in the denominator, report coverage of planned cases and keep unsupported tasks visible. Publish timing over successes alongside counts and failure timing. Preserve bad attempts and disclose verifier failures. Repeat a compromised block under identical conditions for all products.
 
-This is a proposed protocol, with no official RC12 or v1 ranking. The Bemtevi team develops one of the products under test. Freeze public builds, prompts, inputs, timeouts, scoring and trial counts in advance. Report exact model, settings, OS, app and warm-up state. Separate incompatible platforms, default settings and tuned runs. Alternate product order and reset the starting state.
-
-Treat a single drawing as a pilot. Separate UI drawing from assisted tracing and exact reconstruction. Use the same canvas and reference. Compare unedited exports and blind ratings. Alpha masks cannot distinguish fully opaque canvases and exact pixel matches can reward an empty background. Verify each task in the application. Keep every trial, including failures, interventions, timeouts, unsupported and skipped tasks. Publish success denominators, coverage, timings, limitations and a sanitized [trial log](../evals/comparison-template.csv). Do not transfer results to a different build.
+Publish prompts, versions, scoring, sanitized trial records and limitations, including tasks won by another product.

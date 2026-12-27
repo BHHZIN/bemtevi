@@ -11,6 +11,8 @@ Research note for `bemtevi`. Source: YouTube video
 
 ---
 
+Historical research. Quoted localized UI strings are translated for readability.
+
 ## 1. Claim-by-claim summary of the video
 
 | # | Timestamp | Claim in the video | Notes / caveats |
@@ -75,7 +77,7 @@ Legend: **EXISTS** (working, tested) · **PARTIAL** (some code, missing the prop
     `encode_video -> []`, `protocol.py:103,160-161`).
   - `FakeRealtimeBackend.supports_video = False` and `send_video` is a no-op (`realtime/backends.py:59,82-83`), so
     offline runs do not exercise streaming at all.
-  - Docs are honest about it: "O streaming de tela é ~1 fps …, não vídeo contínuo 30–60 fps" (`docs/realtime.md:94-95`).
+  - Docs are honest about it: "Screen streaming is approximately 1 fps in this implementation" (`docs/realtime.md:94-95`).
   - Dive loop (the default engine) takes **one screenshot per planner turn** (`brain/loop.py:133-141, 478-480`) and,
     after `click/double/right/drag/open/focus`, one cheap 480p diff frame (`_quick_observe`, `loop.py:225-230`,
     threshold `planner.change_threshold = 0.03`, `config.py:60`). `screen.image_diff_score` compares two JPEGs by
@@ -209,8 +211,8 @@ motion_settle_ms = 1500   # max time to wait for a changing screen to go quiet b
 - After each real action (`REACTIVE_KINDS`), instead of a single `_quick_observe` diff: look at
   `ring.motion(now)`; if `active`, wait up to `planner.motion_settle_ms` for quiet (poll every 60 ms), recording
   peak score and motion duration. History line becomes e.g.
-  `- [tela mudou após 'click #3' (Δ pico 0.14, movimento por 620 ms, assentou); faixa de movimento anexada ao próximo turno]`
-  or, when still moving: `- [tela AINDA mudando (Δ 0.09 há 40 ms); aguarde carregar antes de concluir]`. Then break
+  `- [screen changed after 'click #3' (Δ peak 0.14, motion for 620 ms, settled); motion strip attached to next turn]`
+  or, when still moving: `- [screen still changing (Δ 0.09 40 ms ago); wait for loading to finish]`. Then break
   the turn as today (reactive) and re-observe.
 - At the next turn, if `ring` had motion or change since the previous turn (`stream.motion_threshold`), build
   `strip = compose_strip(ring.between(now - span, now) sampled at K points, labels=["t-1.2s","t-0.6s","agora"])`
@@ -241,7 +243,7 @@ motion_settle_ms = 1500   # max time to wait for a changing screen to go quiet b
    line mentions motion, and `done` after a progress bar gets the strip. Assert that with `motion_strip=false` the
    message is unchanged (regression).
 5. Settle logic: source that keeps changing → reactive check waits ≤ `motion_settle_ms`, history says "AINDA
-   mudando"; source that becomes static at 400 ms → history says "assentou" with duration.
+   mudando"; source that becomes static at 400 ms → history says "settled" with duration.
 6. `bench`: `bemtevi bench --stream --fake` prints capture fps, diff ms, p50/p95 frame age at send, sent fps
    (see 2.10).
 
@@ -302,7 +304,7 @@ motion_settle_ms = 1500   # max time to wait for a changing screen to go quiet b
   - What's missing:
     - `on_activity` is **never wired** in `Runtime` or `PopupChat` (grep: only assigned in `hooks.py`); only the
       in-action abort check uses the timestamp.
-    - When an action is aborted, `result.ok=False, detail="ação interrompida…"`; the Dive loop treats that as
+    - When an action is aborted, `result.ok=False, detail="action interrupted…"`; the Dive loop treats that as
       "replanning" and **continues on the next turn** (`loop.py:420-423` → `turn += 1` → fresh observe): the agent
       will observe the user moving the mouse and try again. That is the opposite of "the moment you move your
       mouse, it stops and lets you have control".
@@ -324,11 +326,11 @@ motion_settle_ms = 1500   # max time to wait for a changing screen to go quiet b
   - `Runtime.request_takeover(reason="physical_input")`: sets `self.human_paused = Event()` + generation counter;
     marks any active `DiveRunner.pause(reason)` and any active `RealtimeSession.pause_for_human()`; executor
     `abort_check` returns True when `runtime.human_paused` is set; shows status
-    `"pausado — você está no controle (diga 'continue' ou ▶ para retomar)"` via HUD/popup `_set_status`;
+    `"paused, you are in control (say continue or press ▶ to resume)"` via HUD/popup `_set_status`;
     journal event `{"type":"takeover"}`; emits `on_event` so the popup shows a chip.
   - `DiveRunner`: new `paused` state (distinct from `stop`). Wait loop in the turn loop and before each command:
     while paused and not stopped → `Event.wait(0.1)`; on resume: discard `obs`, clear element state, inject
-    `USER UPDATE: "o usuário assumiu o controle e devolveu; reobserve a tela (o que mudou foi feito por ele) e continue de onde faz sentido"`,
+    `USER UPDATE: "the user took over and returned control; observe the screen again and resume from the current state"`,
     re-observe, continue. `stop()` always wins. `pause()` must not count as failure; `_finish()` still records
     `paused`/`stopped` reason.
   - `RealtimeSession`: `pause_for_human()` — stop sending frames (or keep idle), clear audio queue
@@ -336,8 +338,8 @@ motion_settle_ms = 1500   # max time to wait for a changing screen to go quiet b
     `{"type":"response.cancel"}`, Gemini none → just drop audio), make `_run_act` break out of its command loop
     between commands and prepend `"paused_by_user": true` to the tool result so the model stops; `self.obs=None`
     so stale `#N` refs are rejected by the policy; `resume()` clears the flag and emits
-    `{"type":"takeover", "paused": false}`. The popup pill shows `"pausado — você está no controle (fale 'continue')"`.
-  - Resume paths: voice/text intents `voice.intents`: `resume_intent(text)` for `"continue"`, `"pode continuar"`,
+    `{"type":"takeover", "paused": false}`. The popup pill shows `"paused, you are in control (say continue)"`.
+  - Resume paths: voice/text intents `voice.intents`: `resume_intent(text)` for `"continue"`, `"you can continue"`,
     `"retoma"`, `"volta"`, `"segue"` (and after wake word); popup ▶ button / Enter in an empty composer; MCP tool
     `bemtevi_resume` optional. `"parar"`/Esc×2 while paused → full stop.
   - `act.type_text`/`press_combo`: add optional `abort_check` checked every N chars/key events (e.g. every 8 chars
@@ -400,8 +402,8 @@ motion_settle_ms = 1500   # max time to wait for a changing screen to go quiet b
       cleared on focus/window change) with length ≥ `safety.send_text_min_chars` (default 25) and no confirm yet,
       or (b) the foreground process is in `safety.compose_apps` (default: `olk*`, `outlook*`, `thunderbird*`,
       `slack*`, `discord*`, `teams*`, `telegram*`, `whatsapp*`, `chrome*`/`msedge*` only when a text burst exists —
-      keep browser out of (b) to avoid noise). Reason: `"enviar mensagem (Enter após digitar …)"`, and the capsule
-      shows an excerpt `'Para: … · texto: "<first 80 chars>"'`.
+      keep browser out of (b) to avoid noise). Reason: `"send message (Enter after typing …)"`, and the capsule
+      shows an excerpt `'To: … · text: "<first 80 chars>"'`.
     - **Dangerous keys:** add `shift+delete`, `ctrl+enter`, `alt+s`, `ctrl+d`? (no — ctrl+d is bookmark/duplicate),
       `win+e` is fine. Confirm `press delete` when foreground process is `explorer*`. `risky_keys` stays
       configurable.
@@ -415,7 +417,7 @@ motion_settle_ms = 1500   # max time to wait for a changing screen to go quiet b
     - **Self-elevation fix:** `executor.context()` uses `winapi.self_elevated()` (cached) instead of `False`.
     - **Compose review:** add optional read of focused compose fields (UIA `ValuePattern`/`TextPattern` for
       non-password Edit/Document controls, capped 400 chars) and attach to `PolicyDecision` (`review_excerpt`) so
-      the confirm capsule displays `"Enviar para sarah@… — 'Assunto: Q3 report…'"` before approval. Never read
+      the confirm capsule displays `"Send to sarah@… — 'Subject: Q3 report…'"` before approval. Never read
       password fields (`IsPassword` check first).
     - **Expanded risky words** as above.
   - `loop.py` / `realtime/session.py`: enforce `max_actions` (count executed non-annotation commands; deny/stop

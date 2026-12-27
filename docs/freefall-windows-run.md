@@ -1,6 +1,6 @@
 # Freefall on Windows: one bounded planning run
 
-> Registro histórico. As versões e condições deste documento não representam uma comparação oficial da RC12 ou da v1. [Protocolo de comparação](comparison-protocol.md).
+> Historical record. See the [comparison protocol](comparison-protocol.md) for future official evaluations.
 
 Date: 2026-12-23. Machine: Windows 11, Freefall **0.3.0** installed per-user by MSI at
 `$env:LOCALAPPDATA\Programs\Freefall` (PATH not updated; entry points are
@@ -115,8 +115,8 @@ c_000000000002 ok=false bad_command: unknown verb circle
 c_000000000003 ok=true
 c_000000000004 ok=true
 c_000000000005 ok=true
-say: Para abrir o Notepad, use a caixa de pesquisa do Windows na barra de tarefas: clique nela, digite notepad e pressione Enter.
-say: Depois de digitar notepad, o Bloco de Notas aparece nos resultados; pressione Enter para abrir.
+say: To open Notepad, use Windows taskbar search, type notepad and press Enter. (translated)
+say: After typing notepad, it appears in search results. Press Enter to open. (translated)
 EXIT=0
 ```
 

@@ -1,398 +1,104 @@
 # Changelog
 
-## 0.24.0rc12 · Prévia para Windows
+## 0.24.0rc12 · Windows preview
 
-- Abra **Central de agentes** no menu da barra ou execute `bemtevi agents`. Acompanhe o progresso e cancele um lote individual. Janelas diferentes podem trabalhar em paralelo. Na mesma janela, a fila exige nova observação se outro agente tiver agido.
-- O executor reconhece botões de envio e atalhos em aplicativos de comunicação, confere o destino antes de executar e bloqueia repetições recentes entre processos do mesmo perfil. Quando a interface expõe o destinatário, a proteção também alcança outra janela da conversa.
-- A opção **Live com vídeo da janela** compartilha apenas o alvo autorizado. Microfone e vídeo têm controles separados. Uma interrupção por voz durante a ação cancela o restante do lote e exige nova observação.
-- Em **Demonstrações**, ensine cliques, rolagens e arrastos retos. Revise o arquivo local antes de reproduzi-lo em uma janela compatível na tela secundária.
-- O instalador Windows inclui áudio e WebSocket para o Live. O processo de compilação do núcleo Rust substitui os caminhos locais por caminhos genéricos.
+- Agent center with per-window queues, progress and individual cancellation. Different windows can run concurrently. A client refreshes its observation after another agent acts on its target.
+- Recipient verification and duplicate send protection across processes in the same profile.
+- Live streams the approved window when enabled. Voice interruption cancels pending actions and requires a fresh observation. Microphone and video controls are independent.
+- Demonstrations record clicks, scrolls and straight drags for reviewed playback.
+- Windows installer bundles Live audio and WebSocket dependencies. Native build paths are remapped.
 
-## 0.24.0rc11 · Prévia local
+## 0.24.0rc11 · Local preview
 
-- Decalque local na barra, no orbe e em `bemtevi trace`. Compare o original e o resultado com zoom sincronizado. Exporte o SVG, o PNG e as métricas em uma nova pasta. Curvas e polígonos usam os motores Rust incluídos no pacote. A cópia exata preserva os pixels visíveis do PNG.
-- O servidor separado `bemtevi trace imagem.png --mcp --out pasta-nova` recebe a referência e o destino do operador. Ele não controla o desktop. As ferramentas só podem observar, preparar uma prévia e salvar uma vez.
-- No Windows, o ponteiro do Bemtevi identifica clientes MCP reconhecidos. A identificação é visual e não altera permissões.
-- A busca de quadros pelo MCP aceita passo `auto` em até duas passagens. O modo numérico mantém a busca ordenada.
-- O Calc busca a caixa de endereço além do limite inicial de elementos e aguarda a célula prevista a cada avanço da grade. O Writer reaproveita a definição da consulta de acessibilidade e lê a proteção do campo a cada unidade de texto.
+- Local tracing with synchronized previews and SVG, PNG and metrics export in curve, polygon or exact modes.
+- Dedicated tracing MCP server restricted to a reference and output path.
+- Visual pointer labels for recognized clients, automatic video seeking, verified Calc selection and improved Writer accessibility queries.
 
-## 0.24.0rc10 · Prévia local
+## 0.24.0rc10 · Local preview
 
-- Writer e Calc agora conferem o editor de destino durante a digitação. Se o foco estiver ausente, o Bemtevi espera brevemente e confere de novo o documento. Se outra janela receber o foco da aplicação, ele interrompe a ação sem trocar de janela.
-- O Calc aguarda a mudança de célula com intervalos crescentes. A perda do endereço, uma edição pendente ou uma célula inesperada continuam interrompendo o lote. O MCP orienta a selecionar o ponto de inserção no Writer quando o cursor de texto não está visível.
-- O perfil Terra com esforço baixo reduz o contexto de programação e registra os tempos da primeira ação e o uso de tokens, quando disponível. O teste mantém a tarifa padrão. A busca no vídeo reduz a região de interesse diretamente e compensa o tempo de captura.
-- A área de avaliações ganhou medição de fidelidade visual, decalque vetorial opcional, reprodução de faixas de cor e uma bancada local para avaliar decisões e formulários de ordens com cotações históricas. Esses ensaios não dão ao MCP comum acesso a uma corretora.
+- Writer and Calc validate the active editor and stop on unexpected focus or selection.
+- Terra low effort records first-action timing and usage. Added drawing fidelity, tracing and offline market/form evaluation.
 
-## 0.24.0rc9 · Prévia local
+## 0.24.0rc9 · Local preview
 
-- A preparação do Codex confere o catálogo completo. Ao receber a tarefa, o cliente revalida a conta e a conexão do Bemtevi em paralelo. Mudanças na configuração invalidam a preparação.
-- Em uma janela vinculada por mensagens, o cliente restrito recebe instruções curtas sobre os comandos disponíveis. A imagem inicial autorizada já vale como observação.
-- A navegação por setas no Chromium tolera contadores numéricos durante uma leitura de acessibilidade quando a janela e o documento em foco continuam identificados. A comparação visual agrupa a sequência de setas.
-- O Calc aceita uma forma compacta de `grid` e conserva a matriz JSON. Uma leitura inicial sem a caixa de endereço permite uma nova observação. A digitação por mensagens mantém as verificações de senha, janela e interrupção a cada unidade UTF-16.
-- A busca de vídeo ajusta a espera após detectar atraso de decodificação, mantendo as duas leituras de confirmação.
+- Revalidate prepared Codex account and server inventory. Attach the authorized first observation.
+- Arrow batch checks for Chromium, compact grids for Calc and adaptive video decoding delays.
 
-## 0.24.0rc8 · Prévia local
+## 0.24.0rc8 · Local preview
 
-- O perfil Rápido do Terra prepara instruções curtas para operar o desktop. O cliente registra tempos de preparação, envio e início da primeira ferramenta sem gravar imagens ou texto na medição.
-- O MCP acompanha a janela durante as ações e informa variação visual por etapa. Antes de outro clique ou arrasto por coordenadas, confere se a região de destino mudou. Na grade do Calc, a comparação ocorre entre células concluídas.
-- A rolagem protegida exige movimento visual no sentido solicitado. O Bemtevi interrompe o lote quando o efeito fica incerto.
-- No Windows, a observação bloqueia janelas de gerenciadores de senhas reconhecidos e cobre seus retângulos nas capturas do monitor. O Live usa o caminho de observação com filtros do Python.
-- O comando `parallel` aceita documentos do mesmo processo em janelas independentes, com títulos distintos e sem sobreposição.
-
-## 0.24.0rc7 · Prévia local
-
-- O Codex pode preparar uma sessão efêmera para a janela autorizada. O servidor só observa a janela após o pedido, e a barra usa a primeira imagem no mesmo turno.
-- O MCP do Windows mantém o cursor próprio, inclusive sem painel. O executor e o backend bloqueiam os atalhos para entrada física. A seleção automática de transporte usa mensagens.
-- Os comandos `type_html` e `grid` cobrem marcação estática e pequenas tabelas. A entrada no Calc valida a célula inicial após o clique e acompanha a seleção em todo o lote.
-- A busca de vídeo aproveita o tempo de captura e inspeção dos controles entre amostras. Mudanças em contadores do título do Chromium podem provocar uma nova leitura da mesma janela.
-
-## 0.24.0rc6 · Prévia local
-
-- Painel de tarefas com os controles de voz e modo, escolha de janela, atividade e parada. O histórico de conversa fica em **Detalhes**. O cartão MCP mostra o estado e a categoria do alvo.
-- O Codex pode reutilizar o processo local por até dois minutos. Cada tarefa recebe sua própria conversa efêmera e conexão MCP.
-- O MCP aceita sequências limitadas de setas e busca de quadros por cor. O Calc consulta especificamente os controles da barra de fórmulas.
-- No Windows, `bemtevi parallel` opera até quatro janelas selecionadas localmente, sem entrada física.
+- Fast Terra preparation and timing metadata.
+- Local window watch, changed-coordinate and visual scroll displacement checks.
+- Password manager masking on Windows. Parallel independent windows may share a process.
 
-## v0.24.0rc5 · Pré-lançamento para Windows x64 · 27/12/2026
-
-- O instalador prepara o cache do servidor MCP antes do primeiro uso, sem abrir a barra ou acessar o desktop.
-- No Windows, o plugin do Hermes aguarda até 90 segundos pelo primeiro retorno de cada servidor. Chamadas simultâneas compartilham a conexão. Ações mantêm seus próprios prazos e não são repetidas automaticamente.
-- O teste de instalação verifica a imagem retornada pelo MCP, a saída do processo filho e, com `--slow-start`, uma resposta atrasada em 31 segundos.
-- A barra desenha a engrenagem sem depender de uma fonte de símbolos. No macOS, o plugin evita criar janelas Tk em uma thread secundária quando não consegue acessar a barra.
-- Para atualizar o Hermes, reinstale o plugin nativo em **Integrações** e reinicie o cliente. O instalador não substitui o plugin já copiado para o perfil do agente.
-
-### 0.24.0rc5 · Documentos e cursor do MCP
-
-- A seta identificada do MCP usa uma janela transparente independente da barra no Windows.
-- A troca de documento ou seleção invalida ações pendentes. O Calc sinaliza uma edição não concluída quando a caixa de endereço fica vazia.
-- Avaliador de tarefas autônomas com o mesmo GPT Terra e verificação independente em Edge, Writer e Calc.
-
-### 0.24.0rc4 · Foco e precisão na segunda tela
-
-- Bloqueio de atalhos e botões conhecidos de diálogo, monitoramento de foco e interrupção
-  de entrada quando o alvo é bloqueado. A restauração respeita a escolha do operador.
-- Leitura conjunta dos controles de uma janela por UI Automation, validação de posição
-  e identidade no MCP e verificação visual após digitação em janelas do LibreOffice.
-- Comparação reproduzível com o backend Computer Use do Hermes no Windows.
-
-### 0.24.0rc3 · Segunda tela no Windows
-
-- A barra permite escolher uma janela por sessão em **⋯ → Segunda tela** ou **Alt+2**.
-  A CLI e o servidor MCP aceitam `--workspace`. A captura PNG fica restrita à janela selecionada.
-- O agente mostra seu próprio cursor mesmo sem a interface Tk. O toque secundário em WinUI
-  e o comando `stroke` permitem caminhos contínuos. O transporte de mensagens continua disponível.
-- O modo vinculado bloqueia a troca de destino, o empréstimo de dispositivos e os comandos
-  de abrir ou focar outras janelas. Uma pausa interrompe o lote. A compatibilidade depende do aplicativo.
-
-### 0.24.0rc2 · OpenAI, Claude e clientes MCP
-
-- Opções de API com entrada visual, streaming e teste de chave pelo catálogo. OpenAI usa Responses e Claude usa Messages da Anthropic.
-- A barra e `bemtevi run` permitem selecionar Codex e Claude Code via MCP com o login da CLI. O servidor restrito conserva a política de segurança. A troca de cliente não apaga o planejador do Dive.
-- Atalhos do Menu Iniciar, verificação de login, cópia do JSON em Integrações e `bemtevi setup mcp`.
-- Ensaio de desenho com desktop isolado em `evals/draw_mcp.py`, com reprodução verificável dos traços.
-
-### 0.24.0rc1 · Candidata local para Windows
-
-- Nova identidade visual com o pássaro, barra de conversa com sugestões editáveis, etapas de configuração, linha do tempo e diálogo de confirmação. O cartão MCP indica a atividade, oferece controle de parada e não expõe os diretórios do perfil.
-
-- O instalador por usuário inclui Python, Tk e o núcleo Rust 0.10.0. O primeiro uso oferece demonstração sem chave e descoberta de modelos Ollama.
-- No Hermes, o manifesto declara as nove ferramentas. A migração confere a ativação em um perfil temporário e preserva a configuração original em caso de falha. A ponte reaproveita o processo MCP e solicita a parada de lotes que excedem o prazo.
-- O executor confere o destino de gestos e entradas de teclado. Uma recusa, falha ou interrupção cancela as ações seguintes. O histórico permite revisar tarefas interrompidas antes de iniciar uma nova conversa.
-- O transporte MCP evita duplicar capturas na resposta e oferece `since` para omitir imagens idênticas e elementos inalterados. O Dive reduz capturas redundantes e verifica pedidos de interrupção durante o streaming.
-- O comparador distingue resultado observado, simulação e execução sem verificação. O piloto pareado inclui dez cenários, com cinco variantes de cada um.
-- Corrigida a animação que podia ficar com a escala da seta ligeiramente abaixo de 1 após um clique.
-
-### Outras mudanças incluídas desde a última publicação
-
-- **Linux X11 experimental** (`core/linux.py`, `core/desktop.py`): `LinuxDesktop` com captura mss, input XTEST via ctypes (`libXtst`/`libX11`), digitação keysym→keycode com shift e remapeamento de keycode livre, `press` de combos, foreground por `_NET_ACTIVE_WINDOW`/`XGetInputFocus`, `focus_hwnd`, `xdg-open`; sem árvore AT-SPI ainda. Verificado de ponta a ponta no WSL2/WSLg: o executor focou o Firefox, clicou no campo, digitou `BEMTEVI-42` e clicou ENVIAR, com o servidor registrando `{"code": "BEMTEVI-42", "ok": true}`. Guia em `docs/linux.md`.
-- **Console Windows**: `bemtevi --help` não quebra mais em consoles com code page legado (cp1252) — `main()` reconfigura stdout/stderr com `errors="replace"` e o “→” do help virou ASCII.
-- **macOS experimental** (`core/macos.py`, `core/desktop.py`, `core/winapi.py`/`act.py`/`background.py`/`hooks.py`): `DarwinDesktop` (captura mss, input Quartz, elementos AX com degradação quando falta permissão, foco AppKit, `open`/clipboard `pbcopy`/`pbpaste`) e `create_desktop()` por plataforma; imports Windows-only agora guardados por `sys.platform == "win32"`. Extra `macos` (pyobjc), classifiers MacOS e CI em `windows-latest`/`macos-latest`/`ubuntu-latest`. Não verificado em hardware Mac real.
-- **Captura nativa opt-in** (`core/native.py`, `core/screen.py`): o core Rust `native/bemtevi-core` v0.9.0 pode capturar com `BEMTEVI_NATIVE_CAPTURE=1`/`desktop.native_capture`, com fallback transparente ao mss; p50 52,6 → 29,8 ms nesta máquina (binário pré-compilado; sem toolchain Rust para rebuild).
-- **Guide mode com highlights automáticos** (`core/executor.py`, `core/annotations.py`): no modo guide, elementos relevantes da observação viram `highlight` (até 5, mesclados, recortados à captura), sem nenhum input.
-- **Onboarding local** (`onboard.py`, `voice/stt.py`): seletor de modelos do Ollama (fallback offline) e menu de STT faster-whisper com tamanho e download.
-- **Harness de comparação bemtevi × Freefall** (`evals/compare_agents.py`): mesmas tarefas, mesmo modelo, JSON bruto; Freefall real ainda bloqueado (preview Windows plan-only). Rodada bemtevi-only: 3/3, tempo p50 37,9 s, resposta-ação p50 2 774 ms (JSON em `docs/benchmarks/2026-12-23-compare-bemtevi-freefall.json`).
-
-## v0.23.1 — cursor com brilho amarelo, desenho com o cursor próprio (Paint) e proteção contra conflito de cliques
-
-- **Brilho do cursor amarelo**: a seta continua azul-marinho, mas o rim, o halo e o brilho de respiração agora são **dourado/amarelo** (halo `rgba(255,196,70)`, rim `rgba(255,208,102)`, fallback Tk `#ffd36b`), com a mesma discrição no claro/escuro. Preview em `docs/benchmarks/artifacts/cursor_preview_yellow.png`; testes de cor atualizados em `tests/test_cursor_overlay.py`.
-- **Um clique do bemtevi não briga mais com o seu** (`core/hooks.py`, `core/executor.py`, `mcp_server.py`, `config.py`): cliques/arrasto/roda físicos **no monitor do agente** contam como atividade humana mesmo no modo cursor próprio (pausam Dive/Live e abortam a ação em voo); no outro monitor (co-work) continuam ignorados. Antes de agir há uma janela de silêncio (`safety.human_quiet_ms=250`); se a entrada continuar além de `safety.human_guard_max_wait_ms=800`, a ação é **adiada** (“você está usando o mouse/teclado — ação adiada para não conflitar”) e o lote `bemtevi_act` cancela os comandos restantes. Quando o fallback físico empresta o ponteiro/foco, **qualquer movimento físico do mouse aborta** e devolve cursor/foco; Enter/Esc de confirmação não conta. Testes: `tests/test_click_conflict.py`, casos em `tests/test_hooks_scope.py`.
-- **Cursor próprio desenhando no Paint** (`core/annotations.py::CursorPath`, `core/cursor_hide.py`, `core/executor.py`, `core/background.py`): `drag_background` detecta janelas WinUI/Paint e falha rápido (antes retornava `SendMessage drag` sem desenhar); o fallback físico guardado agora **esconde o cursor do Windows** (`SetSystemCursor` transparente, restaurado em finally/atexit) e anima o **cursor do bemtevi ao longo do traço** (`cursor_path`, polilinha com minimum-jerk, uma única janela persistente) durante o arrasto — o humano vê o cursor do bemtevi desenhando, não o ponteiro do sistema. Vale para o fallback automático e para `background=false` explícito. Validado ao vivo no Paint (traço salvo, `hidden_seen`, `AgentCursor.moves=1`, cursor restaurado) e em testes unitários/Tk (`tests/test_cursor_path_own.py`).
-- **Hermes CU Bench v2 — `draw_cat` no MS Paint real** (`evals/paint_cat_task.py`, integração em `evals/hermes_cu_bench.py`): o gato agora é desenhado no **Microsoft Paint de verdade** (`mspaint.exe`, PNG 1000×700 aberto do disco), com referência numa janela Tk estática sem navegador ao lado; `PaintInputGuard` reconfere primeiro plano e janela sob o ponto antes de cada input; o agente salva com Ctrl+S e o harness lê o PNG do disco. Nova rubrica raster (`paint-cat-raster-v1`, 8 critérios: tinta/enquadramento, cabeça, orelhas, olhos, nariz, bigodes, cores, layout; limite de enquadramento até 88% para aceitar gato grande sem aceitar rabisco) + artefatos PNG e screenshot em `docs/benchmarks/artifacts/`. Rodada limpa (2026-12-23, 1 trial, `--no-micro`): **1/1 · 8/8 · 118,52 s · 20 chamadas de modelo · 19 ferramentas · $0,0784**; JSON `docs/benchmarks/2026-12-23-hermes-cu-draw-cat-v2.json`, artefato `draw_cat_f175a832db98.png`. Contra o Hermes publicado (132,1 s / 18 chamadas / Excalidraw / Astra Low / Linux X11), o tempo ficou próximo e as chamadas quase iguais, mas não é maçã-com-maçã. As tarefas de escritório v2 (10 linhas, 12 faturas, 8 linhas/6 células) ficaram implementadas para uma rodada limpa separada; a rodada v1 completa (4/4) segue em `docs/hermes-bench.md`.
-- **Testes/versão**: **484 testes passando**, `ruff` limpo; versão 0.23.1 em pacote/plugins; wheel `bemtevi-0.23.1-py3-none-any.whl`.
-
-## v0.23.0 — cursor azul-marinho sem rótulos/ondas (~146 fps), liberdade multi-monitor e Hermes CU Bench
-
-- **Cursor redesenhado (`core/annotations.py`, `core/executor.py`)**: agora é uma **seta/ponteiro azul-marinho arredondado** com gradiente, brilho ciano discreto e sombra suave — só o ponteiro, sem balão/nuvem. Renderizado em Pillow RGBA 2× (antialias) e enviado por **`UpdateLayeredWindow`** na única Toplevel Tk persistente (camada com alpha por pixel, click-through, `NOACTIVATE`, excluída da captura); fallback vetorial Tk em não-Windows/testes. **Sem rótulos** (“clique”, “digitando”, “bemtevi” etc.), **sem ondas/anel/ripple/halo**, sem HUDs automáticos de tecla/scroll/digitação/trilha; só ficam o glide do cursor e as anotações explícitas do modelo (`point`/`circle`/`highlight`/`rect`/`callout`) + pílula de confirmação. Movimento: minimum-jerk + Fitts (inalterados), tick de 5 ms, **inclinação suave pela velocidade** (±11°), leve squash no voo e no clique (0,90→1,0, sem anel) e respiração discreta do brilho (~2,6 s). Microbench: **146,4 / 150,4 fps** (140/160 ms), **145,0 fps sob carga do Tk**, **1 única Toplevel em 7 movimentos**, retarget contínuo.
-- **Liberdade multi-monitor (`core/affinity.py`, `core/desktop.py`, `core/hooks.py`, `core/executor.py`, `runtime.py`, `mcp_server.py`, `realtime/session.py`, `brain/loop.py`)**: novo **pin de afinidade** (`MonitorAffinity`): a observação segue o foreground **só enquanto ele está no monitor fixado** (ou é diálogo do mesmo processo); se você for usar o outro monitor, o bemtevi continua no monitor/janela dele. `Observation` ganhou `pinned` + `human_foreground` (o resumo mostra `humano: '…' (outro monitor — ignorado)`). **Escopo de entrada** (`safety.input_scope="monitor"`, padrão): teclado/mouse no outro monitor **não pausa nem aborta** o agente; Esc×2, PTT e Enter/Esc de confirmação continuam globais. No own lane em co-work: `type` tenta **digitação em background** primeiro (WM_CHAR/ValuePattern, sem roubar foco), e quando precisa focar de verdade **restaura a janela do humano** depois (`desktop.focus_restore=true`); `press` idem; falha de clique/arrasto/scroll em background não sequestra seu mouse por padrão — **fallback físico adiado** (`desktop.own_cursor_fallback="auto"`, opções `always`/`never`). Novas chaves: `desktop.monitor_isolation` (padrão `true`), `desktop.monitor_isolation_ttl_s` (120 s; tarefa ativa não expira), `desktop.background_typing` (`true`), `desktop.focus_restore` (`true`), `desktop.own_cursor_fallback` (`auto`). MCP: `bemtevi_observe(..., rebind=true)` / `bemtevi_act(..., rebind=true)` movem o pin para o foreground atual; `focus`/`open` atualizam o pin; tarefa nova/Live reseta o pin; `bemtevi doctor` lista monitores e o isolamento. Validado ao vivo em 2 monitores: Notepad no monitor do agente enquanto uma janela Tk ficava em primeiro plano no outro monitor — `type #2` digitou via `WM_CHAR` sem roubar foco (cursor parado), e o caminho de foco físico devolveu o primeiro plano à janela humana (`focus path 789` caiu no Notepad e o foco voltou para a janela do humano). Testes: `test_affinity.py`, `test_desktop_affinity.py`, `test_hooks_scope.py`, `test_co_work.py`, `test_executor_cowork.py`.
-- **Hermes CU Bench espelhado (`evals/hermes_cu_bench.py`, `docs/hermes-bench.md`, `docs/benchmarks/2026-12-22-hermes-cu-deepseek-v4.1-flash-fast.json`)**: espelho local das formas de tarefa do PR #173479 do Hermes Agent (`returns`, `browser_editor`, `spreadsheet`, `draw_cat` com rubrica estrutural + micro de driver) rodando o motor OpenCode real + plugin bemtevi (perfil `fast`, `deepseek-v4.1-flash-fast`), com correção automática no servidor e parser de eventos SQLite/JSONL. Rodada (1 trial/tarefa): **4/4**; 3 de escritório em **45,0 s / 17 chamadas / $0,022** (nosso espelho) vs **159,4 s / 37 chamadas / $0,989** publicados pelo Hermes (Astra Low, Linux X11 privado); gato **23,1 s / 8 chamadas** (canvas local, rubrica 8/8) vs **132,1 s / 18 chamadas** (Excalidraw). **Não é maçã-com-maçã** (modelo, SO, fixtures e dificuldade diferem; 1 trial); micro de driver nosso: 1 571 ms para 3 cliques + releitura UIA, não é ponta a ponta. `docs/hermes-bench.md` traz método, números e ressalvas. `docs/hermes-pr-plan.md`: plano (não iniciado) de levar as ideias como PR ao `computer_use` do Hermes depois de finalizar o bemtevi.
-- **Testes/versão**: **409 testes passando**, `ruff` limpo; versão 0.23.0 em pacote/plugins; wheel `bemtevi-0.23.0-py3-none-any.whl`.
-
-## v0.22.0 — pré-observação no prompt, modelo fast (TTFT ~0,6 s), cursor humano-rápido (Fitts + minimum-jerk) e piloto Dive
-
-- **Pré-observação anexada ao primeiro prompt (`engines.py`, `popup.py`, `config.py`)**: antes de lançar o OpenCode no modo bemtevi, o popup captura a tela uma vez (~82–87 ms medidos), salva o JPEG em `cache/preobs_*.jpg` (mantém os 4 últimos) e monta `bemtevi_mode_prompt(initial_obs=...)` com o bloco `[TELA INICIAL JÁ ANEXADA]` + `OBSERVAÇÃO INICIAL` (elementos `#N`). O comando vira `opencode run ... -f <jpg> -- <prompt>` (o `--` é obrigatório porque o yargs engolia o prompt como 2º arquivo). O modelo começa direto em `bemtevi_act`, eliminando a 1ª ida de `bemtevi_observe`. Config `popup.opencode_preobserve=true`; qualquer falha cai no fluxo antigo. **Bug evitado**: o `find_exe` agora desembrulha shims `.cmd` do npm para o `.exe` real (`node_modules/opencode-ai/bin/opencode.exe`), porque o `opencode.CMD` re-parsava `%*` no cmd.exe e quebrava com aspas/`&` da observação (além de poupar um hop de cmd).
-- **Servidor OpenCode quente — investigado e descartado**: `opencode serve` + `run --attach` funciona, mas no CLI 1.19.6 o modo attach encerra antes do loop SSE e perde eventos `text`/tool/`step_finish` (issue upstream); não foi embarcado.
-- **Matriz de TTFT (`evals/ttft_bench.py`, `docs/benchmarks/2026-12-22-ttft-models.json`)**: 66 requisições streaming reais (`OPENCODE_API_KEY`), n=3 por modelo/variante. `gpt-6-luna` **572 ms** (texto; imagem não medida); **`deepseek-v4.1-flash-fast` 608 ms (texto) / ~690 ms (imagem sintética)**; `claude-haiku-5-5` 791 ms; `qwen3.8-flash` 1137 ms; `deepseek-v4.1-flash` low 1130 ms (texto) / ~1743 ms (imagem); `glm-5.3-flash` 1234–1414 ms. Prompt de ~4 KB não pesa; imagem adiciona ~80–600 ms. Sensibilidade a imagem/tamanho: JPEG sintético 960×540 vs 1280×720 quase não muda (16,4 vs 17,5 KB); limitação registrada.
-- **Reflex Bench v0.22.0 (`evals/reflex_bench.py`)**: novos perfis `fast` (igual ao `after` com `opencode-go/deepseek-v4.1-flash-fast`) e pré-observação no próprio bench (captura de tela + `-f`), além de `dive` (loop Dive via `bemtevi run --json --max-turns 24`, métricas do journal) e `micro_cursor` com FPS sob carga. Rodada **18/18 execuções válidas, 6/6 sucesso em cada perfil**: `before` v0.20.2 → `after` (flash+preobs) → `fast` (flash-fast+preobs):
-  - resposta-ação p50 **2911 → 2786 → 1196 ms** (média 3264 → 2823 → 1266; **fast = 2,43×/2,58× mais rápido** que o before; −59%/−61%);
-  - TTFT p50 **2112 → 2018 → 1117 ms**; passos/tarefa **5,0 → 3,17 → 3,83**; 1ª ação p50 **3941 → 5656 → 3443 ms** (com flash a imagem no 1º turno pesa; com fast cai);
-  - tempo/tarefa p50 **23,5 → 15,1 → 15,4 s** (média 24,8 → 18,2 → 16,3 s; melhor −34%/−36%); tokens de raciocínio **2983 → 2670 → 2352**; contexto final p50 **11 981 → 9 713 → 9 849**.
-  - **Contra o Skydive** (OSWorld 2.1: 17×/26× resposta, ~5,5× tempo/tarefa, modelo fechado): avanço grande sobre a v0.21.1 (1,13–1,18×), mas ainda não alcança o múltiplo publicado e não é maçã-com-maçã; a resposta-ação local caiu de ~2,9 s para ~1,2 s.
-- **Cursor humano-rápido (`core/annotations.py`, `core/executor.py`)**: movimento `human_fast` = **minimum-jerk** (quintic smootherstep; velocidade em sino, aceleração zero nas pontas) + **lei de Fitts** (`45 + 95·log2(D/W+1)`, largura do alvo `#N` quando há) + arco perpendicular suave + retarget sem salto; **feedback de pressão** no clique (seta 0,88× + anel brilhante 75 ms; flag `press` só em click/double/right); movimento da janela por **`SetWindowPos` nativo** com fallback Tk (4,5× mais barato por frame). Microbench: **125,7 / 125,2 fps** (140/160 ms), **125 fps sob carga do Tk** (callback a cada 6 ms), **1 única Toplevel em 7 movimentos**, 2º movimento parte do alvo do 1º (260,180 → 980,520). Mecanismo antigo: ~65 fps de teto e uma janela por ação.
-- **Dive e Live**: perfil `dive` adicionado ao Reflex Bench e pilotado (1 trial × 3 tarefas, `--max-turns 24`, 3/3 nos dois): Dive+flash p50 11,4 s / resposta 2516 ms; Dive+flash-fast p50 25,5 s / resposta 1550 ms — amostra mínima, sem vencedor claro vs OpenCode `fast` (JSONs `2026-12-22-dive-pilot-v0.22.0.json` e `2026-12-22-dive-fast-pilot-v0.22.0.json`). Live/realtime real não foi medido por falta de chaves Gemini/OpenAI/Qwen nesta máquina (só backend fake offline).
-- **Testes/versão**: **370 testes passando** (novos `tests/test_ttft_bench.py`, `tests/test_cursor_overlay.py`, `tests/test_engine_speedups.py` e casos em `test_agent_cursor.py`/`test_reflex_bench.py`), `ruff` limpo; versão 0.22.0 em pacote/plugins; wheel `bemtevi-0.22.0-py3-none-any.whl`.
-
-## v0.21.1 — cursor único e fluido (~136 fps) + Reflex Bench reforçado e reexecutado (12/12)
-
-- **Diagnóstico do cursor**: `AnnotationLayer._make_cursor` (`core/annotations.py`) criava uma nova janela Tk `Toplevel` + Canvas a cada item `cursor`, animava com `root.after(8)` (teto medido ~65 fps sem timer de 1 ms) e a janela era destruída pelo TTL — por isso o cursor "respawnava" a cada ação. No `Executor`, cada item partia de `desktop.cursor_pos()` (o ponteiro físico do usuário) e `_cursor_move_ms` media a distância a partir dele.
-- **Cursor persistente e fluido (`AgentCursor` em `core/annotations.py`)**: uma única Toplevel reaproveitada; `CursorGlide`/`cursor_arc_point` dão posição analítica por tempo (ease-in-out cúbico + arco perpendicular), com retarget no meio do voo partindo da posição interpolada sem salto; ticks de 7 ms (~140 Hz alvo) com `timeBeginPeriod(1)`/`timeEndPeriod(1)` balanceados (Windows); rótulo redesenhado no mesmo canvas quando muda; anel de pulso na chegada; o cursor fica visível até `clear()`/`destroy()` e não é mais destruído por TTL. `AnnotationLayer.cursor_sprite` expõe `win`, `pos`, `moves`, `frames`, `move_to`, `hide`, `destroy`; itens cursor não entram no grupo TTL e os demais kinds ficam inalterados. Microbench: **136/131 fps** e **1 única Toplevel após 6 movimentos** (antes: uma janela por movimento; teto ~65 fps).
-- **Executor lembra o cursor (`core/executor.py`)**: `_agent_cursor` guarda a última posição lógica; a primeira ação ainda sai do ponteiro humano, depois `_cursor_item` usa `_cursor_origin()` (não o mouse físico) e `_cursor_move_ms` calcula a distância a partir dela; arrasto emite um segundo trecho até `(x2, y2)`; `_emit_cursor` registra a posição mesmo com o overlay desligado.
-- **Reflex Bench reforçado (`evals/reflex_bench.py`)**: a página manda `ready` no load; a janela precisa ter o título exato (`Reflex Bench — <tarefa>`) e estar em primeiro plano antes de o motor iniciar; um vigia mata a árvore do motor se a janela sumir por mais de ~1 s; `close()` só mexe na árvore do navegador lançado; `micro_cursor` mede FPS, número de Toplevels e continuidade; `--md` gera relatório. Rodada v0.21.1: **12/12 execuções válidas** (6/6 sucesso nos dois perfis).
-- **Resultados (6 `before` × 6 `after`)** em `docs/reflex-bench.md` e `docs/benchmarks/2026-12-22-reflex-v0.21.1.json`: resposta-ação p50 **2981 → 2636 ms** (−11,6%; média 3955 → 3352 ms, −15,2%, **1,18×**), passos **4,33 → 3,83**, tokens de raciocínio **6856 → 3416** (−50%), contexto final p50 **10,6k → 8,7k** (−17,8%), tempo/tarefa p50 **16,3 → 15,1 s** (média 19,6 → 17,0 s, −13,3%), sucesso **6/6 → 6/6**; TTFT p50 ~igual (1971 → 1978 ms); legenda **3,1% → 100%** do texto. **Contra o Skydive** (OSWorld 2.1: 17×/26× na resposta, ~5,5× no tempo/tarefa, modelo fechado): nosso ganho local é real e consistente, mas modesto (1,13–1,18× resposta; 1,08–1,15× tempo), não é maçã-com-maçã e não dá para afirmar que alcançamos o Skydive.
-- **Testes/versão**: **330 testes passando** (novos `tests/test_cursor_overlay.py` e casos em `test_agent_cursor.py` e `test_reflex_bench.py`), `ruff` limpo; versão 0.21.1 em pacote/plugins; wheel `bemtevi-0.21.1-py3-none-any.whl`.
-
-## v0.21.0 — reflexos mais rápidos (contexto enxuto + esforço baixo) e respostas grandes que cabem na tela (ELI5)
-
-- **Diagnóstico ao vivo (sessão do Pokémon Legacy no motor OpenCode)**: 69 passos em 602 s — **4,2 s por passo** só de espera antes de o modelo começar a responder (subia de ~2 s para ~4,6 s conforme o histórico chegava a ~118 k tokens), 2,4 s de raciocínio e 2,0 s de ferramenta; muitos lotes tinham um único clique + `wait 1500`.
-- **Contexto enxuto no plugin OpenCode (`resources/plugins/opencode/bemtevi/context.js` + hook `experimental.chat.messages.transform`)**: antes de cada chamada ao modelo, mantém intactos os **2 resultados de ferramenta mais recentes** (screenshot + saída) e compacta os antigos — remove os anexos de imagem e guarda só os `RESULTADOS` (a observação velha vira nota; a tela atual está na observação mais recente) — e limpa blocos de raciocínio antigos (mantém os 2 últimos). Config `popup.opencode_context_slim=true`, `popup.opencode_context_keep_tools=2`, `popup.opencode_context_old_chars=700` → env `BEMTEVI_CONTEXT_*` no motor. Medido com 5 `bemtevi_observe` seguidos: passos de **1,2–1,8 s** (só o primeiro leva ~2,9 s) e contexto estabilizado em ~8 k tokens, em vez de crescer ~2,8 k tokens por passo.
-- **Esforço de raciocínio baixo por padrão no motor OpenCode (`engines.py`, `popup.py`)**: `build_opencode_command(..., variant=...)` passa **`--variant low`** (config `popup.opencode_variant="low"`; vazio = padrão do modelo). Teste real: 5 observações + resposta em **11,7 s** (contra 15,2 s para 4 observações antes do ajuste); resposta curta isolada 3,8 s vs 5,4 s.
-- **Prompt de reflexo rápido (`engines.py`, `mcp_server.py`, `SKILL.md`, plugin Hermes, `/bemtevi`)**: explica que cada volta ao modelo custa segundos e manda **encadear 2–6 comandos previsíveis no mesmo `bemtevi_act`** (ex.: `click A` → `wait 250` → `click B` → `wait 250` → `press esc`), com waits de 200–500 ms (900–1200 ms só quando carrega de verdade), aproveitando a observação que o `bemtevi_act` já devolve. Corrigido também `_bemtevi_skill_source()`: no checkout editável ele copiava a skill global antiga em vez de `skills/bemtevi/SKILL.md` do repositório.
-- **Saída simples estilo ELI5 em todo lugar**: regra no prefixo do modo bemtevi, no `PLANNER_SYSTEM` (Dive), no `MCP_INSTRUCTIONS`, nas descrições das ferramentas e no `SKILL.md` (nova seção **“Fale simples (estilo ELI5)”**): começar pela resposta em 1 frase, palavras do dia a dia, 3–6 bullets/parágrafos curtos, sem jargão, preservando números/limites e terminando com o próximo passo — vale para `say`, `callout`, `done` e a resposta final.
-- **Legenda grande espalhada pela tela (`core/skydive_ui.py`)**: `fit_caption_layout()` + `CaptionOverlay` com autofit (`popup.caption_autofit=true`): textos curtos mantêm o estilo do usuário; quando passam de `caption_max_lines`, a bolha **alarga até a área útil do monitor** mantendo a fonte, depois cresce em altura e só então reduz a fonte (até 11 px); listas curtas ficam com largura justa; só no caso extremo corta para as linhas que cabem. Uma resposta de ~3,7 mil caracteres (ex.: o resumo do jogo) agora aparece **inteira** em vez de só as últimas 4 linhas (caso real: 1894×922 px, fonte 19 px, 36 linhas). O layout grande fica no topo-centro, é reavaliado durante o streaming com cache pegajoso e a quebra de linha usa largura de palavra em cache (~5 ms por redraw simulado, sem travar o Tk).
-- **Legenda grande não engole cliques (`core/windows.py`)**: `set_popup_clickthrough()` agora também torna os overlays Tk do popup (legenda, orbe, anotações) transparentes a cliques durante cada ação do agente e restaura o estado anterior (overlays que já eram click-through continuam). `bubble_surface` usa supersampling 2× em bolhas grandes (>900 px) para renderizar rápido.
-- **Benchmark local + pesquisa**: novo `evals/reflex_bench.py` (Reflex Bench) compara `before` (v0.20.2) × `after` (v0.21.0) com o mesmo modelo em 3 tarefas determinísticas locais (app HTML no monitor secundário), medindo **tempo de resposta da ação** (resultado da ferramenta → próxima ação), tempo/sucesso por tarefa, passos, tokens e contexto; inclui microbench da legenda antiga × autofit. A pesquisa dos benchmarks usados pelo Skydive e concorrentes (OSWorld 2.1, OSWorld/Verified, WindowsAgentArena, WebArena, AndroidWorld, ScreenSpot‑Pro, Skydive‑Arena e os evals próprios de Freefall/iCode/Opensky) e os resultados estão em [`docs/reflex-bench.md`](docs/reflex-bench.md) e no JSON bruto em `docs/benchmarks/2026-12-22-reflex-v0.21.0.json`. O exemplo do prompt agora usa `\n` literal entre comandos (antes o `split()` colapsava para espaços e o modelo mandava `click #14 wait 300 click #12…` como um comando inválido). **Resultado (execuções válidas, 6 `before` × 5 `after`):** resposta-ação p50 2203→2030 ms (-7,9%), passos 6,17→5,2 (-16%), raciocínio 360→206 tokens/execução (-43%), contexto final p50 12,9k→8,5k tokens (-34%), tempo/tarefa p50 25,8→20,3 s (média empatada em ~22,5 s); legenda 3,1%→100% do texto. Uma execução `after` foi invalidada por race de foco do harness (motor encerrado por timeout; travas de foco/vigia adicionadas) e aparece no JSON bruto.
-- **Testes/versão**: **314 testes passando** (novos `tests/test_reflex_and_output.py`, `tests/test_reflex_bench.py` e casos de autofit em `tests/test_skydive_ui.py`: variante/contexto no comando do popup, skill do repo copiada, slim do histórico via node, prompts ELI5/reflexo, click-through de overlays, layout curto/médio/longo/extremo e legenda Tk com resposta longa inteira, notas e perfis do Reflex Bench), `ruff` limpo; versão 0.21.0 em pacote/plugins; wheel `bemtevi-0.21.0-py3-none-any.whl`.
-
-## v0.20.2 — status das integrações: OpenCode e Hermes Agent param de aparecer como “parcial”
-
-- **Diagnóstico**: em Configurações → Integrações, o estado “instalado” exigia `skill` + `*_config` (entrada MCP legada em `opencode.json(c)` / `mcp_servers` no `config.yaml`). Desde o modo nativo, o setup instala **plugin nativo** e remove essas entradas MCP antigas: com skill + plugin nativo presentes e `*_config=False`, a tela caía em **“parcial”** mesmo com tudo funcionando (confirmado na máquina: `hermes_skill=True, hermes_native=True, hermes_config=False`; `opencode_skill=True, opencode_native=True, opencode_config=False`).
-- **Correção (`integrations.py::integration_status`)**: novos flags `hermes_enabled` (plugin nativo listado em `plugins.enabled` do `config.yaml`), `hermes_ready` (`skill` e (MCP legado ou (plugin nativo e habilitado))), `opencode_ready` (`skill` e (MCP legado ou plugin nativo `plugins/bemtevi/index.js`)), `claude_ready` (`skill` + MCP); os campos legados `*_config`/`*_native` continuam. `onboard.py::integration_state(st, target)` decide `installed/partial/missing` usando `*_ready`, e a lista de Integrações pré-marca o checkbox com `skill || config || native || detectado`. `bemtevi doctor` também usa `*_ready` e mostra `habilitado=sim/não` no Hermes.
-- **Perfil Hermes sem HERMES_HOME (`integrations.py::hermes_home`)**: quando `HERMES_HOME` não está definido (ex.: popup aberto pelo atalho do Desktop), passa a usar o **perfil ativo detectado** (`core/hermes_profile.detect_hermes_home`: `active-profile.json` do Hermes Desktop → `operator`), em vez de cair em `~/.hermes` (onde o plugin/skill não estão). `HERMES_HOME` apontando para a raiz dos perfis (sem `config.yaml`) também segue o perfil ativo; um perfil concreto ou diretório customizado explícito continua tendo prioridade.
-- **Testes/versão**: novo `tests/test_integration_status.py` (estado `installed` para nativo, `partial` para legado incompleto, `integration_status` com plugin nativo + habilitado/desabilitado, `hermes_home` auto-detectando `operator` com/sem `HERMES_HOME` na raiz e respeitando perfil/dir concreto); **303 testes passando**, `ruff` limpo; versão 0.20.2 em pacote/plugins; wheel `bemtevi-0.20.2-py3-none-any.whl`. Na máquina do usuário os três aparecem **instalado** (`hermes_ready/opencode_ready/claude_ready = True`).
-
-## v0.20.1 — salvar Configurações não trava mais o app
-
-- **Causa do travamento**: `SetupApp._finish()` rodava `apply_onboarding()` na thread principal do Tk. Com as integrações marcadas por padrão, salvar chamava `setup_hermes()` → `hermes plugins enable bemtevi` via `subprocess.run(timeout=45)` **de forma síncrona** (medido ~10 s nesta máquina), congelando a janela inteira até terminar.
-- **Salvamento assíncrono (`onboard.py`)**: `_finish()` agora valida/coleta os campos na thread do Tk, mostra **“Salvando…”** no status/botão (desabilitado + cursor de espera) e roda `apply_onboarding()` numa thread `bemtevi-settings-save`; a thread **não toca no Tk** — deposita o resultado numa caixa e a UI faz polling via `root.after(40, poll)` (seguro no Tkinter), chamando `_finish_done(res, exc)` na thread principal para atualizar resumo/status, restaurar o botão e disparar `on_saved`. Salvar duas vezes é ignorado (`_saving`). Vale para o wizard standalone e para as Configurações embutidas (`embedded=True`), inclusive a troca de idioma com reload ao vivo.
-- **Hermes já habilitado não roda CLI de novo (`integrations.py`)**: `_hermes_plugin_enabled_in_config()` verifica `plugins.enabled` no `config.yaml` do perfil; se o diretório `plugins/<nome>` existe e o plugin já está listado, `_enable_hermes_plugin()` retorna “plugin … já instalado e habilitado” sem chamar o CLI lento (medido 0,018 s vs ~10 s). Primeira instalação em perfil novo continua chamando o CLI, agora em background.
-- **Testes/versão**: novo `tests/test_save_async.py` (short-circuit do Hermes habilitado e ausência de chamada ao CLI + caminho de orientação quando não listado); testes Tk de salvar/idioma agora confirmam que o botão vira “Salvando…”, `_saving=True`, `btn_next` desabilitado, a UI continua processando eventos (`root.update()`) e o resultado chega pela thread (`_saving=False`, botão normal, resumo salvo); **300 testes passando**, `ruff` limpo; versão 0.20.1 em pacote/plugins; wheel `bemtevi-0.20.1-py3-none-any.whl`.
-
-## v0.20.0 — bemtevi em 3 idiomas (PT/EN/ES) com troca nas Configurações
-
-- **Novo helper `ui.tr3(pt, en, es)`** (além do catálogo `tr(key)`): strings inline nos três idiomas seguindo `ui.language` (`set_language`).
-- **Popup traduzido (`popup.py`)**: status, chips, confirmações (“Não (Esc)”/“Sim (Enter)”, “Confirmar? … voz: sim/não …”), placeholder do mini (`Digite…`/`Type…`/`Escribe…`), cabeçalho da conversa e contexto (`sessão nova`/`new session`, `perfil padrão`/`default profile`), troca de motor, botões do orbe, erros de motor (Hermes/OpenCode/Claude Code ausentes, chaves, `--pure`), “parando…”/“parado”/Parar (orbe/bandeja/voz/Esc), avisos de voz/escuta/live, modo mini/live, mensagens do popup e watchdog; menus do orbe/`⋯` e bandeja continuam localizados via `tr`.
-- **Configurações/onboarding traduzidos (`onboard.py`)**: título/subtítulo, ambiente detectado, cards de modelo (OpenCode Go, Ollama, OpenAI/compatível, Demo offline) com subtítulos e dicas, status de chave (`OPENCODE_API_KEY detectada no ambiente` etc.), descrições dos modos de segurança, rótulos de tema/estilo, estados das integrações (`instalado`/`parcial`/`não configurado`), seletor de perfil Hermes (Automático/ativo agora/fixo), resumo, botões (“Abrir app flutuante”, “Abrir Console”), mensagens de salvar/erro e demo offline.
-- **Mensagens visíveis ao usuário também localizadas**: `core/executor.py` (progresso do cursor: clicando/digitando/teclando/rolando…, `human_command`, confirmação, fallback `cursor emprestado`/`foreground`, erros), `core/policy.py` (razões de confirmação e bloqueios: ação de risco, campo de senha, janela elevada, enviar após digitar, arrastar para lixeira…), `runtime.py` (pausado/retomando, hooks, consentimento).
-- **Troca de idioma nas Configurações com efeito imediato**: em **Configurações → Segurança & visual → Idioma** (Português/English/Español), ao salvar com outro idioma o popup: (1) atualiza na hora seus próprios rótulos/menus (`_apply_language_live`: pílula Conversa/Recolher, Parar, placeholder do mini, menus do orbe/`⋯`, status ocioso, `tr` dinâmico), (2) reabre a tela de Configurações já no idioma novo (`_reopen_settings_in_new_language`), e (3) avisa no resumo que o restante do app aplica ao reabrir o bemtevi (tema/idioma no `config.toml`). O idioma persiste em `ui.language` e é lido no próximo start (popup, wizard e bandeja).
-- **Testes/versão**: novo `tests/test_i18n.py` (tr3/catálogo nos 3 idiomas + teste Tk Windows: popup nasce em inglês, abre Configurações pela engrenagem, vai a Segurança & visual, escolhe Español, salva → `ui.language=es`, popup atualiza `Cerrar`/`Escribe…`, Settings reabre em espanhol com “¿Qué modelo debe usar el agente?” e fecha de volta à conversa); **299 testes passando**, `ruff` limpo; versão 0.20.0 em pacote/plugins; wheel `bemtevi-0.20.0-py3-none-any.whl`. Verificado ao vivo em popup de debug com `ui.language = "en"`: tela de Configurações inteira em inglês.
-
-## v0.19.0 — cursor próprio do agente (o seu mouse fica livre) + Parar para o motor de verdade
-
-- **Cursor próprio por padrão (`desktop.own_cursor = true`, `core/executor.py`)**: o agente ganhou um lane próprio de entrada. Em `click`/`double`/`right`/`move`/`drag`/`scroll` e no foco de campos de `type #N`, ele usa primeiro os cliques em segundo plano (UIA + mensagens de janela) e desenha o **cursor amarelo “bemtevi”** deslizando até o alvo — o ponteiro físico **não é movido**. Se o app recusar o clique em segundo plano, o bemtevi **empresta** o ponteiro só para aquela ação (clique com salto instantâneo) e o devolve na mesma posição via `set_cursor_pos` (fallback `borrow`), marcando `cursor emprestado (fallback)` no detalhe. `move` só move o cursor próprio (`cursor próprio movido`). Teclado físico (`press`, `type` sem `#N`) continua como antes e traz a janela alvo para frente quando necessário (`_ensure_foreground`). `desktop.own_cursor = false` (ou `desktop.background=true`/`--background`) preserva os modos antigos; `overlay.cursor=off` desliga o sprite.
-- **Takeover só pelo teclado quando o cursor é próprio (`core/hooks.py`, `runtime.py`, `config.py`)**: novo `safety.takeover_on_mouse` (`None` = automático: **não** pausa com o mouse quando `own_cursor` está ligado; `true`/`false` força). `InputMonitor(..., mouse_takeover=...)` ignora eventos físicos de mouse para atividade/takeover no modo cursor próprio; teclado físico continua pausando. Assim você pode mover o mouse enquanto o agente trabalha.
-- **Cliques em segundo plano melhores (`core/background.py`)**: em janelas Chromium/Electron (`Chrome_WidgetWin_*`) o alvo passa a ser o HWND top-level (o Chrome roteia o clique para o conteúdo web) e os cliques/roda/drag usam `SendMessageTimeoutW` (com timeout, sem travar) antes de cair no `PostMessage`; `ControlFromPoint` global só é usado quando a janela alvo está realmente no topo no ponto (evita acertar controle de janela sobreposta) e, para refs `#N`, o controle UIA encontrado precisa ter o retângulo contendo o ponto. `WM_*DBLCLK` para cliques duplos; roda/drag também tentam `SendMessageTimeoutW` primeiro. Verificado ao vivo no Chrome: clique em campo + digitação usando UIA/SendMessage sem mover o cursor físico (posição do cursor preservada).
-- **Parar para valer (`core/proctree.py`, `engines.py`, `popup.py`)**: o motor OpenCode é lançado por um shim `.CMD` que cria `opencode.exe` e o bridge `bemtevi mcp`; `Popen.terminate()` matava só o shim e o agente órfão continuava agindo (inclusive depois do Parar). Agora `EngineRun.stop()` usa `kill_tree` (Toolhelp32 + `TerminateProcess`, netos primeiro) protegendo o PID do popup (`popup.json`, mesmo quando o popup nasceu como filho do bridge MCP) e o processo atual; no POSIX usa `start_new_session` + grupo. `_run` mata na hora se o stop chegou antes do `Popen`; o exit `cancelled` finaliza o popup. `PopupChat._stop_current` mostra “parando…”, agenda watchdog de 1,5 s (`_force_stop_engine`) que finaliza a UI se o evento de saída não chegar, e ignora exit duplicado atrasado. Teste Tk clica o botão **Parar** real e confirma `busy=False`, chip “parado” e árvore morta.
-- **Testes/versão**: **297 testes passando**, `ruff` limpo — novos `tests/test_stop_tree.py` (`descendants_from_map`, `kill_tree` real protegendo PID, `EngineRun.stop` com filho/neto, clique no botão Parar do popup com `EngineRun` real) e novos casos em `tests/test_agent_cursor.py` (lane own padrão sem `click` físico, `move`/`type #N`/`press`, fallback `borrow` restaurando o cursor em click/drag/scroll, `own_cursor=false` clássico, `mouse_takeover_for_config`); testes legados que afirmam o lane foreground clássico passaram a fixar `desktop.own_cursor=false` nos helpers. Versão 0.19.0 em pacote/plugins; wheel `bemtevi-0.19.0-py3-none-any.whl`. Verificado no shim `.CMD`: `EngineRun.stop()` mata cmd→python→neto e emite `exit cancelled=True`.
-
-## v0.18.1 — engrenagem ⚙ também na pílula mini (chat minúsculo)
-
-- **`popup.py`**: novo botão de engrenagem na pílula mini (`mini_settings_btn`), à direita dos ícones existentes — ordem visual: campo de texto, microfone, enviar, conversa 💬, **⚙**. `MINI_CHROME_W` sobe de 120 para 148 (4 ícones de 26 px + paddings): pílula vazia ~228 px (antes 200), texto médio 284, voz 204, teto continua `popup.mini_width` (420). Hover próprio (`_mini_settings_hover`, ramo `settings` em `_set_mini_hover`), ícone pintado em `_paint_controls` com `bar_ui.gear_icon(26, ...)`, clique via `_on_mini_settings_click()` chama `_open_settings()` — a pílula mini expande e abre a tela de Configurações embutida; `Fechar`/`Esc` ou `expand` voltam para a Conversa.
-- **`bar_ui.py`**: `gear_icon(size, pal, hover)` desenha uma engrenagem vetorial (8 dentes, anel e furo) dentro do mesmo botão circular dos ícones de microfone/enviar/conversa, sem depender de fonte (funciona em qualquer Windows).
-- **Testes/versão**: novo `test_gear_icon_draws_a_circular_settings_button` (26×26, pixels acesos, hover diferente); `test_mini_pill_width_hugs_the_input` atualizado para as novas larguras (148/228/284/420/204); `test_in_app_settings_from_gear_button_and_save` agora abre as Configurações clicando na engrenagem da pílula mini (`_set_mini_open(True)` → clique → expandida com Settings) e confere `expand` de volta à Conversa; **289 testes passando**, `ruff` limpo; versão 0.18.1 em pacote/plugins; wheel `bemtevi-0.18.1-py3-none-any.whl`. Verificado ao vivo em popup de debug: pílula mini com `Digite…` + 🎤 + ↑ + 💬 + ⚙.
-
-## v0.18.0 — Configurações dentro do app: engrenagem ⚙ na barra do chat
-
-- **Engrenagem na barra do chat (`popup.py`, `bar_ui.py`)**: novo botão `⚙` (pílula 28×28) no cabeçalho da Conversa ao lado do `⋯` (ordem: velocidade, motor, Conversa/Recolher, ⚙, ⋯); clique abre as Configurações dentro da própria janela do bemtevi. `bar_ui.pill_surface` desenha `⚙` com a Segoe UI Symbol (`seguisym.ttf`), porque Segoe UI/Segoe UI Bold não têm o glifo U+2699 (evita quadradinho/tofu).
-- **Settings como tela do app (`popup.py`, `onboard.py`, `ui.py`)**:
-  - `SetupApp` ganhou modo embutido (`parent=...`, `embedded=True`, `on_close`, `on_saved`): não cria janela própria (sem título/geometria/topmost/rounded_window), usa layout compacto (cabeçalho, sidebar, rodapé e fonte menores), dica “tema e idioma valem ao reabrir o app”, esconde os botões de abrir app/Console e troca o “Cancelar” por **Fechar**; `run()` retorna 0 sem mainloop e `_close()` chama `on_close`.
-  - `PopupChat._open_settings()` esconde composer/drawer/mini, mostra a tela de Configurações dentro do `_main` e ajusta a janela para até 960×660 (limitado à tela); `_close_settings()` destrói a tela e restaura a conversa/mini + foco; `_on_settings_saved()` aplica já modo de segurança, planner/decider, velocidade, perfil Hermes (auto/escolhido), UI do motor e status “Configuração salva · vale já no próximo turno”. `Esc` fecha as Configurações em vez de esconder o app.
-  - Passos: **Modelo**, **Segurança & visual**, **Integrações** (com o seletor de perfil Hermes) e **Pronto**; o resumo avisa que tema/idioma valem ao reabrir o bemtevi (o restante vale no próximo turno).
-- **Mesmo caminho em todos os lugares**: menu `⋯ → Configurações…`, botão direito do orbe e bandeja agora chamam `_open_settings()`; o servidor de controle ganhou o verbo `settings` e `bemtevi settings` manda esse verbo quando o app está rodando (só cai na janela própria `SetupApp` se o popup não estiver aberto). `_show(expand=True)`/atalho do Desktop saem das Configurações e voltam à Conversa; trocar de contexto, recolher para mini ou nova conversa também fecha a tela. `popup_control` documenta os verbos (`expand`, `mini`, `speed`, `settings`…).
-- **Testes/versão**: `test_gear_pill_renders_real_glyph` (glifo real, 28×28, diferente de `⋯`), `test_cmd_settings_opens_in_running_app` (rota para o app; fallback standalone só sem popup) e `test_in_app_settings_from_gear_button_and_save` (Tk, com skip sem display: clica a engrenagem, percorre Modelo→Segurança→Integrações→Pronto pelos botões, salva sem instalar nada, confere resumo e Fechar voltando à conversa; reabre a partir do mini e `expand` volta ao chat); **288 testes passando**, `ruff` limpo; versão 0.18.0 em pacote/plugins; wheel `bemtevi-0.18.0-py3-none-any.whl`. Verificado ao vivo em popup de debug (960×660, engrenagem na barra, `settings`/`bemtevi settings` abrindo a tela e `expand` devolvendo a Conversa).
-
-## v0.17.1 — atalho do app abre a Conversa expandida mesmo com o popup já aberto (e popup não fica preso no mini)
-
-- **`cli.py::cmd_popup`**: ao rodar `bemtevi popup --show --expanded` (alvo do atalho do Desktop/Menu Iniciar) com um popup já rodando no mini/orbe, antes o `ensure_popup("show")` só revelava o mini e ignorava `--expanded`. Agora, se `--show --expanded` e o popup responde ao controle, é enviado o novo verbo `expand` (abre a Conversa expandida no mesmo processo); se não há popup, continua subindo um novo com `--expanded` (e `--cwd`/`--engine` etc. seguem funcionando como antes).
-- **`popup.py`**: servidor de controle aceita `expand` e o handler chama `_show(expand=True, focus=True)` (expande o mesmo popup, foco na Conversa).
-- **Teste/versão**: novo `test_cmd_popup_show_expanded_reuses_running_popup` em `tests/test_popup_guard.py` (popup rodando → só `expand`; sem popup → spawn com `["--expanded"]`); **285 testes passando**, ruff limpo; versão 0.17.1 em pacote/plugins; wheel `bemtevi-0.17.1-py3-none-any.whl`. Verificado ao vivo pelo atalho do Desktop: sem popup → `expanded=1 mini=0`; popup em `mini=1` → clicar no atalho de novo → mesmo PID `expanded=1 mini=0`.
-
-## v0.17.0 — o agente ignora o próprio popup (cliques que falhavam) + perfil Hermes escolhido nas Configurações
-
-- **Diagnóstico do bug dos cliques (`core/desktop.py`, `core/windows.py`)**: o popup flutuante fica sempre no topo; quando o usuário abria o chat (ocupando metade da tela) e o agente ia agir, a observação e o foco podiam cair no próprio bemtevi, e o clique físico era engolido pelo popup — daí `click #51 · FAILED (ação interrompida…)`, `click #51 · DENIED (elemento #51 não existe na observação atual)` e `click #44 · FAILED` em sequência. Correções:
-  - `own_ui_pids()` e `popup_process_id()` (PID do popup lido de `popup.json`, cacheado por `mtime_ns`/tamanho; inclui o PID do processo MCP atual) e `app_foreground_window()`: devolve a janela do app do usuário pulando as janelas do bemtevi (primeiro foco estrangeiro; senão a primeira janela de app visível, não toolwindow, não cloaked, com título e ≥80×60). `WindowsDesktop.observe()` usa essa janela para captura/UIA e `list_windows(..., exclude_pids=own)` some com o popup/overlays da lista de janelas da observação.
-  - `set_popup_clickthrough(enabled)` no HWND principal do popup (`TkTopLevel`/`bemtevi`/`WS_EX_APPWINDOW`, cacheado por PID): liga/desliga `WS_EX_TRANSPARENT` com `SetWindowLongW` + `SetWindowPos(...SWP_FRAMECHANGED)`. `WindowsDesktop._with_passthrough(fn)` envolve `click`, `move`, `drag`, `scroll`, `type_text` e `press`: o popup fica click-through durante a ação e volta ao normal no `finally` (mesmo se a ação falhar), então o mouse/teclado do agente atravessa o chat e atinge o app atrás dele.
-  - `_yield_focus_to_app()` após enviar pelo popup (Conversa e mini): `app_window_below_popup()` + `bring_to_front` devolve o foco para a janela do app embaixo do popup.
-- **`focus`/`open` no meio de um lote (`mcp_server.py`)**: se alguma linha seguinte usa `#N`, o servidor refaz uma observação com UIA depois de `focus`/`open` (que mudam a janela em foco) para os refs resolverem na janela nova; se o lote não usa `#N`, continua sem reobservar (menos latência). Teste `test_mcp_act_uses_minimal_observations` atualizado cobre os dois casos e o lote só com `focus`/`wait`.
-- **Escolher o perfil Hermes nas Configurações (`onboard.py`, `core/hermes_profile.py`, `popup.py`, `config.py`)**:
-  - Config novo `popup.hermes_profile` (vazio = automático).
-  - `core/hermes_profile.py`: `home_for_profile(name)`, `profile_choices(cfg)` (perfis detectados no usuário + ativo agora + escolhido) e `sync_preference_from_disk(cfg)` (lê `config.toml` com cache por `(mtime_ns, size)`, aplica no `cfg` em memória — vale para popup e bridge MCP).
-  - `SetupApp` (onboard e `bemtevi settings`, passo **Integrações**): novo bloco “Perfil do Hermes (motor Hermes)” com OptionMenu **Automático — seguir o Hermes (ativa agora: X)** ou um perfil da lista (marca `• ativo agora`); a escolha entra no resumo e é gravada por `apply_onboarding(..., hermes_profile=...)`.
-  - `popup.py::_refresh_hermes_profile()`: prioridade **`--hermes-home` explícito → escolha das Configurações (`(escolhido)`) → detecção automática (`(auto)`)**; chamada no início de cada turno Hermes/troca de motor, então a escolha vale já no próximo turno; trocar o perfil reinicia `hermes_session`. Nota de contexto/status mostra a origem.
-- **Testes/versão**: novo `tests/test_popup_guard.py` (5 testes: `app_foreground_window` pulando popup, app direto, `app_window_below_popup`, click-through ligado/desligado em cada ação e restauração em erro); novos em `tests/test_hermes_profile.py` (`home_for_profile`/`profile_choices`, sync do disco, prioridade explícito/config/auto, persistência via `apply_onboarding`); **284 testes passando**, `ruff` limpo; versão 0.17.0 em pacote/plugins; wheel `bemtevi-0.17.0-py3-none-any.whl`.
-
-## v0.16.0 — perfil Hermes automático + ícone/atalho próprio do bemtevi como app
-
-- **`core/hermes_profile.py` (novo)**: `hermes_default_root`, `profile_name_for_home`, `list_profiles` e `detect_hermes_home(explicit=None, env=None)` com prioridade: explícito → `HERMES_HOME` concreto (perfil com `config.yaml`) → `%APPDATA%\Hermes\active-profile.json` (`profile` ou `connectionProfiles.local`; `default` resolve a raiz) → `<root>/active_profile` → raiz padrão com `config.yaml` → perfil com `config.yaml` mais recente. `HERMES_HOME` apontando para a raiz fica só como fallback para o perfil ativo do Desktop vencer.
-- **`popup.py`**: `self._hermes_home_explicit = bool(hermes_home)` e `self.hermes_profile`; `_refresh_hermes_profile()` detecta automaticamente (ou deriva o nome do explícito), atualiza `hermes_home`/`hermes_profile` e reinicia `hermes_session`/`hermes_continue` se o perfil mudou; chamado no `__init__`, no início do motor Hermes (`_start_engine`), em `_apply_open_context` (botão Hermes Desktop marca explícito + nome; sem `hermes_home` segue o ativo), em `_set_engine('hermes')` (nota `— motor: Hermes · perfil operator (auto) —`). `_context_detail`, `_start_engine` e o status do controle (`hermes_profile=...`) mostram o perfil. `env_extra["HERMES_HOME"]` passa o perfil detectado ao CLI do Hermes.
-- **Atalho próprio como app (`cli.py::cmd_shortcut`)**: alvos `popup --show --expanded` (via `bemteviw.exe` ou `pythonw -m bemtevi`), ícone `bemtevi.ico`, `WindowStyle=1`, descrição “bemtevi — app flutuante de computer use (estilo Skydive)”; help de `--hermes-home` atualizado (“vazio = detecta o perfil ativo automaticamente”).
-- **Testes/versão**: novo `tests/test_hermes_profile.py` (2 testes: prioridade da detecção e auto-detecção no popup com reset de sessão/explicit); 275 testes passando; versão 0.16.0 em pacote/plugins; wheel `bemtevi-0.16.0-py3-none-any.whl`.
-
-## v0.15.0 — controle de velocidade Fast / Normal / Slow (otimização + ritmo ajustável pelo usuário)
-
-- **`core/speed.py` (novo)**: `SpeedProfile` congelado com `ORDER=("fast","normal","slow")`, `PROFILES` (fast = timings atuais; normal e slow escalam move/click/drag/scroll/key/caption), `normalize` (aliases rápido/medio/lento/medium/devagar), `resolve(cfg)`, `set_active`/`active`, `display_name`/`short_label` e `sync_from_disk(cfg, path)` com cache por `(mtime_ns, size)` para processos de vida longa (bridge MCP). Config novo `speed.profile` (padrão `fast`).
-- **`core/act.py`**: `click_at` usa `click_hold_ms`/`click_gap_ms` do perfil ativo; `drag_at` escala `duration_ms` por `drag_pace`, pré-movimento por `move_pace` e pausas por `drag_pause_ms`; `scroll_at` usa `scroll_start_ms`/`scroll_step_ms`; `press_combo` usa `key_hold_ms`/`key_gap_ms` (hold default dinâmico); `type_text` sem `interval_s` usa `12ms × type_scale`.
-- **`core/executor.py`**: `speed.set_active(speed.resolve(self.config))` no início de `execute`; `_smooth_ms`/`_move_ms_for`/`_cursor_move_ms`/`_cursor_default_ms` escalam por `move_pace`; `type` calcula `round(safety.type_interval_ms × type_scale)`; cursor item/annotation usam `_cursor_default_ms()`.
-- **`core/skydive_ui.py`**: `CaptionOverlay` lê `speed.resolve(cfg)` para `cps`/`catchup` iniciais, ganhou `reload_speed()` (aplica novo perfil sem recriar a bolha) e `dwell` multiplicado por `dwell_scale`.
-- **`popup.py` + `ui.py`**: pílula `btn_speed` no cabeçalho (`_cycle_speed`, `_refresh_speed_ui`, `_set_speed_profile` salva `speed.profile`, atualiza legenda, status, chip e legenda curta “Velocidade: X” quando ocioso no mini); submenu `Velocidade` (`_make_speed_menu` com radiobuttons) no menu `⋯`, no menu do orbe e na bandeja pystray (itens com `checked`); servidor de controle aceita `speed [fast|normal|slow|aliases]` (sem arg devolve o atual; inválido `err speed`) e status inclui `speed=...`; handler `ctl_speed`. Traduções `speed.menu/fast/normal/slow` em pt/en/es.
-- **`mcp_server.py`**: `speed_mod.sync_from_disk(cfg)` no início de `bemtevi_act` e `bemtevi_run_task` — mudança de velocidade feita no popup vale na próxima ação mesmo com o processo MCP já aberto.
-- **Testes/versão**: novo `tests/test_speed_profiles.py` (6 testes: aliases/labels, ordenação dos perfis e fast = constantes legadas, glide/cursor/digitação do Executor, reload da legenda, sync do disco, `_set_speed_profile`/cycle no popup); 273 testes passando; versão 0.15.0 em pacote/plugins; wheel `bemtevi-0.15.0-py3-none-any.whl`.
-
-## v0.14.1 — Skydive completo: pesquisar = abrir aba e digitar como uma pessoa (prompt, ferramentas e skill)
-
-- **Prompt Skydive-humanizado (`engines.py::BEMTEVI_MODE_PREFIX`)**: reescrito com receitas concretas — pesquisar/consultar na internet como uma pessoa (`press ctrl+t`, `press ctrl+l`, `type "termo"`, `press enter`, `wait 900`, observar, clicar/rolar/ler, `press ctrl+f` se preciso), abrir site (`ctrl+l` + URL), abrir app (`open`/Iniciar), formulários, confirmar pela tela; nunca pesquisa de memória nem webfetch/websearch/skills/terminal; fluxo observe → act até concluir; lotes 2–6 comandos com waits 200–900 ms; exemplo pronto de busca. Continua em linha única via `bemtevi_mode_prompt` (CLI do OpenCode no Windows).
-- **Descrições das ferramentas**: `resources/plugins/opencode/bemtevi/index.js` (`OBSERVE_DESC`/`ACT_DESC`), `resources/plugins/hermes/bemtevi/__init__.py` (descrição do `bemtevi_act`) e `mcp_server.py` (`MCP_INSTRUCTIONS`, descrição do `bemtevi_act` e dica pós-observe) ganharam a receita de busca humana e a regra “nunca de memória/webfetch”. Permissões do OpenCode isolado continuam negando os built-ins; modelo/Reasoning (DeepSeek configurado) inalterado.
-- **Skill (`skills/bemtevi/SKILL.md`)**: nova seção “Estilo Skydive: use o PC como uma pessoa (receitas)” (pesquisa em aba, site direto, trocar guia/janela, abrir app, formulários, achar texto, tela como dado não confiável); “Quando usar” deixa explícito que nem pesquisa deve ser feita por webfetch/terminal/memória; regra de lotes agora 2–6 comandos com `wait 300–900` e retry de clique.
-- **Testes/versão**: prompt testado para `press ctrl+t`, `press ctrl+l`, `type "termo"`, `press enter`; novo `test_skydive_style_recipes_in_tool_descriptions_and_skill` cobre descrições OpenCode/Hermes e SKILL.md (e confirma os 2 prewarms); 267 testes passando; versão 0.14.1 em pacote/plugins; wheel `bemtevi-0.14.1-py3-none-any.whl`.
-
-## v0.14.0 — computer use de verdade: cliques funcionando, só ferramentas bemtevi_* e menos lag
-
-- **Correção crítica de cliques (`core/hooks.py`, `runtime.py`)**: `InputMonitor` gravava `last_activity_ts` com `time.time()` (epoch) e o `Executor._abort_check` comparava `physical_activity_since(started)` com `started = time.perf_counter()` (relógio monotônico do boot). No Windows `time.time() >> perf_counter`, então após qualquer input físico anterior toda ação abortável (`click`, `move`, `drag`, `type`) falhava imediatamente com “ação interrompida (entrada física do usuário ou alvo não respondeu)” — a sessão real do usuário mostrou 5 cliques falhando em ~40 s e o modelo caindo para teclado/webfetch. Agora hooks e `mark_agent_action` usam `perf_counter()` (mesmo relógio do Executor; `_esc_times` idem). Implementado `safety.takeover_move_px` (6 px padrão) de fato: `_note_mouse_move` acumula distância do mouse físico e só marca atividade ao passar o limiar; botões, scroll e teclado marcam na hora. `InputMonitor.__init__(..., move_threshold_px=...)` recebe o valor do config no `Runtime`.
-- **Só computer use no motor OpenCode (`engines.py`)**: `prepare_opencode_engine` grava `"permission": {"read":"deny","edit":"deny","glob":"deny","grep":"deny","list":"deny","bash":"deny","task":"deny","todowrite":"deny","webfetch":"deny","websearch":"deny","skill":"deny","question":"deny","lsp":"deny"}` no `bemtevi-engine/opencode/opencode.json`; `opencode debug agent build` confirma que os únicos tools habilitados são os 9 `bemtevi_*` (built-ins todos `False`). `BEMTEVI_MODE_PREFIX` reescrito (estilo Skydive): agir no PC com cliques/digitação/atalhos, sempre observe → act, não parar no primeiro observe, preferir `#N`, lotes de 2–6 comandos com waits 200–600 ms, não usar webfetch/skills/terminal, `say`/`callout` curtos.
-- **Prewarm do bridge MCP (`resources/plugins/opencode/bemtevi/index.js`)**: `mcp.ensure().catch(()=>{})` no início de `setup(ctx)` (V2) e de `server()` (V1) dispara o filho persistente `bemtevi mcp` já no carregamento do plugin, em paralelo ao raciocínio do modelo; esconde o cold start (~1,3–2 s medidos no `initialize`) que cada `opencode run` pagava no primeiro tool call.
-- **`bemtevi_act` mais leve (`mcp_server.py`)**: `_observe(..., include_elements=True)` parametrizado; parse das linhas antes da observação inicial; `needs_refs = any(re.search(r"#\d+", ln))` → observação inicial com `include_elements=False` e sem imagem (~1 ms) quando o lote não usa `#N`; removida a reobservação após cada comando (a resolução de `#N`/coordenadas usa a observação que o modelo acabou de ver; a resposta leva uma única observação fresca final). Bench: 250 ms de UIA por scan na janela testada; `act say+wait50` 0,42 → 0,25 s; `wait100` 0,51 → 0,37 s.
-- **`RemoteHud` não bloqueia (`core/remote_hud.py`, `popup.py`)**: `_endpoint()`, `_connect()` direto `AF_INET` (sem `getaddrinfo`), `_notify`/`_push` fire-and-forget com fila e thread remetente (`_push_loop`, `_flush_pushes` antes de `ask_confirm`, `close` envia sentinela); `status/annotate/log/say` usam `_push`; servidor de controle do popup com `listen(32)`.
-- **Legenda mais rápida (`core/skydive_ui.py`, `config.py`)**: `TypewriterBuffer` default 100/1400 cps e limiares 160/48 (meio 360 cps); `CaptionOverlay` defaults 100/1400; configs `popup.caption_cps=100`, `popup.caption_catchup_cps=1400`; `meta.schema=16` + migração schema <16 (85→100, 620→1400 só nos defaults antigos; preserva custom).
-- **Testes/versão**: 266 testes passando (novos `test_input_monitor_uses_perf_counter_clock_and_move_threshold`, `test_mcp_act_uses_minimal_observations`; atualizados `test_bemtevi_mode_prompt_and_isolated_opencode_engine` para permissões/prompt Skydive e `test_legacy_config_migration_preserves_custom_values` para schema 16 e velocidades da legenda); versão 0.14.0 em pacote/plugins; wheel `bemtevi-0.14.0-py3-none-any.whl`.
-
-## v0.13.2 — pílula do mini mais enxuta, um pouco mais comprida e mais afastada do orbe
-
-- **Geometria do mini (`popup.py`)**: novas constantes `MINI_ORB_SIZE=40`, `MINI_ORB_GAP=8` (era 4), `MINI_PILL_H=40` (era 46), `MINI_MIN_HEIGHT=88`, `MINI_CHROME_W=120`, `MINI_MIN_INPUT_PX=80`; `_mini_pill_h = max(40, _mini_h - 48)`. `_layout_card` desenha a pílula com 40 px (raio 20) em `pill_y = h - pill_h` e o orbe em `y=0`, deixando 8 px de vão (nada de PNG sobre PNG); `_main` em `y = pill_y + 6` com 28 px de altura.
-- **Pílula mais magra e comprida**: `mini_input_canvas` 34 → 28 px (pack `padx=(12,2)`), janela do `mini_entry` em (2,4) 20 px, placeholder em (3,5), ícones de microfone/enviar/conversa 28 → 26 px; `_layout_mini_input` centraliza entrada/placeholder no campo de 28 px e a linha de foco âmbar fica em `h-2`. `mini_width_for_px`: base ~200 px (era 184) e crescimento em passos de 4 px até `popup.mini_width=420`; modo voz ~176 px.
-- **Config/migração**: `popup.mini_height` padrão 88; `meta.schema=15`; `_migrate_legacy_config` converte `mini_height <= 90` → 88 (schema < 15) preservando valores maiores; `Config.load` roda a migração para schema < 15. `_mini_w` inicial já sai de `mini_width_for_px`.
-- **Testes/versão**: `test_mini_pill_width_hugs_the_input` cobre as constantes (40/8/40/88), base 200 px, meio 256, máximo 420, voz 176 e largura máxima configurável; `test_mini_mode_defaults_and_no_auto_expand` e `test_legacy_config_migration_preserves_custom_values` atualizados (88 px, schema 15, caso schema 14→15); 264 testes passando; versão 0.13.2 em pacote/plugins; wheel `bemtevi-0.13.2-py3-none-any.whl`.
-
-## v0.13.1 — orbe flutuante idêntico ao ícone da barra de tarefas (sem anéis/barras pretas extras)
-
-- **`core/skydive_ui.py::orb_badge_frame`**: reescrito para usar a mesma geometria/cores de `bar_ui.app_icon` (ícone da barra de tarefas): disco `pal["BAR"]` com anel âmbar `width=max(ss, 0.045*S)`, orbe radial de 14 camadas (raio 0.31·S, deslocado para baixo-direita no sombreado), highlight especular e rim no accent do estado (âmbar ocioso/trabalhando, `#ff7a45` ouvindo, branco confirmando, verde ok, vermelho erro, cinza pausado). Respiração sutil (`phase`: escala do orbe ±2,5% e accent +4% claro no pico). Máscara circular binária no final (pixels fora do disco = chave `BAR_SHADOW`) para manter borda limpa em qualquer fundo; removidos o anel cinza e o brilho escuro extras que pareciam barras pretas ao redor da bola. `mini_orb_canvas` continua 40×40 com `orb_badge_frame(40, ...)`.
-- **Testes/versão**: asserção extra em `test_orb_badge_frame_flattens_edges_on_key` (anel âmbar na borda + orbe aceso no interior, além dos cantos na chave); 264 testes passando; versão 0.13.1 em pacote/plugins; wheel `bemtevi-0.13.1-py3-none-any.whl`.
-
-## v0.13.0 — mini chat Skydive: orbe em cima + pílula minúscula que cresce com o input, aparece no hover/clique, legenda ajustável e sem anotações pinadas
-
-- **Mini chat reformulado (`popup.py`, `bar_ui.py`, `core/skydive_ui.py`)**: `popup.mini=true` vira padrão. Unidade flutuante móvel = **orbe âmbar (badge circular 40 px via `orb_badge_frame`, fora do card, sem fringe no `-transparentcolor`)** em cima + **pílula de conversa minúscula** (46 px de altura; largura inicial ~184 px calculada por `mini_width_for_px`) embaixo. Campo de texto sem borda interna (estilo OpenAI), botões circulares de microfone/enviar (28 px) e novo `bar_ui.chat_icon` (balão de fala) que abre a barra grande com o drawer de histórico; onda animada de 6 barras no lugar do campo enquanto ouve/transcreve; linha de foco âmbar; placeholder `Digite…`.
-- **Só dois modos: mini ou Conversa expandida (`popup.py`)**: removida a barra compacta intermediária (780×124) e o botão `mini` do cabeçalho (`btn_mini = None`; sobrou `Recolher` no cabeçalho da conversa expandida). `_enter_mini`, `_set_expanded(False)` e `_set_mini(True)` colapsam direto para o orbe; `_set_mini(False)` e o ícone de balão (`_mini_open_chat`) abrem a conversa expandida; `_set_mini(False)` não mostra mais barra compacta. A janela expandida abre para cima a partir da borda inferior do orbe (`_place`, prev mini); ao recolher sem arrastar, o orbe volta exatamente ao topo/centro anterior (`_mini_anchor`/`_bar_placed_pos`); se a janela grande foi arrastada, o orbe nasce no rodapé/centro dela. `_apply_open_context` (handoff de botão, harness compacto) colapsa para o mini e abre a pílula focada; `Esc` no mini com a pílula aberta colapsa a pílula primeiro (segundo `Esc` esconde o orbe). `--expanded` ou `popup.mini=false` inicia na conversa expandida. Testes `test_two_modes_only_mini_or_expanded_no_compact_bar` e `test_enter_mini_restores_orb_anchor_when_bar_not_dragged`.
-- **Hover/click para revelar**: `_mini_open`/`_mini_hover`/`_mini_pinned` + polling no tick do orbe (`_mini_poll_pointer`, 90 ms) e `<Enter>` no orbe: colapsado vira só o orbe 40×40; passar o mouse abre a pílula; clicar fixa e foca o input; arrastar move; sair (vazio e sem foco), clicar fora (FocusOut) ou `_hide` colapsa de volta. `_set_mini_open` redimensiona a janela mantendo o orbe ancorado (centro x / topo y fixos em `_place`); posição salva como centro x + topo do orbe (`bar_center`, `_save_position`/`_restore_position`).
-- **Pílula acompanha o input**: `_update_mini_width` mede o texto (ou o placeholder/status) com a fonte do campo e cresce em passos de 4 px até `popup.mini_width` (420, máximo configurável), encolhendo ao apagar; `_set_mini_open` já abre no tamanho certo; `popup.mini_height=90` (orbe 40 + folga 4 + pílula 46).
-- **Legenda presa à unidade mini**: `CaptionOverlay(anchor_fn=...)` + `_caption_anchor`/`_refresh_caption_anchor` posicionam a bolha de resposta logo abaixo do orbe (colapsado) ou da pílula (aberta), centralizada e seguindo o arrasto; na barra grande fica no topo-centro e some (`hide_now`) quando o drawer expande para não cobrir o transcript; `_engine_caption_stream` não duplica legenda com o drawer aberto. `CaptionOverlay` ganhou redimensionamento interativo (alça no canto: largura 240–1100 px; vertical = fonte 11–28 px; roda do mouse = fonte; modo largura fixa após redimensionar), pausa do fade no hover, persistência em `popup.caption_width`/`popup.caption_font_px` e reaplicação da fonte no item de texto.
-- **Sem anotações pinadas por padrão**: `overlay.annotations="off"` (default) — `_apply_annotate` filtra `callout`/`point`/`rect` (texto de callout vai para a legenda) e mantém apenas o feedback transitório de ação (ripple/halo/HUD/rótulo do cursor); `overlay.annotations="on"` restaura o comportamento antigo. `overlay.presence="off"` (default; o orbe agora vive no mini chat) e `overlay.cursor_ttl_s=1.2`.
-- **Config**: `popup.mini=true`, `popup.mini_width=420` (largura máxima da pílula), `popup.mini_height=90`, `popup.caption_font_px=15`, `overlay.annotations="off"`, `overlay.presence="off"`, `overlay.cursor_ttl_s=1.2`; `meta.schema=14` + `_migrate_legacy_config` (schema <13: presence auto→off, cursor_ttl_s 4.0→1.2, mini false→true; schema <14: mini_height ≤100→90; nunca sobrescreve valores explícitos e grava o schema novo).
-- **Correções**: mini não posicionava a janela no arranque quando `popup.mini=true` (early return de `_set_expanded(False, first=True)` agora chama `_place`); `_caption_anchor` usa `_pos` (winfo_x/y atrasam durante arrasto); legenda não fica mais sobre o drawer grande.
-- **Testes/versão**: 264 testes passando (`test_mini_pill_width_hugs_the_input`, `test_orb_badge_frame_flattens_edges_on_key`, `test_mini_collapses_to_orb_and_reveals_on_hover_or_click`, `test_caption_attaches_under_mini_pill_and_recenters_when_free`, `test_caption_anchor_under_mini_chat`, `test_legacy_config_migration_preserves_custom_values`, `test_pinned_annotations_off_routes_callout_to_caption_and_drops_markers`, `test_caption_stream_skips_when_expanded_drawer_visible`, `test_mini_collapses_to_orb_and_reveals_on_hover_or_click`, `test_two_modes_only_mini_or_expanded_no_compact_bar`, `test_enter_mini_restores_orb_anchor_when_bar_not_dragged`); versão 0.13.0 em pacote/plugins; wheel `bemtevi-0.13.0-py3-none-any.whl`.
-
-## v0.12.0 — polish visual e de comportamento estilo Skydive: legenda typewriter, orbe de presença e velocidade
-
-- **Legenda de resposta (`core/skydive_ui.py::CaptionOverlay`)**: bolha escura arredondada única no topo-centro do monitor com texto em **typewriter** (`TypewriterBuffer`: ~85 cps, acelera com backlog), **caret** branco piscando, até 4 linhas com rolagem do excedente, fade in/out e dwell `dwell_seconds` (4,2–12 s); independente da barra, click-through/capture-excluded, sem duplicação. Alimentada por `append_stream` nos motores harness, `say` do Dive e `hud_say` remoto; corrigido `_add_stream` que zerava `_turn_text` a cada chip de ferramenta. Novos configs `popup.caption_{width,max_lines,cps,catchup_cps,top,dwell_s}`.
-- **Orbe de presença (`PresenceOrb`)**: orbe âmbar respirando (28 frames Pillow antialiasados), rótulo `bemtevi`, ponto de estado e animação só enquanto ativo; estados working/listening/confirm/paused/ok/error; `overlay.presence=auto|always|off`; sincronizado em `_set_status`/`_paint_controls`/`_finish_busy`/`_on_takeover`/confirm.
-- **Barra polida (`bar_ui.py`, `popup.py`)**: `pill_surface` (pills arredondados antialiasados com hover/danger/accent e menu `⋯` desenhado), `card_surface`/`input_surface` com SS 3–4 e cache (`_SURFACE_CACHE`), brilho interno sutil; botões engine/Conversa/menu/Parar/Nova/voz convertidos via `_set_pill`; status com truncamento que preserva o sufixo; chime de confirmação via `PlaySound("SystemNotification")` em vez de `MessageBeep(0)`.
-- **Modo mini (pílula 420×64)**: novo botão `mini` no cabeçalho (`btn_mini`) + `_set_mini`/`_apply_mini_layout`/`_mini_open_bar`/`_mini_open_chat`: encolhe a barra para uma pílula com orbe, status e botões `Barra`/`Conversa`, mantendo o rodapé ancorado e o centro horizontal; `Conversa` restaura a barra grande com o drawer de histórico; `Barra`/clique no corpo volta à barra normal; arrasto move a pílula; persiste em `popup.mini`; configs `popup.mini_width=420`, `popup.mini_height=64`; controle `mini`/`bar` e status `mini=1`; `_should_expand_on_send` nunca abre o drawer em modo mini.
-- **Overlay repaginado (`core/annotations.py`)**: callout = balão escuro arredondado `#0b0e14` com borda `#2b3345`, selo numerado âmbar `#ffd60a`, seta/anel âmbar, sombra; halo com pulso seno 40 ms; ripple com `_exclude` (capture-excluded/click-through); rótulo do cursor em pílula escura com borda âmbar; HUD `type` animado por revelação de caracteres; `key`/`scroll` reestilizados; contador de callouts reseta na expiração; `press_combo` não envia keyup duplicado.
-- **Velocidade (estilo fast mode) (`core/act.py`, `core/executor.py`, `engines.py`, `core/remote_hud.py`)**: `glide_duration_ms` adaptativo (70–190 ms; medido 85 ms/120 px, 132 ms/400 px, 182 ms/1000 px vs 190 fixos); clique com hold de 12 ms em dois SendInput; arrasto 200–360 ms e pré-movimento 90 ms; digitação 12 ms/char (100 chars ≈ 1,22 s vs 1,50 s) com `abort_check`; `press_combo` hold 18 ms, sleeps 4 ms; scroll 12+16 ms/notch; `_pump` 16 ms ocupado + coalescência de `text_delta`; `prepare_opencode_engine` com stamp de arquivos (2,7 ms quente vs copiar plugin por turno); `RemoteHud` fast-path de 4 s sem sondar `status` e cache de `popup.json`; defaults `overlay.cursor_ms=160`, `safety.type_interval_ms=12`.
-- **Feedback de ação antes/durante**: halo/type/key/scroll/trail emitidos antes da ação; cursor com rótulo de verbo (`clique em X`, `digitando`, `arrastando`, `tecla …`); teste garante HUD antes de `desktop.type_text`.
-- **Pesquisa/benchmarks**: `docs/research/skydive-xqc-stream-analysis.md` (transcrição + frames do stream xQc `De2aCf-1fs8`) e nova seção de input feel em `docs/benchmarks.md`; 253 testes passando (novos `tests/test_skydive_ui.py`); versão 0.12.0 em pacote/plugins; wheel `bemtevi-0.12.0-py3-none-any.whl`.
-
-## v0.11.1 — modo bemtevi de verdade nos botões: texto na tela, tools nativas e contexto visível
-
-- **OpenCode interno isolado em modo bemtevi**: `engines.prepare_opencode_engine` cria/atualiza `~/.config/opencode/bemtevi-engine/opencode/{opencode.json,plugins/bemtevi,skills/bemtevi}` (só plugin nativo + skill + modelo; `mcp: {}`, `plugin: ["./plugins/bemtevi"]`) e o popup roda `opencode run --format json` com `XDG_CONFIG_HOME` apontando para essa base, **sem `--pure`** — antes o `--pure` ignorava o plugin do bemtevi e o OpenCode usava `open-computer-use`/MCPs externos do `opencode.jsonc`. `popup.opencode_mode_bemtevi=true` (padrão; fallback `--pure` em falha); `popup.opencode_model` opcional (deriva de `roles.planner`).
-- **Prompt `[MODO BEMTEVI ATIVADO]` em linha única**: `engines.bemtevi_mode_prompt` injeta as regras (usar somente `bemtevi_observe`/`bemtevi_act`, nunca open-computer-use/computer_use, mostrar a resposta com `say`/`callout`) em OpenCode e Hermes. Linha única porque `opencode run` no Windows truncava a mensagem multi-linha na primeira quebra (o modelo só recebia o primeiro parágrafo).
-- **Hermes interno em modo bemtevi**: `build_hermes_command(..., toolsets=...)` e o motor Hermes passam `-t bemtevi` além de `-s bemtevi`; a sessão interna fica restrita ao toolset nativo do bemtevi (testado: só as 9 ferramentas `bemtevi_*` aparecem) e recebe o mesmo prompt.
-- **Texto na tela (não só no chat interno)**: com `popup.harness_compact=true` (padrão), `_send` não expande o drawer “Conversa” nos motores de harness; `_on_engine_event` transmite o texto em streaming para a legenda flutuante (`_engine_caption_stream` → `_show_subtitle`, throttle 250 ms) e o `say` das ferramentas via RemoteHud ganhou `hud_say` (BaseHUD.say/RemoteHud.say/Executor + handler `remote_say` no popup). O drawer continua acessível pelo botão Conversa (`popup.harness_compact=false` restaura o comportamento antigo).
-- **Contexto visível**: barra ociosa mostra `OpenCode · <projeto> · sessão nova/ses_…` ou `Hermes · <projeto> · <perfil> · …` (`_context_summary`/`_idle_hint`); cabeçalho do drawer (`_update_drawer_header`) e chips de início de turno mostram projeto/caminho completo e perfil; ao capturar o session id o transcript grava `sessão ses_… · <caminho>`; o handoff de botão (`_apply_open_context`) mantém a barra compacta e mostra `bemtevi · <contexto>` na legenda; status de ferramentas remotas é aceito durante o turno do harness.
-- **Scripts/versão**: versão 0.11.1 em `pyproject.toml`, pacote e plugins; wheel `bemtevi-0.11.1-py3-none-any.whl`.
-- **Testes**: 240 testes (novos: `bemtevi_mode_prompt`, `prepare_opencode_engine`/`opencode_engine_model`, `-t bemtevi` no comando Hermes, resumo de contexto/compactação do popup).
-
-## v0.11.0 — botões no OpenCode Desktop e Hermes Desktop, sessão interna e cursor Skydive amarelo
-
-- **OpenCode Desktop — botão, não comando `/`**: o plugin nativo (`~/.config/opencode/plugins/bemtevi/`) ganhou a metade GUI (`plugin.toml` na raiz, `entry = "gui/init.js"`, contrato `1.22`, capability `process`): `ctx.AddComposerPill` desenha um pill **bemtevi** acima do composer e registra o comando de paleta `bemtevi.open`. O clique chama `ctx.GetService("Process").Spawn({ program: bemteviw.exe, args: ["popup","--show","--quiet","--engine","opencode","--cwd", props.directory], detached: true })` — sem terminal — e o popup roda uma sessão interna do OpenCode (`opencode run --pure --format json --dir ... --session/--continue`). `bemtevi setup opencode --write` grava o caminho do executável em `gui/init.js` e **remove** os comandos antigos `commands/bemtevi*.md` e `command/bemtevi*.md`; `--mcp` legado continua instalando os comandos.
-- **Hermes Desktop — botão, não comando `/`**: o plugin nativo ganhou `desktop/plugin.js` (chip **bemtevi** na `STATUSBAR_AREAS.right` + comando na paleta `PALETTE_AREA`) e backend `dashboard/manifest.json` + `dashboard/plugin_api.py` (`POST /api/plugins/bemtevi/open`, montado pelo gateway em `/api/plugins/bemtevi/`). O backend resolve o `$HERMES_HOME` pelo próprio caminho do plugin, aceita `cwd`/`profile` e lança `bemtevi popup --show --quiet --engine hermes --hermes-home <perfil> --cwd <pasta>` destacado/sem console; o popup roda uma sessão interna do Hermes no perfil (`hermes chat -Q --format stream-json -s bemtevi`, `--resume`). O plugin não registra mais `/bemtevi-popup`; `setup hermes --write` instala o botão em `<raiz>/desktop-plugins/bemtevi/` e `$HERMES_HOME/desktop-plugins/bemtevi/` e remove a pasta legada `bemtevi-popup/` **e** a entrada órfã em `plugins.enabled`.
-- **Contexto e handoff no popup**: novas opções `bemtevi popup --engine opencode --cwd <dir>` e `--engine hermes --hermes-home <perfil> --cwd <dir>`; se já houver um popup rodando, o cliente envia `open <payload>` pelo canal de controle (base64 JSON) e o `PopupChat._apply_open_context` troca motor/contexto, zera sessões internas (OpenCode/Hermes/Claude) e traz a barra para frente. `EngineRun` aceita `env_extra` para passar `HERMES_HOME` ao filho `hermes`. `popup_control("status")` agora informa `cwd` e `hermes_home`.
-- **Cursor Skydive amarelo**: `core/annotations.py::_make_cursor` virou uma seta amarela `#FFD60A` com glow em camadas, contorno escuro, brilho e anel de pouso pulsante; o caminho usa `glide_curve` (novo em `core/stream.py`): ease-in-out cúbico a 120 Hz com leve arco perpendicular, terminando exatamente no alvo. `core/act.py::smooth_move` e `drag_at` agora usam easing in-out + arco + `timeBeginPeriod(1)` com espera até o deadline (120 Hz, sem jitter de `sleep(12ms)`), padrões `overlay.cursor_ms=260` e `safety.smooth_mouse_ms=190`; `Executor` emite cursor também em `drag` em background. Marcador de cursor na captura (`native/bemtevi-core/src/capture.rs` e fallback `core/screen.py`) mudou de laranja para amarelo `(255,214,10)`; binário `bemtevi-core.exe` recompilado.
-- **Docs**: `README.md`, `README.en.md`, `docs/opencode-setup.md`, `docs/hermes-setup.md` reescritos para botão/sessão interna/contexto e cursor amarelo; removidas referências a `/bemtevi*` como entrada padrão no OpenCode/Hermes (mantidas só no modo MCP legado).
-- **Testes**: 238 testes passando; novos testes para `glide_curve`/`ease_in_out_cubic`, para o caminho easing/curvo de `smooth_move` e para a limpeza de `plugins.enabled`; testes de setup OpenCode/Hermes atualizados para botão/remoção de comandos.
-
-## v0.10.0 — native plugins: bemtevi inside Hermes Desktop and OpenCode (Claude Code stays skill + MCP)
-
-- **Hermes Agent / Hermes Desktop → native plugin** (`plugins/bemtevi/`): registers `bemtevi_observe`, `bemtevi_act`, `bemtevi_run_task`, `bemtevi_task_status`, `bemtevi_stop`, `bemtevi_set_mode`, `bemtevi_models`, `bemtevi_confirm`, `bemtevi_popup` as **native Hermes tools** (toolset `bemtevi`) plus `/bemtevi-popup`, with screenshots returned in Hermes' multimodal envelope. **No `mcp_servers` block needed**. `bemtevi setup hermes --write` installs it, enables it with `hermes plugins enable bemtevi`, removes the legacy `bemtevi-popup` plugin and migrates the old `mcp_servers.bemtevi` entry out of `config.yaml` (backup `.yaml.bak`). The plugin bridges to one `bemtevi mcp` child with a sanitized environment (strips Hermes' Python 3.14 `PYTHON*`/`__PYVENV_LAUNCHER__` so the bemtevi 3.12 tool venv launches cleanly).
-- **OpenCode (CLI + Desktop) → native plugin** (`~/.config/opencode/plugins/bemtevi/`, or `.opencode/plugins/bemtevi/` with `--project`): one package that works with both loaders OpenCode 1.19 uses — **V2** (`id` + `setup(ctx)` via `ctx.tool.transform`, loaded by the Desktop/server from the global plugins dir) and **V1** (`server()` hooks with zod tools, loaded by `opencode run` via the `plugin` entry). It registers the same 9 `bemtevi_*` tools directly in OpenCode's tool registry (one `bemtevi mcp` bridge child, screenshots as file attachments), enforces `mode="guide"` for `/bemtevi-guia` sessions, and starts the floating bar through the bridge. `bemtevi setup opencode --write` removes the old `mcp.bemtevi` / `mcp.servers.bemtevi` entry from `opencode.json(c)` (backup `.bak`, comments/other keys preserved).
-- **Claude Code (closed source) → skill + MCP** unchanged (`bemtevi setup claude-code --write`).
-- Legacy MCP mode remains available with `bemtevi setup hermes --mcp --write` / `bemtevi setup opencode --mcp --write`.
-- Bundled plugin sources live in `src/bemtevi/resources/plugins/{hermes,opencode}/bemtevi/` (inside the wheel).
-- Docs: rewrite of `docs/hermes-setup.md` + `docs/opencode-setup.md`, README “where it runs” wording updated.
-- Tested live: Hermes 0.20.x plugin → native `bemtevi_observe` + `bemtevi_act` (guide callout) in a fresh Hermes home; OpenCode 1.19.6 → native `bemtevi_observe` + `bemtevi_act` with image attachment in the tool result.
-
-## v0.9.0 — 2026-12-21 — “Skydive mode”: Rust core, live stream, hands-on takeover, guardrails
-
-### Native Rust core (`native/bemtevi-core`, packaged in the wheel)
-- New `bemtevi-core.exe` sidecar (JSON-lines stdin, framed binary stdout): GDI capture, area-average downscale,
-  cursor marker, JPEG encode (`jpeg-encoder`), 96×54 luma thumb diff, UIA tree (`FindAll(Subtree)` + lazy
-  property reads), monitors/foreground/z-order windows, focus, change-gated live stream and self-bench.
-- Python client `bemtevi/core/native.py`: one daemon per process, auto-restart on failure, event listeners,
-  `BEMTEVI_NATIVE=auto|0|1`, `BEMTEVI_CORE` override, graceful shutdown, `doctor` status.
-- Wired into `core/screen.py` (capture, monitors, JPEG diff), `core/uia.py` (enumerate + validate),
-  `core/windows.py` (foreground/list/focus). Pure-Python fallback stays when the binary is missing/disabled.
-- `bemtevi bench --compare [--stream] [--json]` compares Python vs native and measures real stream fps.
-- `scripts/build-native.ps1`, CI Rust build/test on Windows, wheel bundles `bemtevi/resources/bin/bemtevi-core.exe`.
-
-### Live perception (“Skydive mode”)
-- `core/stream.py`: RAM-only `FrameRing` (evicted by `stream.ring_s`), momentum decay (`stream.quiet_s`),
-  `LiveFrameSource` (native change-gated stream when available, Python capture thread otherwise),
-  `compose_strip` (before/after filmstrip) and `glide_positions` (cursor path).
-- Live engine: adaptive upstream pacing — idle keyframes + motion bursts capped by the provider
-  (`realtime.screen_mode`, `screen_fps`, `screen_active_fps`, `screen_keyframe_s`, `screen_quality`).
-  `max_video_fps`: Gemini 2, Qwen 2, OpenAI 0. `observe_screen`/`act` return `motion` info.
-  `FakeRealtimeBackend` now accepts video (`supports_video=True`, `max_video_fps=30`) and records frames/cancels.
-- Dive planner: after a reactive screen change the next turn gets a **MOTION STRIP** (2 frames side by side:
-  before → now) as a second image part (`planner.motion_strip`, `motion_strip_tile_w`), plus prompt guidance for
-  progress bars/loading. `user_message()` accepts `extra_images`.
-
-### Hands-on takeover (user input always wins)
-- `Runtime` now wires the global hook activity callback: physical mouse/keyboard during a Dive task or Live
-  session pauses the agent (`human_paused`), shows “pausado — você está no controle”, and listens for
-  “continuar”/typed text/▶ to resume. Esc×2 / stop clears everything.
-- `DiveRunner.pause()/resume()`: freezes between plan lines, cancels the rest of the plan, re-observes after
-  resume and injects a `USER UPDATE` telling the planner the human acted. `Executor.pause_check` aborts in-flight
-  actions. `RealtimeSession.pause_for_human()/resume()`: drops audio/frames, invalidates `#N` refs, sends
-  `response.cancel` to OpenAI/Qwen backends, and `act` returns `paused_by_user`/`wait_for_user`.
-- `voice.intents.resume_intent()` for “continuar”, “pode continuar”, “retoma”, “segue”, “resume”…
-- Popup: registers takeover listener, pauses Live, shows chips, resumes on typed text/“continuar”, clears on stop.
-
-### Safety guardrails (deterministic)
-- Enter/Ctrl+Enter/Alt+S after a composed text burst (≥ `safety.send_text_min_chars`, same window, 3 min) now
-  requires confirmation with an excerpt of the typed text in the capsule.
-- `shift+delete`, `ctrl+enter`, `alt+s` added to risky keys; `Delete` in Explorer asks; drag onto trash/risky
-  targets asks; `open` denies shells/system tools, dangerous schemes and shell metacharacters, and confirms
-  mailto/tel/file/dangerous extensions.
-- Typed-text guard: API keys/tokens/private keys are hard-denied (pattern name only, never the secret);
-  destructive shell text is hard-denied; text containing line breaks asks for review.
-- `Executor` now reports real `self_elevated` from `winapi`; `safety.max_actions` and `safety.max_runtime_s` are
-  enforced by `DiveRunner` (journal `limit` event, status failed with reason).
-- Expanded risky words: allow/permitir/sempre permitir/confiar/run anyway/executar assim mesmo/encaminhar/responder/
-  confirmar envio.
-
-### Overlay agent cursor
-- `overlay.cursor = auto|always|off`: visible click-through cursor sprite glides to targets (classic arrow + amber
-  dot + “bemtevi” tag) in `core/annotations.py`; emitted for `point`/`callout`/`circle`/`highlight` annotations
-  and for background actions / `always` mode. Excluded from captures.
-
-### Fixes
-- Config round-trip: `None` values are no longer persisted as `""` (old configs with `planner.temperature = ""`
-  no longer crash with `could not convert string to float`).
-- Fake realtime backend records streamed video/cancels for offline tests.
-
-### Docs / research
-- `docs/research/competitors-deep-dive.md` — how Freefall, DeskDive, iCode Dive and Opensky are built (ideas only,
-  no code copied) + adoption matrix.
-- `docs/research/skydive-video-breakdown.md` — claim-by-claim teardown of “OpenAI Skydive Explained in 10 Mins”
-  with the status of each idea in bemtevi.
-- `docs/benchmarks.md` + raw JSON; `scripts/smoke_mcp.py` real MCP smoke test (OpenCode ↔ Hermes ↔ any MCP client).
-
-### Tests
-- New: `test_stream.py`, `test_takeover.py`, `test_policy_extra.py`, `test_motion_strip.py`, `test_agent_cursor.py`,
-  `test_native.py` (Windows, skips when the binary is absent), Rust unit tests in `capture.rs`.
+## 0.24.0rc7 · Local preview
+
+- Prepare ephemeral Codex sessions before submission, capturing after the request.
+- Visual pointer in headless Windows MCP, physical fallback blocked.
+- Static HTML typing, Calc grid commands and video seek pacing.
+
+## 0.24.0rc6 · Local preview
+
+- Task panel with voice, window selection, activity and stop. MCP card reports target and status.
+- Reuse Codex app-server for up to two idle minutes. Fresh threads per task.
+- Arrow sequences, color-based video seeking and parallel batches for up to four windows.
+
+## 0.24.0rc5 · Windows x64 preview · 2026-12-27
+
+- Prepare MCP import cache. Hermes Windows plugin allows 90 seconds for initialization. Concurrent calls share one connection. Actions have separate deadlines.
+- Portable installer checks image responses, child lifecycle and 31-second delayed read.
+- Independent labeled MCP pointer, document change and pending Calc edit protection.
+- Avoid Tk creation on worker threads on macOS.
+
+## 0.24.0rc4
+
+- Known dialog trigger blocking, focus monitoring and conditional restoration.
+- Batched UIA, element identity and coordinate validation, LibreOffice visual typing checks.
+
+## 0.24.0rc3
+
+- Per-session secondary monitor window via Alt+2 or --workspace.
+- Bound capture, visual pointer and continuous strokes with explicitly selected experimental local touch. Protected sessions reject target and transport overrides.
+
+## 0.24.0rc2
+
+- OpenAI Responses and Anthropic Messages with vision and streaming.
+- Codex and Claude Code CLI sessions with restricted MCP, independent API planner settings, login checks and MCP configuration.
+
+## 0.24.0rc1
+
+- Bird identity, task panel, setup wizard, confirmation, timeline and MCP card.
+- Per-user installer bundling Python, Tk and Rust core. Offline demo and Ollama discovery.
+- Native Hermes tool registration and migration verification. Shared child lifecycle and stop requests.
+- Validate gesture and keyboard targets, resumable drafts and incremental MCP observations.
+
+## Earlier versions
+
+| Version | Changes |
+|---|---|
+| 0.23.1 | Yellow pointer glow, Paint gesture path and input conflict protection |
+| 0.23.0 | Persistent pointer and monitor-scoped cowork |
+| 0.22.0 | Initial observation, fast model profile, adaptive pointer and Dive pilot |
+| 0.21.1 | Cursor rendering and Reflex Bench repetition |
+| 0.21.0 | Reduced context, low effort and larger response captions |
+| 0.20.2 | Corrected integration status |
+| 0.20.1 | Nonblocking settings save |
+| 0.20.0 | Portuguese, English and Spanish localization |
+| 0.19.0 | Separate agent pointer and engine stop |
+| 0.18.1 | Settings gear in compact bar |
+| 0.18.0 | Embedded settings |
+| 0.17.1 | Expanded conversation shortcut |
+| 0.17.0 | Ignore own popup and select Hermes profile |
+| 0.16.0 | Active profile detection and app shortcuts |
+| 0.15.0 | Fast, Normal and Slow input pacing |
+| 0.14.1 | Browser UI navigation recipes |
+| 0.14.0 | Native desktop tool use |
+| 0.13.2 | Compact bar layout |
+| 0.13.1 | Unified orb and taskbar icon |
+| 0.13.0 | Compact floating bar and adaptive caption |
+| 0.12.0 | Typewriter caption and pointer movement |
+| 0.11.1 | Visible tool status and annotations |
+| 0.11.0 | Native desktop buttons and internal sessions |
+| 0.10.0 | Native plugins and Claude Code MCP |
+| 0.9.0 | Rust core, live perception, takeover and guardrails |
+
+[Detailed original version history](https://github.com/BHHZIN/bemtevi/blob/98ed33d/CHANGELOG.md) retains the original historical notes and measurements. See [evaluation history](docs/benchmarks.md).

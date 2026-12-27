@@ -207,7 +207,7 @@ def test_mcp_app_bemtevi_button_resource():
     assert res and res[0].mime_type == "text/html;profile=mcp-app"
     assert res[0].content == BEMTEVI_APP_HTML
     # The HTML card is a self-contained MCP App view with an Open button calling bemtevi_popup via the host bridge.
-    assert "Abrir barra do bemtevi" in BEMTEVI_APP_HTML
+    assert "Open Bemtevi bar" in BEMTEVI_APP_HTML
     assert 'id="open"' in BEMTEVI_APP_HTML and 'id="new"' in BEMTEVI_APP_HTML
     assert "ui/initialize" in BEMTEVI_APP_HTML and "tools/call" in BEMTEVI_APP_HTML
     assert "bemtevi_popup" in BEMTEVI_APP_HTML and "action: \"show\"" in BEMTEVI_APP_HTML

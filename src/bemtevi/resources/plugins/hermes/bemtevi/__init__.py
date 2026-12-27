@@ -282,56 +282,49 @@ TOOLS: list[tuple[str, dict, str]] = [
         "bemtevi_observe",
         _schema(
             "bemtevi_observe",
-            "Observa o desktop: screenshot do monitor ativo (quando include_image=true) + janela em foco + elementos "
-            "de UI Automation numerados (#N) com retângulos no espaço da imagem. Chame antes de agir e quando a tela mudar.",
+            "Observe the desktop or bound window, returning a screenshot and numbered UI Automation elements "
+            "(#N) in image coordinates. Observe before acting and after a target change.",
             {
-                "private": {**_BOOL, "description": "capturar só a janela em foco (resto preto)"},
-                "include_image": {**_BOOL, "description": "incluir o screenshot (padrão true)"},
-                "rebind": {**_BOOL, "description": "mudar para a janela atual do usuário só quando ele pedir"},
-                "since": {**_STR, "description": "use start e depois o token snapshot para omitir imagens e elementos idênticos por 30 s"},
+                "private": {**_BOOL, "description": "Capture only the target window"},
+                "include_image": {**_BOOL, "description": "Include screenshot (default true)"},
+                "rebind": {**_BOOL, "description": "Rebind only on explicit user request"},
+                "since": {**_STR, "description": "Use start then the snapshot token to omit unchanged images and elements for 30 seconds"},
             },
         ),
-        "bemtevi: observa a tela (screenshot + elementos #N)",
+        "bemtevi: observe screenshot and numbered elements",
     ),
     (
         "bemtevi_act",
         _schema(
             "bemtevi_act",
-            "Executa linhas de comando no desktop pela trava de segurança do bemtevi (confirmação física em ações de "
-            "risco). Devolve o resultado por comando + observação nova. REFLEXO RÁPIDO: cada volta ao modelo custa "
-            "segundos — agrupe 2–6 comandos previsíveis da mesma tela no mesmo bemtevi_act com waits curtos "
-            "(200–500 ms; 900–1200 ms só quando carregar de verdade). Aja como uma pessoa no PC (estilo Skydive): "
-            "pesquisar = press ctrl+t, press ctrl+l, type \"termo\", press enter, wait 900; depois observe/clique/role "
-            "os resultados (nunca responda de memória). Abrir site = press ctrl+l, type \"url\", press enter. "
-            "Escreva say/callout/done e a resposta final em linguagem simples (estilo ELI5). "
-            "Comandos: click #N | click X Y | double | right | "
-            "move X Y | drag X1 Y1 X2 Y2 | scroll X Y DX DY | type \"texto\" | type #N \"texto\" | press ctrl+s | "
-            "focus \"janela\" | open \"notepad\" | wait MS | say \"...\" | callout #N \"frase\" | point/circle/highlight | "
-            "done \"resumo\" | fail \"motivo\".",
+            "Execute desktop commands through policy and physical confirmation. FAST REFLEXES: group 2–6 "
+            "predictable commands, using waits of 200–500 ms (900–1200 ms for actual loading). For computer-use "
+            "web navigation use press ctrl+t, press ctrl+l, type search terms, press enter and observe results. "
+            "Use current #N references. Commands include click, double, right, move, drag, scroll, type, press, "
+            "focus, open, wait, say, callout, point, circle, highlight, done and fail. Explain outcomes simply (ELI5).",
             {
-                "commands": {**_STR, "description": "linhas de comando, uma por linha"},
-                "mode": {**_STR, "description": "dry-run | review | auto | guide (vazio = modo atual)"},
+                "commands": {**_STR, "description": "One desktop command per line"},
+                "mode": {**_STR, "description": "dry-run | review | auto | guide (empty means current mode)"},
                 "private": _BOOL,
                 "include_image": _BOOL,
-                "rebind": {**_BOOL, "description": "mudar para a janela atual do usuário só quando ele pedir"},
-                "since": {**_STR, "description": "use start e depois o token snapshot para omitir imagens e elementos idênticos por 30 s"},
-                "background": {**_BOOL, "description": "agir sem mover o cursor físico (UIA + mensagens; best-effort)"},
+                "rebind": {**_BOOL, "description": "Rebind only on explicit user request"},
+                "since": {**_STR, "description": "Use start then the snapshot token to omit unchanged images and elements for 30 seconds"},
+                "background": {**_BOOL, "description": "Use supported background input without moving the physical pointer"},
             },
             ["commands"],
         ),
-        "bemtevi: executa comandos no desktop pela política de segurança",
+        "bemtevi: execute commands through safety policy",
     ),
     (
         "bemtevi_run_task",
         _schema(
             "bemtevi_run_task",
-            "Inicia uma tarefa Dive em background (loop próprio: observar → planejar → política → executar), com "
-            "voz/barge-in opcional. Devolve task_id; acompanhe com bemtevi_task_status. Comandos instantâneos simples "
-            "rodam sem modelo.",
+            "Start a background Dive task. Returns task_id. Monitor with bemtevi_task_status. "
+            "Simple direct commands may run without a model.",
             {
-                "text": {**_STR, "description": "objetivo em linguagem natural"},
+                "text": {**_STR, "description": "Goal in natural language"},
                 "mode": _STR,
-                "provider": {**_STR, "description": "ex.: opencode-go:deepseek-v4.1-flash ou ollama:qwen4"},
+                "provider": {**_STR, "description": "e.g. opencode-go:deepseek-v4.1-flash or ollama:qwen4"},
                 "decider": _STR,
                 "private": _BOOL,
                 "max_turns": {"type": "integer"},
@@ -339,55 +332,55 @@ TOOLS: list[tuple[str, dict, str]] = [
             },
             ["text"],
         ),
-        "bemtevi: inicia tarefa Dive em background",
+        "bemtevi: start a background Dive task",
     ),
     (
         "bemtevi_task_status",
         _schema(
             "bemtevi_task_status",
-            "Status de uma tarefa Dive do bemtevi (task_id opcional: ativa ou a última).",
+            "Check the active, latest or specified Dive task.",
             {"task_id": _STR},
         ),
-        "bemtevi: status da tarefa",
+        "bemtevi: task status",
     ),
     (
         "bemtevi_stop",
-        _schema("bemtevi_stop", "Para a tarefa Dive ativa do bemtevi (ou o task_id informado).", {"task_id": _STR}),
-        "bemtevi: para a tarefa ativa",
+        _schema("bemtevi_stop", "Stop the specified or active Dive task.", {"task_id": _STR}),
+        "bemtevi: stop the active task",
     ),
     (
         "bemtevi_set_mode",
         _schema(
             "bemtevi_set_mode",
-            "Troca o modo de segurança padrão do bemtevi: dry-run, review, auto ou guide.",
+            "Set the permitted mode: dry-run, review, auto or guide.",
             {"mode": _STR},
             ["mode"],
         ),
-        "bemtevi: troca o modo de segurança",
+        "bemtevi: set safety mode",
     ),
     (
         "bemtevi_models",
-        _schema("bemtevi_models", "Lista os papéis configurados (planner/decider/stt), o modo e os modelos de visão."),
-        "bemtevi: modelos configurados",
+        _schema("bemtevi_models", "List configured roles, safety mode and vision models."),
+        "bemtevi: configured models",
     ),
     (
         "bemtevi_confirm",
         _schema(
             "bemtevi_confirm",
-            "Pergunta ao humano algo pela cápsula de confirmação na tela do bemtevi (Enter = sim, Esc = não).",
+            "Request physical human confirmation (Enter approves, Esc declines).",
             {"question": _STR},
             ["question"],
         ),
-        "bemtevi: confirmação física",
+        "bemtevi: physical confirmation",
     ),
     (
         "bemtevi_popup",
         _schema(
             "bemtevi_popup",
-            "Controla a barra flutuante do bemtevi: show, hide, toggle, new, ask, stop, status ('ask' envia message à barra).",
+            "Control the floating bar: show, hide, toggle, new, ask, stop, status. Ask sends message.",
             {"action": _STR, "message": _STR},
         ),
-        "bemtevi: barra flutuante",
+        "bemtevi: floating bar",
     ),
 ]
 

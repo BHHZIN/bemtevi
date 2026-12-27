@@ -1,29 +1,32 @@
-# Contribuindo com o bemtevi
+# Contributing to Bemtevi
 
-Obrigado pelo interesse! O projeto é pequeno e direto:
+Use Python 3.11–3.13 and uv. Clone the repository and run the following from its root.
 
 ```powershell
 git clone https://github.com/BHHZIN/bemtevi
 Set-Location bemtevi
 uv sync --locked --extra dev --extra voice
-uv run --no-sync pytest     # no Windows, os testes nativos incluem captura e UIA locais
 uv run --no-sync ruff check src tests evals scripts
-uv run --no-sync bemtevi demo        # demo no desktop falso
+uv run --no-sync pytest
+uv run --no-sync bemtevi demo
 ```
 
-O teste opcional `uv run --no-sync bemtevi selftest --input` executa entrada real em uma janela própria. Use apenas numa sessão dedicada. Para comparar versões, consulte o [protocolo](docs/comparison-protocol.md).
+On macOS use `--extra macos`. For real input tests, `uv run --no-sync bemtevi selftest --input` operates a test window. Run it in a dedicated session.
 
-## Regras do projeto
+## Project guidelines
 
-- Por padrão, use `FakeDesktop`, `httpx.MockTransport` e `NullHUD`. Testes de integração com Tk e captura nativa devem evitar entrada física e o registro de imagens ou títulos de janelas pessoais.
-- **Nunca** grave chaves, capturas de tela ou valores de campos de senha em logs/journal.
-- Toda ação que posta input deve passar pelo `Executor` (política → confirmação → ação) e virar evento no journal.
-- Novos provedores: herde de `OpenAICompatProvider` (veja `ollama.py`) ou implemente `ChatProvider` em `brain/providers/base.py` e registre em `registry.py` + `config.DEFAULTS`.
-- Novos comandos: adicione em `grammar.parse_line`, `executor.execute`, `prompts.PLANNER_SYSTEM`, `core/types.format_command` e nos testes.
-- Texto voltado ao usuário em PT-BR (mensagens de erro claras), código e nomes em inglês.
+- Use English for public documentation, code comments and tool descriptions. Preserve localized UI strings and compatibility with existing users.
+- Prefer `FakeDesktop`, `httpx.MockTransport` and `NullHUD`. Use synthetic data in UI tests. Avoid capturing personal windows or recording their titles.
+- Keep secrets, screenshots and password field values out of logs and fixtures.
+- All desktop input goes through `Executor` and its policy, confirmation and journal. Preserve operator takeover, monitor boundaries, guide mode and input protection.
+- For new providers, extend `OpenAICompatProvider` or implement `ChatProvider` in `brain/providers/base.py`. Register it in `registry.py` and `config.DEFAULTS`.
+- For new commands, update `grammar.parse_line`, `executor.execute`, `prompts.PLANNER_SYSTEM`, `core/types.format_command` and tests.
+- Preserve public CLI options, MCP tool names and configuration keys. Use the same profile for cooperating clients.
 
-## Publicando uma versão
+## Releases
 
-1. Sincronize `pyproject.toml`, `__version__`, a versão dos plugins, `uv.lock` e `CHANGELOG.md`.
-2. Confira a [lista de verificação](docs/release-readiness.md). Siga o [guia de distribuição](docs/windows-release.md) e registre a validação de cada artefato.
-3. Revise os arquivos e o histórico antes de criar a tag e publicar uma versão aprovada.
+1. Synchronize `pyproject.toml`, package version, plugin versions, `uv.lock` and `CHANGELOG.md`.
+2. Follow the [Windows build guide](docs/windows-release.md) and [release checklist](docs/release-readiness.md).
+3. Review the included files and history before tagging. Record artifact hashes and verification results.
+
+Use the [comparison protocol](docs/comparison-protocol.md) for published evaluations. Report the tested version, settings, environment and all attempted trials.

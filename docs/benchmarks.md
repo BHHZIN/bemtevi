@@ -1,71 +1,14 @@
-# Histórico dos testes do Bemtevi
+# Historical evaluation results
 
-> Estes ensaios registram versões, ambientes e métodos diferentes. A comparação oficial da RC12 ou da v1 com Skydive e Freefall ainda não foi executada. Veja o [protocolo proposto](comparison-protocol.md).
+These records cover different releases and methods. The [comparison protocol](comparison-protocol.md) defines future official comparisons.
 
-Em 27/12/2026, o [teste de tarefas diárias no Windows](daily-windows.md) comparou entrada
-em segundo plano no Writer, no Calc e no Edge com o backend Computer Use do Hermes.
+- [Daily Windows tasks](daily-windows.md), [autonomous Terra tasks](terra-windows.md) and [background input/drawing](paint-comparison.md).
+- Native WGC experiment on December 23, 2026 (25 measurements each, 1920×1080 to 1280×720 JPEG): GDI p50/p95 19.19/20.39 ms, WGC 8.37/9.04 ms. Round-trip median 23.98 vs 13.25 ms. WGC depends on compositor and D3D11 support. Raw data in benchmarks/2026-12-23-native-wgc-gdi.json.
+- [Hermes CU task mirror](hermes-bench.md) recorded one Paint completion, eight rubric criteria, 118.52 seconds and 20 model calls.
+- [Reflex Bench](reflex-bench.md) recorded all 18 successes across three short-task profiles. Median times were 23.5, 15.1 and 15.4 seconds.
+- See the [detailed original chronology](https://github.com/BHHZIN/bemtevi/blob/98ed33d/docs/benchmarks.md) and machine-readable records in benchmarks/.
 
-Em 26/12/2026, o [teste de desenho e arrasto no Windows](paint-comparison.md) mediu o
-Bemtevi e o driver do Hermes por MCP, e o cliente Windows do Freefall em uma janela privada.
-As sessões artísticas do Terra usaram um adaptador próprio para JS Paint.
-
-Local, reproducible measurements. **No Skydive multiplier claims** — only bemtevi's own numbers, commands and
-the caveats that come with them. Raw JSON: [`docs/benchmarks/2026-12-21-native-v0.9.0.json`](benchmarks/2026-12-21-native-v0.9.0.json).
-
-## Não lançado (2026-12-23) — core nativo: captura WGC e input SendInput
-
-- `native/bemtevi-core`: captura **WGC opt-in** (`backend: "wgc"`) com sessão D3D11/frame-pool cacheada por monitor, e comandos de input `input_move/click/scroll/key/type` via **SendInput** (`input.rs`), expostos no protocolo e no cliente Python (`NativeCore.input_*`, com testes em `tests/test_native_input.py`).
-- Medição GDI vs WGC (1920×1080 → 1280×720 JPEG q72, 25 execuções cada): captura p50 **19,19 → 8,37 ms** e p95 **20,39 → 9,04 ms** (~2,3× nos dois), roundtrip p50 23,98 → 13,25 ms / p95 27,49 → 16,31 ms; encode ~4,5 ms nos dois. JSON bruto: `docs/benchmarks/2026-12-23-native-wgc-gdi.json`; tabela e instruções em `native/bemtevi-core/README.md`.
-- Limite honesto: WGC é opt-in com fallback GDI e depende de D3D11/composição; UIA COM já existia no core. O polling restante pode virar evento `FrameArrived` num próximo passo.
-
-## v0.23.1 (2026-12-23) — cursor com brilho amarelo, conflito de cliques e gato no Paint real
-
-- **Cursor**: o ponteiro azul-marinho continua; o brilho passou de ciano para **amarelo/dourado** (halo `rgba(255,196,70)`, rim `rgba(255,208,102)`, fallback Tk `#ffd36b`). Nenhum fps novo foi medido nesta release (a mudança é só de cor); os números da v0.23.0 (146,4/150,4; 145 sob carga do Tk; 1 Toplevel) continuam sendo a referência.
-- **Hermes CU Bench v2 (`draw_cat` no MS Paint real)**: 1 trial em 2026-12-23, `--no-micro`: **1/1 sucesso, rubrica 8/8** (`paint-cat-raster-v1`), **118,52 s**, **20 chamadas de modelo / 19 de ferramenta**, **$0,0784** estimado; artefato `docs/benchmarks/artifacts/draw_cat_f175a832db98.png` e JSON/MD `docs/benchmarks/2026-12-23-hermes-cu-draw-cat-v2.json/.md`. **Não é maçã-com-maçã** com o Hermes PR #173479 (Excalidraw, Linux X11, Astra Low, 132,1 s / 18 chamadas / $0,785) nem paridade com o Skydive; a rodada v1 de 2026-12-22 (gato em canvas local, 23,13 s / 8 chamadas) fica como histórico em [`docs/hermes-bench.md`](hermes-bench.md).
-- **Conflito com cliques do humano**: cliques/arrasto/roda físicos no monitor do agente contam como atividade mesmo com `mouse_takeover=False`; `safety.human_quiet_ms=250`, `safety.human_guard_max_wait_ms=800`; coberto por `tests/test_click_conflict.py` e `tests/test_hooks_scope.py`.
-- **Suíte**: 484 testes passando, `ruff` limpo; wheel `bemtevi-0.23.1-py3-none-any.whl`.
-
-## v0.23.0 (2026-12-23) — cursor azul-marinho (~146 fps), multi-monitor e Hermes CU Bench
-
-- **Cursor**: novo ponteiro azul-marinho com brilho ciano (Pillow RGBA + `UpdateLayeredWindow`), sem rótulos e sem ondas/anel/ripple/halo. `micro_cursor` (`evals/reflex_bench.py`): **146,4 fps** (143,4 ms, 140 ms window), **150,4 fps** (166,3 ms, 160 ms), **145,0 fps** sob carga do Tk (callback a cada 6 ms), **1 Toplevel** após 1/2/6 movimentos, 2º movimento contínuo do 1º alvo. Na v0.22.0 eram 125,7/125,2 fps (125 sob carga); antes do cursor persistente o teto era ~65 fps e uma janela por ação.
-- **Multi-monitor**: cena real com 2 monitores 1920×1080 (A `(0,0)`, B `(-1920,0)`): Notepad fixado em A + janela Tk em primeiro plano em B → `WindowsDesktop.observe(target_hwnd=notepad)` devolveu `pinned=True`, monitor A, `human_foreground=Tk`; `type #2 "cowork teste 123"` digitou via `WM_CHAR` no Notepad **sem roubar foco**; caminho de foco físico real devolveu o foreground à janela humana (`focus path 789`, 14 caracteres no Notepad, foco restaurado). Testes unitários: `test_affinity`, `test_desktop_affinity`, `test_hooks_scope`, `test_co_work`, `test_executor_cowork`.
-- **Hermes CU Bench mirror** (`evals/hermes_cu_bench.py`, 1 trial/tarefa, `deepseek-v4.1-flash-fast`, OpenCode 1.19.6): `returns` 17,07 s / 6 chamadas; `browser_editor` 16,38 s / 6; `spreadsheet` 11,59 s / 5; **3 escritório 45,04 s / 17 chamadas / $0,022**; `draw_cat` **23,13 s / 8 chamadas** (canvas local, rubrica 8/8). Números publicados do Hermes PR #173479 (Astra Low, Linux X11 privado): 3 escritório **159,4 s / 37 chamadas / $0,989**; gato **132,1 s / 18 chamadas** (Excalidraw). **Não é maçã-com-maçã**; ver [`docs/hermes-bench.md`](hermes-bench.md) e o JSON `2026-12-22-hermes-cu-deepseek-v4.1-flash-fast.json`. Micro de driver nosso (3 cliques + releitura UIA, 6 amostras): p50 **1 571,0 ms** (cliques 1 515,8 + UIA 53,2), não ponta a ponta.
-
-## Reflex Bench v0.22.0 (2026-12-22) — before × after × fast + cursor humano-rápido + pré-observação
-
-Benchmark local próprio (`evals/reflex_bench.py`) com 3 tarefas determinísticas num app HTML local
-(janela real de navegador no monitor secundário): `seq` (8 números em ordem crescente + CONCLUIR),
-`form` (3 campos exatos + ENVIAR), `pick` (7 frutas entre 12 botões + CONFIRMAR). 2 repetições × 3 perfis
-com sessão nova por execução, harness reforçado (handshake `ready`, título exato + primeiro plano antes
-do motor, vigia que mata o motor se a janela sumir, cleanup só da árvore do navegador lançado):
-**18/18 execuções válidas**, 6/6 sucesso em cada perfil.
-
-- `before` = v0.20.2 (prompt/plugin antigos, sem contexto enxuto, 1ª ida de `bemtevi_observe`, `deepseek-v4.1-flash` esforço padrão).
-- `after` = `deepseek-v4.1-flash` low + contexto enxuto + **pré-observação anexada no prompt** (`opencode run -f` screenshot 1280 + elementos `#N`, sem o 1º `observe`).
-- `fast` = igual ao `after` com **`opencode-go/deepseek-v4.1-flash-fast`**.
-
-| Métrica (6 execuções/perfil) | before (v0.20.2) | after (flash + preobs) | fast (flash-fast + preobs) | Melhor vs before |
-|---|---:|---:|---:|---:|
-| Sucesso | 6/6 | 6/6 | 6/6 | — |
-| Resposta-ação p50 / média (ms) | 2911 / 3264 | 2786 / 2823 | **1196 / 1266** | **−58,9% / −61,2% (2,43× / 2,58×)** |
-| TTFT p50 / média (ms) | 2112 / 2362 | 2018 / 2112 | **1117 / 1067** | **−47,1% / −54,8%** |
-| Passos/tarefa (média) | 5,0 | **3,17** | 3,83 | −36,6% (after) |
-| 1ª ação p50 / média (ms) | 3941 / 3824 | 5656 / 6181 | **3443 / 3561** | −12,6% p50 (fast) |
-| Tokens de raciocínio (6 execuções) | 2983 | 2670 | **2352** | −21,2% |
-| Tempo/tarefa p50 / média (s) | 23,5 / 24,8 | **15,1** / 18,2 | 15,4 / **16,3** | **−35,7% p50 / −34,3% média** |
-| Contexto final p50 (input + cache read) | 11 981 | 9 713 | 9 849 | −18,9% |
-
-- **Pré-observação**: captura ~82–87 ms; o 1º turno vira `bemtevi_act` direto (sem `bemtevi_observe`). Com `deepseek-v4.1-flash` a imagem no 1º turno encarece a 1ª ação (5656 vs 3941 ms) mas economiza uma rodada (passos 5,0→3,17; tempo médio −26,6%). Com `flash-fast` até a 1ª ação cai (3443 ms) e a resposta-ação despenca para ~1,2 s.
-- **Matriz de TTFT** (`evals/ttft_bench.py`, [`docs/benchmarks/2026-12-22-ttft-models.json`](benchmarks/2026-12-22-ttft-models.json), n=3, max_tokens=8): `gpt-6-luna` 572 ms (texto; imagem não testada); **`deepseek-v4.1-flash-fast` 608 ms (texto) / ~690 ms (com imagem sintética)**; `claude-haiku-5-5` 791 ms; `qwen3.8-flash` 1137 ms; `deepseek-v4.1-flash` low 1130 ms (texto) / ~1743 ms (imagem); `glm-5.3-flash` 1234–1414 ms. Prompt de ~4 KB não penaliza; imagem adiciona ~80–600 ms.
-- **Cursor** (`micro_cursor`): movimento `human_fast` = **minimum-jerk** + **lei de Fitts** pelo tamanho do alvo + leve arco + feedback de pressão (0,88× + anel) + `SetWindowPos` nativo. **125,7 / 125,2 fps** (140/160 ms), **125 fps sob carga do Tk**, **1 única Toplevel em 7 movimentos**, continuidade do alvo anterior confirmada. Mecanismo antigo (nova janela por ação + `after(8)`): teto ~65 fps e 1 janela por movimento.
-- **Legenda** (microbench de 4 374 caracteres): antes 3,1% visível → autofit **100%**; redraw 5,1 → 6,6 ms/quadro.
-- **Skydive**: a OpenAI publica em OSWorld 2.1 **17×/26×** na resposta e **~5,5×** no tempo/tarefa (2 min vs 11 min, GPT-6.1 Terra, acurácia "similar" sem %). Nosso melhor perfil (`fast`) chega a **2,4–2,6× na resposta** e **~1,5× no tempo/tarefa** vs nosso v0.20.2 — avanço grande sobre a v0.21.1 (1,13–1,18×), mas ainda longe do múltiplo do Skydive e **não comparável em absoluto** (modelo fechado, 108 tarefas longas vs 3 tarefas curtas locais).
-- **Dive (piloto, 1 trial × 3 tarefas, `--max-turns 24`)**: 3/3 nos dois pilotos — Dive+`flash` p50 11,4 s / resposta 2516 ms (4,33 turnos, 13,67 comandos); Dive+`flash-fast` p50 25,5 s / resposta 1550 ms (7,67 turnos, 18,33 comandos). Amostra mínima e sem vencedor claro frente ao OpenCode `fast`; JSONs `2026-12-22-dive-pilot-v0.22.0.json` e `2026-12-22-dive-fast-pilot-v0.22.0.json`.
-- **Servidor quente `opencode serve --attach`**: descartado (CLI 1.19.6 perde eventos SSE no modo attach). **Live/realtime**: sem chave Gemini/OpenAI/Qwen nesta máquina, só backend `fake:` offline — não medido.
-- Dados brutos: [`docs/benchmarks/2026-12-22-reflex-v0.22.0.json`](benchmarks/2026-12-22-reflex-v0.22.0.json); rodadas anteriores: `2026-12-22-reflex-v0.21.1.json` (12/12) e `2026-12-22-reflex-v0.21.0.json` (1 falha de harness documentada). Reproduza com:
-  `uv run python evals/reflex_bench.py --trials 2 --profiles before,after,fast --tasks seq,form,pick --timeout 150 --out docs/benchmarks/2026-12-22-reflex-v0.22.0.json`.
-
-## Benchmarks anteriores — native core v0.9.0 (2026-12-21)
+## Earlier native core measurements (v0.9.0, December 21, 2026)
 
 ## Machine / method
 
@@ -104,7 +47,7 @@ in this adapter; the offline `fake:` backend accepts up to 30 fps so tests can e
 
 ### Real Dive task (planner loop, `opencode-go:deepseek-v4.1-flash`, mode auto, native core)
 
-Goal: “Abra o Bloco de Notas (notepad) e escreva exatamente: Ola! bemtevi 0.9 com nucleo Rust e stream ao vivo. Depois pare.”
+Goal: Open Notepad, type a fixed test sentence in Portuguese about the Rust core and live stream, then stop.
 
 - Result: **done** in 4 turns / 4 commands (`open notepad` → `focus "Untitled - Notepad"` → `type #2 "…"` → `done`), 2 reactive replans.
 - `open`/`focus`/`type` all passed the policy gate in `auto`; the typed text was verified on screen by the planner.

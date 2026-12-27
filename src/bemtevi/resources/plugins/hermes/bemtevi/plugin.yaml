@@ -1,6 +1,6 @@
 name: bemtevi
 version: 0.24.0-rc.12
-description: "bemtevi: computer use nativo no desktop (olhos, mãos e trava de segurança) como ferramentas nativas do Hermes — observe/act/run_task/status/stop + barra flutuante"
+description: "Native desktop tools and floating bar for Hermes"
 author: BHHZIN
 provides_tools:
   - bemtevi_observe

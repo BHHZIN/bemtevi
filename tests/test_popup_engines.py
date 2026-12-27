@@ -353,10 +353,10 @@ def test_skydive_style_recipes_in_tool_descriptions_and_skill():
 
     root = Path(__file__).resolve().parents[1]
     js = (root / "src" / "bemtevi" / "resources" / "plugins" / "opencode" / "bemtevi" / "index.js").read_text(encoding="utf-8")
-    assert "press ctrl+t" in js and "press ctrl+l" in js and "nunca responda pesquisa de memória" in js
+    assert "press ctrl+t" in js and "press ctrl+l" in js and "Inspect the result" in js
     assert js.count("mcp.ensure().catch") == 2  # pre-warmed in V2 setup and V1 server
     hm = (root / "src" / "bemtevi" / "resources" / "plugins" / "hermes" / "bemtevi" / "__init__.py").read_text(encoding="utf-8")
     assert "press ctrl+t" in hm and "press ctrl+l" in hm
     skill = (root / "skills" / "bemtevi" / "SKILL.md").read_text(encoding="utf-8")
-    assert "Pesquisar na web" in skill and "press ctrl+t" in skill and "press ctrl+l" in skill
-    assert "não por `webfetch`" in skill
+    assert "Search the web" in skill and "press ctrl+t" in skill and "press ctrl+l" in skill
+    assert "not `webfetch`" in skill

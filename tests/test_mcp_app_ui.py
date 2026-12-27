@@ -63,8 +63,8 @@ def test_browser_host():
         app = page.frame(url="https://app.test/")
         assert app
         check = playwright.expect
-        check(app.locator("#activity")).to_have_text("Disponível")
-        check(app.locator("#mode")).to_have_text("Guia")
+        check(app.locator("#activity")).to_have_text("Available")
+        check(app.locator("#mode")).to_have_text("Guide")
         check(app.locator("#engine")).to_have_text("Hermes")
         panel = app.locator("main")
 
@@ -75,7 +75,7 @@ def test_browser_host():
             if path := os.getenv("MCP_CAPTURE_DIR"):
                 panel.screenshot(path=Path(path) / f"{name}.png")
 
-        check(app.locator("#target")).to_have_text("Área de trabalho")
+        check(app.locator("#target")).to_have_text("Desktop")
         capture("dark")
         app.locator("#new").press("Enter")
         check(app.locator("#cancel")).to_be_focused()
@@ -88,7 +88,7 @@ def test_browser_host():
         assert page.evaluate("calls.length") == 1
         app.locator("#new").click()
         app.locator("#continue").click()
-        check(app.locator("#notice")).to_have_text("Nova conversa solicitada.")
+        check(app.locator("#notice")).to_have_text("New conversation requested.")
         assert page.evaluate("calls.map(p=>p.arguments.action)") == ["status", "new", "show", "status"]
         page.evaluate("""() => {
           state.phase="running"; state.target="window";
@@ -100,26 +100,26 @@ def test_browser_host():
         check(app.locator("#stop")).to_be_visible()
         check(app.locator("#new")).to_be_hidden()
         check(app.locator("html")).to_have_attribute("data-theme", "light")
-        check(app.locator("#target")).to_have_text("Janela vinculada")
-        check(app.locator("#activity")).to_have_text("Em execução")
+        check(app.locator("#target")).to_have_text("Bound window")
+        check(app.locator("#activity")).to_have_text("Running")
         capture("light")
         page.set_viewport_size({"width": 320, "height": 780})
         capture("narrow")
-        for phase, expected in (("paused", "Em pausa"), ("confirming", "Aguardando confirmação")):
+        for phase, expected in (("paused", "Paused"), ("confirming", "Awaiting confirmation")):
             page.evaluate("phase => {state.phase=phase;state.target='secondary'}", phase)
             app.locator("#refresh").press("Enter")
             check(app.locator("#activity")).to_have_text(expected)
-            check(app.locator("#target")).to_have_text("Segunda tela")
+            check(app.locator("#target")).to_have_text("Second screen")
             check(app.locator("#stop")).to_be_enabled()
             capture(phase)
         app.locator("#stop").press("Space")
-        check(app.locator("#activity")).to_have_text("Disponível")
+        check(app.locator("#activity")).to_have_text("Available")
         page.evaluate("state.ok=false")
         app.locator("#refresh").click()
-        check(app.locator("#open")).to_have_text("Abrir barra")
+        check(app.locator("#open")).to_have_text("Open bar")
         capture("undetected")
         app.locator("#open").click()
-        check(app.locator("#activity")).to_have_text("Disponível")
+        check(app.locator("#activity")).to_have_text("Available")
         page.evaluate("nextError=true")
         app.locator("#refresh").click()
         check(app.locator("#retry")).to_be_visible()
@@ -128,8 +128,8 @@ def test_browser_host():
         app.locator("#retry").click()
         check(app.locator("#mode")).to_have_text("—")
         check(app.locator("#engine")).to_have_text("—")
-        check(app.locator("#target")).to_have_text("Não informado")
-        check(app.locator("#activity")).to_have_text("Disponível")
+        check(app.locator("#target")).to_have_text("Unknown")
+        check(app.locator("#activity")).to_have_text("Available")
         capture("unknown")
         check(app.locator("#open")).to_be_enabled()
         assert page.evaluate(
@@ -142,7 +142,7 @@ def test_browser_host():
                                  params:{theme:"system"}}, "https://app.test");
         }""")
         app.locator("#refresh").click()
-        check(app.locator("#activity")).to_have_text("Falha na tarefa")
+        check(app.locator("#activity")).to_have_text("Task failed")
         check(panel).to_have_css("background-color", "rgb(29, 32, 39)")
         for scale in (1, 1.25, 1.5, 2):
             page.set_viewport_size({"width": int(480 / scale), "height": 780})

@@ -2894,13 +2894,13 @@ def render_markdown(payload: dict[str, Any]) -> str:
     lines = [
         f"# Hermes CU Bench {payload.get('version')} · benchmark {bver} — {payload.get('date')}",
         "",
-        f"Modelo: `{payload.get('model')}` · OpenCode {env.get('opencode', '?')} · "
-        f"monitor {mon.get('width')}x{mon.get('height')} · tarefas {', '.join(per.keys())} · "
+        f"Model: `{payload.get('model')}` · OpenCode {env.get('opencode', '?')} · "
+        f"monitor {mon.get('width')}x{mon.get('height')} · tasks {', '.join(per.keys())} · "
         f"trials {payload.get('trials')}",
         "",
-        "## Hermes PR #173479 (publicado) x nosso espelho local",
+        "## Hermes PR #173479 (published) and local mirror",
         "",
-        "| Tarefa | Hermes padrão (pub.) | Hermes PR #173479 (pub.) | Nosso (sucesso, tempo, chamadas modelo, custo) |",
+        "| Task | Hermes baseline (pub.) | Hermes PR #173479 (pub.) | Local (success, time, model calls, cost) |",
         "|---|---:|---:|---|",
     ]
     hp = HERMES_PUBLISHED
@@ -2919,7 +2919,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
         cost_s = _fmt_cost(entry.get("cost_usd_mean"))
         extra = f" · {entry.get('timeouts')} timeout(s)" if entry.get("timeouts") else ""
         return (f"{entry.get('successes')}/{entry.get('runs')} · {t_txt} · "
-                f"{entry.get('model_calls_mean')} chamadas · {cost_s}{extra}")
+                f"{entry.get('model_calls_mean')} calls · {cost_s}{extra}")
 
     off = s.get("office") or office_total_summary(runs, list(per.keys()))
     if off:
@@ -2937,7 +2937,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
     else:
         ours_office = "—"
     lines.append(
-        f"| 3 escritório (total) | {hp['office_total']['standard']['time_s']}s / "
+        f"| 3 office tasks (total) | {hp['office_total']['standard']['time_s']}s / "
         f"${hp['office_total']['standard']['cost_usd']} | {hp['office_total']['updated']['time_s']}s / "
         f"${hp['office_total']['updated']['cost_usd']} | {ours_office} |"
     )
@@ -2950,12 +2950,12 @@ def render_markdown(payload: dict[str, Any]) -> str:
         )
     lines += [
         "",
-        "## Nosso resumo",
+        "## Local summary",
         "",
-        "Tempo: valor único quando n=1; p50 somente quando n>1. Timeouts são contabilizados à parte.",
+        "Time: one value for n=1, p50 for n>1. Timeouts reported separately.",
         "",
-        "| Tarefa | Sucesso | Tempo (s) | Motor (s) | Chamadas modelo (média) | "
-        "Ferramentas (média) | Passos (média) | Tokens (total) | Custo (média) | Timeouts |",
+        "| Task | Success | Time (s) | Engine (s) | Model calls (mean) | "
+        "Tools (mean) | Steps (mean) | Tokens (total) | Cost (mean) | Timeouts |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for t, v in per.items():
@@ -2971,16 +2971,16 @@ def render_markdown(payload: dict[str, Any]) -> str:
     if off:
         lines += [
             "",
-            "Totais de escritório por trial (só trials com todas as tarefas de escritório "
-            "concluídas): "
+            "Office totals per trial (complete office task groups "
+            "only): "
             + (", ".join(f"{v:.1f}s" for v in off.get("trial_totals_s") or []) or "—"),
         ]
     lines += [
         "",
-        "## Execuções",
+        "## Runs",
         "",
-        "| # | Tarefa | Trial | Sucesso | Tempo (s) | Motor (s) | Chamadas modelo | Ferramentas | "
-        "Tokens (in/out/rea) | Custo | Erro |",
+        "| # | Task | Trial | Success | Time (s) | Engine (s) | Model calls | Tools | "
+        "Tokens (in/out/rea) | Cost | Error |",
         "|---:|---|---:|---|---:|---:|---:|---:|---|---:|---|",
     ]
     for i, r in enumerate(runs, 1):
@@ -2994,31 +2994,31 @@ def render_markdown(payload: dict[str, Any]) -> str:
         )
     art_rows = [(r, r.get("artifacts") or {}) for r in runs if r.get("artifacts")]
     if art_rows:
-        lines += ["", "## Artefatos", ""]
+        lines += ["", "## Artifacts", ""]
         for r, a in art_rows:
             bits = []
             if a.get("png"):
                 bits.append(f"PNG `{a['png']}`")
             if a.get("strokes_json"):
-                bits.append(f"traços `{a['strokes_json']}`")
+                bits.append(f"strokes `{a['strokes_json']}`")
             if a.get("state_json"):
-                bits.append(f"estado `{a['state_json']}`")
+                bits.append(f"state `{a['state_json']}`")
             lines.append(f"- {r.get('task')} t{r.get('trial')}: " + " · ".join(bits))
     micro = payload.get("micro_driver_latency") or {}
     if micro:
         lines += [
             "",
-            "## Microbench de latência do nosso driver (não é ponta a ponta)",
+            "## Local driver latency microbenchmark (component only)",
             "",
-            "| Métrica | Valor |",
+            "| Metric | Value |",
             "|---|---:|",
-            f"| 3 cliques + nova leitura UIA (p50 de {len(micro.get('samples_ms') or [])} amostras) | "
+            f"| 3 clicks + fresh UIA read (p50 of {len(micro.get('samples_ms') or [])} samples) | "
             f"{micro.get('total_ms_p50')} ms |",
-            f"| Só os 3 cliques (p50) | {micro.get('clicks_ms_p50')} ms |",
-            f"| Só a nova leitura de controles UIA (p50) | {micro.get('reread_ms_p50')} ms |",
-            f"| Cliques verificados no servidor | {micro.get('clicks_verified')}/{micro.get('clicks_expected')} |",
-            f"| Controles vistos por leitura | {micro.get('controls_seen')} |",
-            f"| Erro | {micro.get('error') or ''} |",
+            f"| 3 clicks only (p50) | {micro.get('clicks_ms_p50')} ms |",
+            f"| Fresh UIA read only (p50) | {micro.get('reread_ms_p50')} ms |",
+            f"| Clicks verified by server | {micro.get('clicks_verified')}/{micro.get('clicks_expected')} |",
+            f"| Controls per read | {micro.get('controls_seen')} |",
+            f"| Error | {micro.get('error') or ''} |",
         ]
     lines += ["", f"_{payload.get('notes', '')}_", ""]
     return "\n".join(lines)
@@ -3172,16 +3172,12 @@ def build_payload(
         "error": error,
         "notes": (
             f"Hermes CU Bench {BENCHMARK_VERSION} (schema {BENCHMARK_SCHEMA_VERSION}). "
-            "Espelho local das formas de tarefa do Hermes Agent PR #173479, NÃO comparação maçã-com-maçã: "
-            "modelo (deepseek-v4.1-flash-fast vs gpt-6.3-astra low), harness (OpenCode + plugin bemtevi vs "
-            "Hermes CLI com 17 toolsets), SO (Windows 11 vs Linux X11 privado), fixtures (app HTML local "
-            "determinístico vs Excalidraw/Chrome/editor/Calc; draw_cat em Microsoft Paint real) e número de trials diferem. "
-            "task_time_s = prompt/engine launch -> estado final (servidor local nas tarefas de escritório; "
-            "PNG salvo pelo Paint no draw_cat); "
-            "model_calls = respostas do assistente (SQLite do OpenCode; fallback eventos JSON); "
-            "cost_usd = custo estimado do OpenCode (SQLite/eventos), quando disponível; "
-            "o micro de driver é métrica interna do nosso Executor (3 cliques + re-leitura UIA), "
-            "não latência de modelo nem ponta a ponta. "
+            "Local mirror of Hermes Agent PR #173479 task shapes. Models, harnesses "
+            "(OpenCode plus Bemtevi versus Hermes CLI), OS, fixtures and trial counts differ. "
+            "task_time_s measures prompt/engine launch to verified final state (local server or saved Paint PNG). "
+            "model_calls counts assistant responses (OpenCode SQLite or JSON fallback). "
+            "cost_usd is the OpenCode estimate when available. Driver microbench measures three clicks plus "
+            "a fresh UIA read, separately from model latency and end-to-end task time. "
             f"Driver: {HERMES_PUBLISHED['driver_note']}"
         ),
     }

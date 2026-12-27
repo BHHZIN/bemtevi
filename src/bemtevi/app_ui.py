@@ -7,12 +7,12 @@ from . import __version__
 APP_URI = "ui://bemtevi/app.html"
 
 BEMTEVI_APP_HTML = r"""<!doctype html>
-<html lang="pt-BR">
+<html lang="en-US">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>bemtevi · Barra flutuante</title>
+<title>bemtevi · Floating bar</title>
 <style>
 :root {
   color-scheme:dark light;
@@ -133,8 +133,8 @@ time { font-variant-numeric:tabular-nums; font-size:12px }
       <h1>bemtevi</h1>
     </div>
     <div class="connection">
-      <span id="link" role="status">Conectando…</span>
-      <button id="refresh" aria-label="Atualizar estado" title="Atualizar estado" disabled>
+      <span id="link" role="status">Connecting…</span>
+      <button id="refresh" aria-label="Refresh status" title="Refresh status" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
       </button>
     </div>
@@ -142,32 +142,32 @@ time { font-variant-numeric:tabular-nums; font-size:12px }
   <div class="row well destination">
     <div class="identity">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
-      <div><small>Alvo</small><strong id="target">Consultando…</strong></div>
+      <div><small>Target</small><strong id="target">Checking…</strong></div>
     </div>
-    <button id="open" class="primary" title="Abrir barra do bemtevi" disabled>
-      <span id="openLabel">Abrir barra</span>
+    <button id="open" class="primary" title="Open Bemtevi bar" disabled>
+      <span id="openLabel">Open bar</span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
     </button>
-    <button id="retry" class="primary" hidden>Reconectar</button>
+    <button id="retry" class="primary" hidden>Reconnect</button>
   </div>
   <dl>
-    <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6q0 5-8 9-8-4-8-9V6zM9 12l2 2 4-5"/></svg>Modo</dt>
+    <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6q0 5-8 9-8-4-8-9V6zM9 12l2 2 4-5"/></svg>Mode</dt>
       <dd id="mode">—</dd></div>
-    <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3M10 10h4v4h-4z"/></svg>Motor</dt>
+    <div><dt><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3M10 10h4v4h-4z"/></svg>Engine</dt>
       <dd id="engine">—</dd></div>
   </dl>
-  <div class="row section"><h2>Atividade</h2><time id="updated" hidden></time></div>
+  <div class="row section"><h2>Activity</h2><time id="updated" hidden></time></div>
   <div class="row well" id="actions">
     <div class="summary" role="status">
-      <strong id="activity">Consultando…</strong>
+      <strong id="activity">Checking…</strong>
       <p id="hint" hidden></p>
     </div>
-    <button id="new" title="Limpar a sessão e abrir a barra" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Nova tarefa</button>
-    <button id="stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>Parar tarefa</button>
+    <button id="new" title="Clear the session and open the bar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>New task</button>
+    <button id="stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>Stop task</button>
   </div>
   <section class="well" id="confirm" aria-labelledby="question" hidden>
-    <p id="question">Limpar as mensagens da barra e abrir o painel para uma nova tarefa?</p>
-    <div class="row"><button id="cancel">Cancelar</button><button class="primary" id="continue">Limpar e abrir</button></div>
+    <p id="question">Clear the conversation and open the panel for a new task?</p>
+    <div class="row"><button id="cancel">Cancel</button><button class="primary" id="continue">Clear and open</button></div>
   </section>
   <p id="notice" role="status" hidden></p>
 </main>
@@ -179,14 +179,14 @@ time { font-variant-numeric:tabular-nums; font-size:12px }
   const host = window.parent;
   const engines = new Map([["hermes","Hermes"],["dive","Dive"],["opencode","OpenCode"],
                            ["codex","Codex"],["claude-code","Claude Code"],["live","Live"]]);
-  const modes = new Map([["auto","Automático"],["review","Revisão"],["guide","Guia"],["dry-run","Simulação"]]);
-  const targets = new Map([["desktop","Área de trabalho"],["secondary","Segunda tela"],["window","Janela vinculada"]]);
+  const modes = new Map([["auto","Automatic"],["review","Review"],["guide","Guide"],["dry-run","Dry run"]]);
+  const targets = new Map([["desktop","Desktop"],["secondary","Second screen"],["window","Bound window"]]);
   // Only display known states. Never render arbitrary fields or user messages from the host.
   const active = new Map([
-    ["running","Em execução"],["paused","Em pausa"],["confirming","Aguardando confirmação"],
-    ["listening","Ouvindo"],["transcribing","Transcrevendo"],["stopping","Parando…"]
+    ["running","Running"],["paused","Paused"],["confirming","Awaiting confirmation"],
+    ["listening","Listening"],["transcribing","Transcribing"],["stopping","Stopping…"]
   ]);
-  const inactive = new Map([["failed","Falha na tarefa"],["done","Tarefa concluída"]]);
+  const inactive = new Map([["failed","Task failed"],["done","Task completed"]]);
   const controls = ["refresh", "open", "new", "stop", "retry"].map(byId);
   let origin, pending, followUp, sequence = 0, connected = false, busy = false, running, lastHeight;
   // The immediate parent may be an opaque sandbox. Only the initialize reply can pin its origin.
@@ -256,21 +256,21 @@ time { font-variant-numeric:tabular-nums; font-size:12px }
   function snapshot(data) {
     running = data?.ok && typeof data.busy === "boolean" ? data.busy : undefined;
     const phase = data?.phase;
-    const label = !data ? "Estado indisponível" : !data.ok ? "Sem resposta" :
-      running === true ? active.get(phase) || "Em tarefa" :
-      running === false ? inactive.get(phase) || "Disponível" : "Estado desconhecido";
+    const label = !data ? "Status unavailable" : !data.ok ? "No response" :
+      running === true ? active.get(phase) || "Working" :
+      running === false ? inactive.get(phase) || "Available" : "Unknown status";
     const tone = !data?.ok || (running === false && phase === "failed") ? "error" :
       running === true ? "working" : running === false ? "ok" : "";
     text("activity",label,tone);
-    text("hint",running === true && phase === "confirming" ? "Revise a ação na barra." :
-      running === true && phase === "paused" ? "Retome pela barra." :
-      running === false && phase === "failed" ? "Confira os detalhes na barra." : "");
-    text("target",data?.ok ? targets.get(data.target) || "Não informado" : "Indisponível");
-    text("updated",data?.ok ? "Consulta às " + new Date().toLocaleTimeString("pt-BR") : "");
+    text("hint",running === true && phase === "confirming" ? "Review the action in the bar." :
+      running === true && phase === "paused" ? "Resume from the bar." :
+      running === false && phase === "failed" ? "Check details in the bar." : "");
+    text("target",data?.ok ? targets.get(data.target) || "Unknown" : "Unavailable");
+    text("updated",data?.ok ? "Checked at " + new Date().toLocaleTimeString("en-US") : "");
     text("mode", data?.ok && modes.get(data.mode) || "—");
     text("engine", data?.ok && engines.get(data.engine) || "—");
-    text("openLabel",data?.ok ? "Abrir painel" : "Abrir barra");
-    byId("open").title = data?.ok ? "Focar barra do bemtevi" : "Abrir barra do bemtevi";
+    text("openLabel",data?.ok ? "Open panel" : "Open bar");
+    byId("open").title = data?.ok ? "Focus Bemtevi bar" : "Open Bemtevi bar";
   }
   async function popup(args) {
     const result = await request("tools/call", { name:"bemtevi_popup", arguments:args });
@@ -282,7 +282,7 @@ time { font-variant-numeric:tabular-nums; font-size:12px }
     return value;
   }
   async function connect() {
-    text("link","Conectando…");
+    text("link","Connecting…");
     const result = await request("ui/initialize", {
       appInfo:{ name:"bemtevi", version:"__VERSION__" },
       appCapabilities:{}, protocolVersion:"2026-01-26"
@@ -292,7 +292,7 @@ time { font-variant-numeric:tabular-nums; font-size:12px }
     send({ method:"ui/notifications/initialized", params:{} });
     connected = true;
     lastHeight = undefined;
-    text("link","Conectado","ok");
+    text("link","Connected","ok");
     resize();
   }
   async function perform(action) {
@@ -307,34 +307,34 @@ time { font-variant-numeric:tabular-nums; font-size:12px }
       let note = "", failed = false;
       if (action === "show") {
         failed = !(await popup({ action: "show" })).ok;
-        note = failed ? "Não foi possível abrir a barra. Tente novamente." : "Abertura solicitada.";
+        note = failed ? "Could not open the bar. Try again." : "Open requested.";
       } else if (action === "new") {
         const reply = await popup({action:"new"});
         if (!reply.ok) {
           failed = true;
-          note = "Não foi possível iniciar a conversa. Confira a barra.";
+          note = "Could not start a conversation. Check the bar.";
         } else if (!(await popup({action:"show"})).ok) {
           failed = true;
-          note = "Nova conversa solicitada. Abra a barra para continuar.";
-        } else note = "Nova conversa solicitada.";
+          note = "New conversation requested. Open the bar to continue.";
+        } else note = "New conversation requested.";
       } else if (action === "stop") {
         failed = !(await popup({action:"stop"})).ok;
-        note = failed ? "Não foi possível parar. Confira a tarefa na barra." : "Parada solicitada.";
+        note = failed ? "Could not stop. Check the task in the bar." : "Stop requested.";
       }
       const data = await popup({action:"status"});
       snapshot(data);
       if (!failed && action === "stop" && running === true) {
         followUp = setTimeout(() => perform("status"), 1200);
       }
-      if (!data.ok && !failed) note = "Não detectei a barra. Abra para começar ou atualize o estado.";
+      if (!data.ok && !failed) note = "Bar unavailable. Open it or refresh the status.";
       text("notice",note,failed ? "error" : "");
     } catch {
       connected = false;
       snapshot(null);
-      text("link","Sem conexão","error");
-      text("notice",host === window ? "Abra este painel em um aplicativo compatível com MCP Apps." :
-        action === "status" ? "Não foi possível consultar a barra. Reconecte para atualizar." :
-        "A ação ficou sem confirmação. Reconecte para conferir o estado.","error");
+      text("link","Disconnected","error");
+      text("notice",host === window ? "Open this panel in a client that supports MCP Apps." :
+        action === "status" ? "Could not read the bar status. Reconnect to refresh." :
+        "Action unconfirmed. Reconnect to check its status.","error");
     } finally {
       busy = false;
       render();
