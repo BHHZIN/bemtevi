@@ -5,9 +5,10 @@ from __future__ import annotations
 import io
 import threading
 from concurrent.futures import Future
+from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from . import bar_ui, ui
 from .trace_io import local_path, read_source
@@ -44,7 +45,7 @@ def _worker(operation, *args):
         except Exception as exc:
             future.set_exception(exc)
 
-    threading.Thread(target=run, name="bemtevi-trace", daemon=operation is _convert).start()
+    threading.Thread(target=run, name="bemtevi-trace", daemon=operation is not _export).start()
     return future
 
 
@@ -59,18 +60,30 @@ def _viewport(size, viewport, zoom, center):
     return (left, top, min(w, left + sw), min(h, top + sh)), ratio
 
 
+@lru_cache(maxsize=4)
+def _mat(size, tile):
+    """Create the checkerboard once per viewport size, using a tiny tile grid."""
+    width, height = size
+    cols, rows = (width + tile - 1) // tile, (height + tile - 1) // tile
+    grid = Image.new("RGB", (cols, rows))
+    light, dark = (227, 231, 236), (248, 249, 251)
+    grid.putdata([dark if (x + y) % 2 else light for y in range(rows) for x in range(cols)])
+    return grid.resize((cols * tile, rows * tile), Image.Resampling.NEAREST).crop((0, 0, width, height))
+
+
 def _preview(image, width, height, tile, zoom=1, center=(0.5, 0.5)):
     """Use identical neutral mats for light and dark artwork, in every theme."""
     box, ratio = _viewport(image.size, (width, height), zoom, center)
     size = max(1, round((box[2] - box[0]) * ratio)), max(1, round((box[3] - box[1]) * ratio))
-    mat = Image.new("RGB", size, "#f8f9fb")
-    draw = ImageDraw.Draw(mat)
-    for y in range(0, size[1], tile):
-        for x in range((y // tile % 2) * tile, size[0], tile * 2):
-            draw.rectangle((x, y, x + tile - 1, y + tile - 1), fill="#e3e7ec")
+    mat = _mat(size, tile).copy()
     resized = image.resize(size, Image.Resampling.LANCZOS if ratio < 1 else Image.Resampling.NEAREST, box=box)
     mat.paste(resized, mask=resized.getchannel("A"))
     return mat
+
+
+def _render_previews(images, extent, tile, zoom, center):
+    """Pillow-only worker. Both sides use one immutable viewport snapshot."""
+    return tuple(_preview(image, *extent, tile, zoom, center) for image in images)
 
 
 def _values(result):
@@ -100,6 +113,9 @@ class TraceStudio:
         self.path = self.source = self.result = None
         self.previews = []
         self.photos = []
+        self.render_job = self.render_timer = None
+        self.rendered_key = None
+        self.closed = False
         self.mode = "spline"
         self.zoom = 1
         self.center = (0.5, 0.5)
@@ -113,18 +129,18 @@ class TraceStudio:
         title = T("Decalque", "Trace", "Calco")
         window.title(f"{title} · bemtevi")
         window.configure(bg=p["BG"])
-        scale = min(window.winfo_fpixels("1i") / 96, window.winfo_screenwidth() / 730,
-                    (window.winfo_screenheight() - 100) / 480)
+        scale = min(window.winfo_fpixels("1i") / 96, window.winfo_screenwidth() / 760,
+                    max(.5, (window.winfo_screenheight() - 100) / 550))
         def px(n):
             return max(1, round(n * scale))
 
-        window.geometry(f"{px(min(960, (window.winfo_screenwidth()-40)/scale))}x"
-                        f"{px(min(654, (window.winfo_screenheight()-100)/scale))}")
-        window.minsize(px(680), px(460))
+        window.geometry(f"{px(min(1000, (window.winfo_screenwidth()-40)/scale))}x"
+                        f"{px(min(680, (window.winfo_screenheight()-100)/scale))}")
+        window.minsize(px(700), px(475))
         self.tile = px(10)
-        font = ("Segoe UI", -px(14))
+        font = ("Segoe UI", -px(13))
         bold = (*font, "bold")
-        pad = px(20)
+        pad = px(24)
         body = tk.Frame(window, bg=p["BG"])
         body.pack(fill="both", expand=True, padx=pad, pady=pad)
         body.columnconfigure(0, weight=1)
@@ -138,29 +154,35 @@ class TraceStudio:
         def label(parent, text, color="FG", face=font, **kwargs):
             return tk.Label(parent, text=text, bg=parent["bg"], fg=p[color], font=face, **kwargs)
 
-        def button(parent, text, command):
+        def button(parent, text, command, primary=False):
             btn = tk.Button(parent, text=text, command=command, font=bold, relief="flat",
-                            borderwidth=0, highlightthickness=px(2), highlightcolor=p["FG"],
-                            highlightbackground=p["BG"], bg=p["PANEL2"], fg=p["FG"],
-                            activebackground=p["USER_BG"], activeforeground=p["FG"],
-                            disabledforeground=p["DIM"], takefocus=1, cursor="hand2", padx=px(13), pady=px(7))
-            btn.bind("<Return>", lambda _event: btn.invoke())
+                            borderwidth=0, highlightthickness=px(1), highlightcolor=p["ACCENT"],
+                            highlightbackground=parent["bg"], bg=p["ACCENT" if primary else "PANEL2"],
+                            fg=p["ACCENT_FG" if primary else "FG"],
+                            activebackground=bar_ui.mix(p["ACCENT"], p["BG"], .12) if primary else p["BAR_HOVER"],
+                            activeforeground=p["ACCENT_FG" if primary else "FG"],
+                            disabledforeground=p["DIM"], takefocus=1, cursor="hand2", padx=px(14), pady=px(8))
+            btn.bind("<Return>", lambda _event: btn.invoke() or "break")
             return btn
 
         header = row(0)
-        self.icon = ImageTk.PhotoImage(bar_ui.app_icon(px(38), p), master=window)
+        self.icon = ImageTk.PhotoImage(bar_ui.app_icon(px(42), p), master=window)
         window.iconphoto(False, self.icon)
-        label(header, "", image=self.icon).pack(side="left", padx=(0, px(8)))
-        label(header, title, face=("Segoe UI", -px(24), "bold")).pack(side="left")
-        label(header, "PNG  →  SVG", "DIM").pack(side="left", padx=px(12))
-        self.open_button = button(header, T("Abrir PNG", "Open PNG", "Abrir PNG") + "   Ctrl+O", self.choose)
+        label(header, "", image=self.icon).pack(side="left", padx=(0, px(12)))
+        heading = tk.Frame(header, bg=p["BG"])
+        heading.pack(side="left")
+        label(heading, title, face=("Segoe UI", -px(25), "bold")).pack(anchor="w")
+        label(heading, T("Imagem → vetor", "Image to vector", "Imagen a vector"), "DIM").pack(anchor="w")
+        self.open_button = button(header, T("Abrir PNG", "Open PNG", "Abrir PNG") + "   Ctrl+O", self.choose, primary=True)
         self.open_button.pack(side="right")
 
         toolbar = row(1)
+        mode_group = tk.Frame(toolbar, bg=p["PANEL"])
+        mode_group.pack(side="left")
         self.buttons = {}
         for mode, name in self.modes.items():
-            btn = button(toolbar, name, lambda m=mode: self.select(m))
-            btn.pack(side="left", padx=(0, px(3)))
+            btn = button(mode_group, name, lambda m=mode: self.select(m))
+            btn.pack(side="left", padx=px(3), pady=px(3))
             self.buttons[mode] = btn
         self.zoom_in = button(toolbar, "+", lambda: self._zoom(2))
         self.fit = button(toolbar, "1×", lambda: self._zoom(0))
@@ -172,6 +194,7 @@ class TraceStudio:
         panels = row(2)
         panels.rowconfigure(0, weight=1)
         self.canvases = []
+        self.canvas_items = []
         self.details = []
         for i, name in enumerate((T("Original", "Original", "Original"), T("Resultado", "Result", "Resultado"))):
             panels.columnconfigure(i, weight=1, uniform="preview")
@@ -183,8 +206,11 @@ class TraceStudio:
             detail = label(line, "", "DIM", anchor="e", width=1)
             detail.pack(side="right", fill="x", expand=True)
             self.details.append(detail)
-            canvas = tk.Canvas(card, bg=p["PANEL2"], highlightthickness=0, width=1, height=1)
+            canvas = tk.Canvas(card, bg=p["BG"], highlightthickness=0, width=1, height=1)
             canvas.pack(fill="both", expand=True, padx=px(12), pady=(0, px(12)))
+            picture = canvas.create_image(0, 0, state="hidden")
+            placeholder = canvas.create_text(0, 0, text="", font=font, fill=p["DIM"])
+            self.canvas_items.append((picture, placeholder))
             canvas.bind("<Configure>", self._resize)
             canvas.bind("<MouseWheel>", lambda e: self._zoom(2 if e.delta > 0 else .5, e))
             canvas.bind("<Button-4>", lambda e: self._zoom(2, e))
@@ -194,19 +220,21 @@ class TraceStudio:
             canvas.bind("<Double-1>", lambda _: self._zoom(0))
             self.canvases.append(canvas)
 
-        metrics = row(3, "PANEL")
+        metrics = row(3)
         self.numbers = []
         for i, name in enumerate((T("Caminhos", "Paths", "Trazados"), T("Silhueta", "Silhouette", "Silueta"),
                                   T("Pixels iguais · PNG", "Equal pixels · PNG", "Píxeles iguales · PNG"),
                                   T("Erro de cor", "Color error", "Error de color"))):
             metrics.columnconfigure(i, weight=1, uniform="metric")
-            label(metrics, name, "DIM").grid(row=0, column=i, pady=(px(9), 0))
-            value = label(metrics, "—", face=("Segoe UI", -px(19), "bold"))
-            value.grid(row=1, column=i, pady=(0, px(9)))
+            stat = tk.Frame(metrics, bg=p["PANEL"], highlightthickness=1, highlightbackground=p["BORDER"])
+            stat.grid(row=0, column=i, sticky="ew", padx=(0, px(8) if i < 3 else 0))
+            label(stat, name, "DIM").pack(anchor="w", padx=px(10), pady=(px(8), 0))
+            value = label(stat, "—", face=("Segoe UI", -px(21), "bold"))
+            value.pack(anchor="w", padx=px(10), pady=(0, px(8)))
             self.numbers.append(value)
 
         footer = row(4)
-        self.save_button = button(footer, T("Salvar", "Save", "Guardar") + "   Ctrl+S", self.save)
+        self.save_button = button(footer, T("Salvar", "Save", "Guardar") + "   Ctrl+S", self.save, primary=True)
         self.save_button.pack(side="right")
         self.status = label(footer, "", "DIM", anchor="w", justify="left", width=1, height=2)
         self.status.pack(side="left", fill="x", expand=True, padx=(0, px(10)))
@@ -221,16 +249,38 @@ class TraceStudio:
             window.bind(f"<Control-Key-{index}>", lambda _, m=mode: self.select(m))
         window.bind("<Escape>", lambda _: self.close())
         window.protocol("WM_DELETE_WINDOW", self.close)
+        window.bind("<Destroy>", self._destroyed, add="+")
         self._refresh()
         self._hint()
         ui.rounded_window(window, dark_titlebar=theme != "daylight")
         if initial is not None:
             self.load(Path(initial))
 
-    def close(self):
-        for timer in (self.timer, self.resize_timer):
+    def _destroyed(self, event):
+        if event.widget is self.window:
+            self._cleanup()
+
+    def _cleanup(self):
+        from tkinter import TclError
+
+        if self.closed:
+            return
+        self.closed = True
+        for name in ("timer", "resize_timer", "render_timer"):
+            timer = getattr(self, name)
             if timer:
-                self.window.after_cancel(timer)
+                try:
+                    self.window.after_cancel(timer)
+                except TclError:
+                    pass
+            setattr(self, name, None)
+        self.photos.clear()
+        self.render_job = None
+
+    def close(self):
+        if self.closed:
+            return
+        self._cleanup()
         self.window.destroy()
 
     def _extent(self):
@@ -240,15 +290,17 @@ class TraceStudio:
     def _position(self, center):
         w, h = self.previews[0].size
         box, _ = _viewport((w, h), self._extent(), self.zoom, center)
-        self.center = ((box[0] + box[2]) / (2*w), (box[1] + box[3]) / (2*h))
-        if not self.resize_timer:
-            self.resize_timer = self.window.after(16, self._paint)
+        center = ((box[0] + box[2]) / (2*w), (box[1] + box[3]) / (2*h))
+        self.center = center
+        self._schedule_paint()
 
     def _zoom(self, factor, event=None):
         if not self.previews or self.busy:
             return
         old = self.zoom
         self.zoom = max(1, min(16, old * factor))
+        if self.zoom == old and factor:
+            return
         self.anchor = None
         x, y = self.center
         if event and self.zoom > 1:
@@ -283,27 +335,68 @@ class TraceStudio:
             canvas.configure(cursor="fleur" if enabled and self.zoom > 1 else "")
 
     def _resize(self, _event):
-        if self.resize_timer:
-            self.window.after_cancel(self.resize_timer)
-        self.resize_timer = self.window.after(60, self._paint)
+        self._schedule_paint()
+
+    def _schedule_paint(self):
+        if not self.closed and self.resize_timer is None:
+            self.resize_timer = self.window.after(16, self._paint)
+
+    def _render_key(self):
+        return tuple(map(id, self.previews)), self._extent(), self.zoom, self.center
+
+    def _layout_pictures(self):
+        for canvas, (picture, placeholder) in zip(self.canvases, self.canvas_items, strict=True):
+            center = canvas.winfo_width() // 2, canvas.winfo_height() // 2
+            canvas.coords(picture, *center)
+            canvas.coords(placeholder, *center)
 
     def _paint(self):
+        self.resize_timer = None
+        if self.closed:
+            return
+        self._layout_pictures()
+        if not self.previews:
+            self.rendered_key = None
+            self.photos.clear()
+            for i, (canvas, (picture, placeholder)) in enumerate(zip(self.canvases, self.canvas_items, strict=True)):
+                message = self.modes[self.mode] if i else T("Abra um PNG", "Open a PNG", "Abre un PNG")
+                canvas.itemconfigure(picture, image="", state="hidden")
+                canvas.itemconfigure(placeholder, text=message, state="normal")
+            return
+        key = self._render_key()
+        if key == self.rendered_key or self.render_job is not None:
+            return
+        # Keep the current pair visible while preparing the next frame. One job
+        # can be in flight; a fast resize/pan simply updates the desired key.
+        self.render_job = (key, _worker(_render_previews, tuple(self.previews), key[1], self.tile, self.zoom, self.center))
+        self.render_timer = self.window.after(16, self._poll_render)
+
+    def _poll_render(self):
         from PIL import ImageTk
 
-        self.resize_timer = None
-        self.photos.clear()
-        width, height = self._extent()
-        for i, canvas in enumerate(self.canvases):
-            canvas.delete("all")
-            w, h = canvas.winfo_width(), canvas.winfo_height()
-            if self.previews:
-                mat = _preview(self.previews[i], width, height, self.tile, self.zoom, self.center)
-                photo = ImageTk.PhotoImage(mat, master=self.window)
-                self.photos.append(photo)
-                canvas.create_image(w//2, h//2, image=photo)
-            else:
-                message = self.modes[self.mode] if i else T("Abra um PNG", "Open a PNG", "Abre un PNG")
-                canvas.create_text(w//2, h//2, text=message, font=self.status["font"], fill=self.pal["DIM"])
+        self.render_timer = None
+        if self.closed or self.render_job is None:
+            return
+        key, job = self.render_job
+        if not job.done():
+            self.render_timer = self.window.after(16, self._poll_render)
+            return
+        self.render_job = None
+        if self.previews and key == self._render_key():
+            try:
+                photos = [ImageTk.PhotoImage(image, master=self.window) for image in job.result()]
+            except Exception:
+                self.status.configure(text=T("Falha na prévia.", "Preview failed.", "Error en la vista previa."),
+                                      fg=self.pal["ERR"])
+                return
+            for canvas, (picture, placeholder), photo in zip(self.canvases, self.canvas_items, photos, strict=True):
+                canvas.itemconfigure(picture, image=photo, state="normal")
+                canvas.itemconfigure(placeholder, state="hidden")
+            self.photos = photos
+            self.rendered_key = key
+            self._layout_pictures()
+        elif self.previews:
+            self._schedule_paint()
 
     def _hint(self):
         self.status.configure(fg=self.pal["DIM"], text=T(
@@ -315,12 +408,15 @@ class TraceStudio:
         p = self.pal
         self._zoom_controls()
         state = "disabled" if self.busy else "normal"
+        # Keep the current source and export state explicit while a conversion runs.
         self.open_button.configure(state=state)
         for mode, btn in self.buttons.items():
             selected = mode == self.mode
             btn.configure(state=state, bg=p["USER_BG" if selected else "PANEL2"],
                           fg=p["ACCENT" if selected else "FG"],
-                          highlightbackground=p["ACCENT" if selected else "BG"])
+                          activebackground=p["USER_BG" if selected else "BAR_HOVER"],
+                          activeforeground=p["ACCENT" if selected else "FG"],
+                          highlightbackground=p["ACCENT" if selected else "PANEL"])
         enabled = self.result is not None and not self.busy
         self.save_button.configure(state="normal" if enabled else "disabled",
                                    bg=p["ACCENT" if enabled else "PANEL2"], fg=p["ACCENT_FG"])
@@ -378,8 +474,10 @@ class TraceStudio:
         future = _worker(operation, *args)
 
         def poll():
+            if self.closed:
+                return
             if not future.done():
-                self.timer = self.window.after(50, poll)
+                self.timer = self.window.after(30, poll)
                 return
             self.timer = None
             self.busy = False
@@ -416,7 +514,7 @@ class TraceStudio:
             self._refresh()
             self.status.configure(text=message, fg=self.pal[color])
 
-        self.timer = self.window.after(50, poll)
+        self.timer = self.window.after(30, poll)
 
 
 def open_trace_window(parent=None, *, initial: Path | None = None):

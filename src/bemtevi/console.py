@@ -9,9 +9,12 @@ from __future__ import annotations
 import os
 import sys
 import threading
+from collections import OrderedDict
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
 
+from . import ui
 from .config import Config
 from .core.history import (
     STATE_ICONS,
@@ -42,6 +45,95 @@ GREEN = "#38d66b"
 GREEN_FG = "#06210f"
 
 
+def _read_thumbnail(path: Path, size: tuple[int, int]):
+    from PIL import Image
+
+    with Image.open(path) as image:
+        return image.convert("RGB").resize(size, Image.Resampling.LANCZOS)
+
+
+def _background(operation, *args):
+    """Read local history and images without invoking Tk from a worker."""
+    job = Future()
+
+    def run():
+        try:
+            job.set_result(operation(*args))
+        except Exception as exc:
+            job.set_exception(exc)
+
+    threading.Thread(target=run, name="bemtevi-history-reader", daemon=True).start()
+    return job
+
+
+def _sync_history_rows(tree, rows):
+    """Update only changed rows. Indices remain compatible with the selection handler."""
+    current = set(tree.get_children())
+    wanted = {str(index) for index in range(len(rows))}
+    for iid in current:
+        if iid not in wanted:
+            tree.delete(iid)
+    for index, (values, tags) in enumerate(rows):
+        iid = str(index)
+        if iid not in current:
+            tree.insert("", "end", iid=iid, values=values, tags=tags)
+            continue
+        item = tree.item(iid)
+        if tuple(map(str, item["values"])) != tuple(map(str, values)) or tuple(item["tags"]) != tags:
+            tree.item(iid, values=values, tags=tags)
+
+
+def _display_status(status):
+    values = {
+        "done": T("concluído", "Completed", "Completado"),
+        "failed": T("falhou", "Failed", "Falló"),
+        "stopped": T("parado", "Stopped", "Detenido"),
+        "running": T("rodando", "Running", "En ejecución"),
+        "pending": T("pendente", "Pending", "Pendiente"),
+        "ok": "OK", "dry-run": T("Simulação", "Dry run", "Simulación"),
+        "falhou": T("falhou", "Failed", "Falló"),
+        "negado": T("negado", "Denied", "Denegado"),
+        "info": T("informação", "Info", "Información"),
+    }
+    return values.get(status, STATUS_LABELS.get(status, str(status or "—")))
+
+
+def _display_step(step):
+    """Preserve the original journal, translating only generated descriptions."""
+    if ui.language() == "pt":
+        return str(step.get("title", ""))
+    kind, args, target = step.get("kind"), step.get("args") or {}, step.get("target") or {}
+    label = target.get("label")
+    suffix = f' · "{str(label)[:44]}"' if label else ""
+    verbs = {
+        "click": T("Clicou", "Clicked", "Hizo clic"), "double": T("Clique duplo", "Double-clicked", "Doble clic"),
+        "right": T("Clique direito", "Right-clicked", "Clic derecho"), "type": T("Digitou", "Typed", "Escribió"),
+        "press": T("Pressionou", "Pressed", "Pulsó"), "drag": T("Arrastou", "Dragged", "Arrastró"),
+        "scroll": T("Rolou", "Scrolled", "Se desplazó"), "move": T("Moveu", "Moved pointer", "Movió el cursor"),
+        "open": T("Abriu", "Opened", "Abrió"), "focus": T("Focou", "Focused", "Enfocó"),
+        "wait": T("Aguardou", "Waited", "Esperó"), "say": T("Falou", "Said", "Dijo"),
+        "callout": T("Anotou", "Annotated", "Anotó"), "point": T("Apontou", "Pointed", "Señaló"),
+        "circle": T("Circulou", "Circled", "Encerró"), "highlight": T("Destacou", "Highlighted", "Destacó"),
+        "clear": T("Limpou as anotações", "Cleared annotations", "Borró las anotaciones"),
+        "replan": T("Replanejou", "Replanned after screen change", "Replanificó tras cambio de pantalla"),
+        "error": T("Erro", "Error", "Error"), "done": T("Concluído", "Completed", "Completado"),
+        "fail": T("Falhou", "Failed", "Falló"), "stop": T("Parado", "Stopped", "Detenido"),
+    }
+    if kind == "wait":
+        suffix = f" {int(args.get('ms', step.get('ms', 0)) or 0)} ms"
+    elif kind == "press":
+        suffix = " " + str(args.get("keys", ""))[:44]
+    elif kind in ("say", "callout", "done", "fail", "stop"):
+        suffix = " · " + str(args.get("text") or "")[:70] if args.get("text") else suffix
+    elif kind in ("open", "focus"):
+        name = args.get("target") if kind == "open" else args.get("title")
+        suffix = f' · "{str(name)[:44]}"' if name else suffix
+    elif kind == "type":
+        # Typed data may intentionally be absent in the journal.
+        suffix = T(" (texto omitido)", " (text omitted)", " (texto omitido)") if "text" not in args else suffix
+    return verbs[kind] + suffix if kind in verbs else str(step.get("title") or kind or "")
+
+
 class ConsoleApp:
     def __init__(self, *, base_dir: Path | None = None, initial_run: str | None = None, initial_search: str = ""):
         import tkinter as tk
@@ -60,6 +152,14 @@ class ConsoleApp:
         self.selected_step: dict[str, Any] | None = None
         self.runs: list[dict[str, Any]] = []
         self._visible_runs: list[dict[str, Any]] = []
+        self._closed = False
+        self._history_future = self._history_timer = self._search_job = None
+        self._pending_select_id = None
+        self._applied_query = None
+        self._preview_job = self._thumbnail_job = self._thumbnail_timer = None
+        self._thumbnail_request = None
+        self._thumbnail_cache = OrderedDict()
+        self._thumbnail_epoch = 0
 
         from tkinter import ttk
 
@@ -74,21 +174,27 @@ class ConsoleApp:
         root = create_root()
         self.root = root
         root.title("bemtevi Console")
-        width = max(820, min(1240, root.winfo_screenwidth() - 24))
-        height = max(390, min(780, root.winfo_screenheight() - 100))
+        scale = min(root.winfo_fpixels("1i") / 96, root.winfo_screenwidth() / 960,
+                    max(.5, (root.winfo_screenheight() - 105) / 580))
+        width = min(round(1260 * scale), root.winfo_screenwidth() - 24)
+        height = min(round(780 * scale), root.winfo_screenheight() - 100)
         root.geometry(f"{width}x{height}")
-        root.minsize(820, 390)
+        root.minsize(round(850 * scale), round(440 * scale))
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self._close)
 
         # ---------------- header
-        header = tk.Frame(root, bg=BG, padx=14, pady=10)
+        header = tk.Frame(root, bg=BG, padx=18, pady=14)
         header.pack(fill="x")
         self.brand_icon = ImageTk.PhotoImage(app_icon(root.winfo_pixels("26p"), pal), master=root)
         root.iconphoto(False, self.brand_icon)
         tk.Label(header, image=self.brand_icon, bg=BG).pack(side="left")
-        tk.Label(header, text="bemtevi", bg=BG, fg=FG, font=("Segoe UI", 15, "bold")).pack(side="left", padx=8)
-        tk.Label(header, text=T("Console", "Console", "Consola"), bg=BG, fg=DIM, font=("Segoe UI", 11)).pack(side="left")
+        heading = tk.Frame(header, bg=BG)
+        heading.pack(side="left", padx=10)
+        tk.Label(heading, text=T("Histórico de tarefas", "Task history", "Historial de tareas"), bg=BG, fg=FG,
+                 font=("Segoe UI", 15, "bold")).pack(anchor="w")
+        tk.Label(heading, text=T("Reveja suas tarefas locais", "Review local tasks", "Revisa las tareas locales"),
+                 bg=BG, fg=DIM, font=("Segoe UI", 9)).pack(anchor="w")
         self.search_var = tk.StringVar(value=initial_search)
         right = tk.Frame(header, bg=BG)
         right.pack(side="right")
@@ -98,42 +204,46 @@ class ConsoleApp:
             font=("Segoe UI", 10), width=22, highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACCENT,
         )
         self.search_entry.pack(side="left", ipady=4, padx=(0, 8))
-        self.search_entry.bind("<KeyRelease>", lambda _e: self._apply_search())
-        tk.Button(
+        self.search_entry.bind("<KeyRelease>", self._schedule_search)
+        self.search_entry.bind("<Return>", lambda _: self._search_now() or "break")
+        self.refresh_btn = tk.Button(
             right, text=T("Atualizar", "Refresh", "Actualizar"), command=self.refresh, bg=PANEL2, fg=FG, relief="flat", bd=0,
-            activebackground=BORDER, activeforeground=FG, font=("Segoe UI", 9), padx=10, pady=4, cursor="hand2",
-        ).pack(side="left")
+            activebackground=BORDER, activeforeground=FG, font=("Segoe UI", 10, "bold"), padx=14, pady=7,
+            cursor="hand2", takefocus=1, highlightthickness=1, highlightbackground=BG, highlightcolor=ACCENT,
+        )
+        self.refresh_btn.bind("<Return>", lambda _: self.refresh_btn.invoke() or "break")
+        self.refresh_btn.pack(side="left")
 
         # ---------------- body
         body = tk.Frame(root, bg=BG)
-        body.pack(fill="both", expand=True, padx=12, pady=(0, 8))
+        body.pack(fill="both", expand=True, padx=18, pady=(0, 10))
         body.grid_rowconfigure(0, weight=1)
-        for index, weight in enumerate((30, 31, 39)):
+        for index, weight in enumerate((28, 31, 41)):
             body.grid_columnconfigure(index, weight=weight, uniform="columns")
 
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure("Treeview", fieldbackground=PANEL, background=PANEL, foreground=FG, borderwidth=1,
                         lightcolor=PANEL, darkcolor=PANEL, bordercolor=PANEL,
-                        font=("Segoe UI", 10), rowheight=root.winfo_pixels("27p"))
-        style.map("Treeview", background=[("selected", PANEL2)], foreground=[("selected", ACCENT)],
+                        font=("Segoe UI", 10), rowheight=root.winfo_pixels("30p"))
+        style.map("Treeview", background=[("selected", pal["USER_BG"])], foreground=[("selected", FG)],
                   bordercolor=[("focus", ACCENT), ("!focus", PANEL)])
-        style.configure("Vertical.TScrollbar", background=PANEL2, troughcolor=PANEL, arrowcolor=DIM,
+        style.configure("Vertical.TScrollbar", background=BORDER, troughcolor=PANEL, arrowcolor=DIM,
                         bordercolor=PANEL, lightcolor=PANEL2, darkcolor=PANEL2, arrowsize=10)
         style.map("Vertical.TScrollbar", background=[("active", BORDER)])
 
         # ---- runs column
         left = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-        head_l = tk.Frame(left, bg=PANEL, padx=10, pady=8)
+        head_l = tk.Frame(left, bg=PANEL, padx=14, pady=12)
         head_l.pack(fill="x")
         tk.Label(head_l, text=T("Histórico", "History", "Historial"), bg=PANEL, fg=FG, font=("Segoe UI", 10, "bold")).pack(side="left")
         self.count_lbl = tk.Label(head_l, text="", bg=PANEL, fg=DIM, font=("Segoe UI", 8))
         self.count_lbl.pack(side="right")
         self.interrupted_only = tk.BooleanVar(value=False)
         tk.Checkbutton(
-            left, text=T("Só tarefas que posso retomar", "Only resumable tasks", "Solo tareas reanudables"), variable=self.interrupted_only, command=self._apply_search,
-            bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL, activeforeground=ACCENT,
+            left, text=T("Só tarefas que posso retomar", "Only resumable tasks", "Solo tareas reanudables"), variable=self.interrupted_only, command=self._search_now,
+            bg=PANEL, fg=DIM, selectcolor=PANEL2, activebackground=PANEL, activeforeground=ACCENT,
             anchor="w", font=("Segoe UI", 9),
         ).pack(fill="x", padx=6, pady=(0, 6))
         self.runs_lb = ttk.Treeview(
@@ -150,7 +260,7 @@ class ConsoleApp:
         # ---- steps column
         mid = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
         mid.grid(row=0, column=1, sticky="nsew", padx=(0, 8))
-        head_m = tk.Frame(mid, bg=PANEL, padx=10, pady=8)
+        head_m = tk.Frame(mid, bg=PANEL, padx=14, pady=12)
         head_m.pack(fill="x")
         tk.Label(head_m, text=T("Passos", "Steps", "Pasos"), bg=PANEL, fg=FG, font=("Segoe UI", 10, "bold")).pack(side="left")
         self.steps_title = tk.Label(head_m, text="", bg=PANEL, fg=DIM, font=("Segoe UI", 8))
@@ -161,10 +271,12 @@ class ConsoleApp:
         self.run_meta.pack(fill="x")
         self.resume_btn = tk.Button(
             mid, text=T("Preparar retomada…", "Prepare to resume…", "Preparar reanudación…"), command=self._review_resume, bg=ACCENT, fg=ACCENT_FG,
-            disabledforeground=DIM, pady=5,
-            relief="flat", activebackground=BORDER, activeforeground=FG, font=("Segoe UI", 9, "bold"),
+            disabledforeground=DIM, pady=7, bd=0, takefocus=1,
+            highlightthickness=1, highlightbackground=PANEL, highlightcolor=ACCENT,
+            relief="flat", activebackground=ACCENT, activeforeground=ACCENT_FG, font=("Segoe UI", 10, "bold"),
         )
-        self.resume_btn.pack(fill="x", padx=10, pady=6)
+        self.resume_btn.bind("<Return>", lambda _: self.resume_btn.invoke() or "break")
+        self.resume_btn.pack(fill="x", padx=14, pady=8)
         self.steps_lb = ttk.Treeview(
             mid, columns=("index", "title"), show="", selectmode="browse", takefocus=True, height=1,
         )
@@ -179,17 +291,17 @@ class ConsoleApp:
         # ---- preview column
         rightp = tk.Frame(body, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
         rightp.grid(row=0, column=2, sticky="nsew")
-        head_r = tk.Frame(rightp, bg=PANEL, padx=10, pady=8)
+        head_r = tk.Frame(rightp, bg=PANEL, padx=14, pady=12)
         head_r.pack(fill="x")
         tk.Label(head_r, text=T("Prévia", "Preview", "Vista previa"), bg=PANEL, fg=FG, font=("Segoe UI", 10, "bold")).pack(side="left")
         self.step_meta = tk.Label(head_r, text="", bg=PANEL, fg=DIM, font=("Segoe UI", 8))
         self.step_meta.pack(side="right")
         self.canvas = tk.Canvas(rightp, bg=BG, highlightthickness=0, height=1, bd=0)
         self.canvas.pack(fill="both", expand=True, padx=8, pady=(0, 6))
-        self.canvas.bind("<Configure>", lambda _e: self._draw_preview())
+        self.canvas.bind("<Configure>", self._schedule_preview)
         self.detail = tk.Text(
             rightp, height=5 if height < 560 else 8, bg=PANEL, fg=FG, font=("Segoe UI", 9), spacing3=4, wrap="word", bd=0, highlightthickness=0,
-            padx=10, pady=6, insertbackground=FG, selectbackground="#33415c",
+            padx=10, pady=8, insertbackground=FG, selectbackground=pal["USER_BG"],
         )
         self.detail.pack(fill="x", padx=8)
         self.detail.configure(state="disabled")
@@ -206,8 +318,10 @@ class ConsoleApp:
         for text, cmd, tip in btns:
             b = tk.Button(
                 ctrl, text=text, command=cmd, bg=PANEL2, fg=FG, relief="flat", bd=0, activebackground=BORDER,
-                activeforeground=ACCENT, font=("Segoe UI", 9, "bold"), padx=10, pady=4, cursor="hand2",
+                activeforeground=ACCENT, font=("Segoe UI", 10, "bold"), padx=12, pady=6, cursor="hand2",
+                takefocus=1, highlightthickness=1, highlightbackground=PANEL, highlightcolor=ACCENT,
             )
+            b.bind("<Return>", lambda _, button=b: button.invoke() or "break")
             b.pack(side="left", padx=(0, 6))
             if text == self.play_text:
                 self.play_btn = b
@@ -221,8 +335,10 @@ class ConsoleApp:
         ):
             b = tk.Button(
                 tools, text=text, command=cmd, bg=PANEL, fg=DIM, relief="flat", bd=0, activebackground=PANEL2,
-                activeforeground=FG, font=("Segoe UI", 8), padx=8, pady=4, cursor="hand2",
+                activeforeground=FG, font=("Segoe UI", 9), padx=8, pady=5, cursor="hand2",
+                takefocus=1, highlightthickness=1, highlightbackground=PANEL, highlightcolor=ACCENT,
             )
+            b.bind("<Return>", lambda _, button=b: button.invoke() or "break")
             b.pack(side="right", padx=(6, 0))
         self.empty = tk.Frame(body, bg=PANEL)
         center = tk.Frame(self.empty, bg=PANEL)
@@ -251,6 +367,7 @@ class ConsoleApp:
             target.bind("<Left>", lambda e: self._step_by(-1) or "break")
             target.bind("<Right>", lambda e: self._step_by(1) or "break")
             target.bind("<space>", lambda e: self._toggle_play() or "break")
+        ui.rounded_window(root, dark_titlebar=str(cfg.get("ui.theme", "midnight")) != "daylight")
         self.refresh(select_id=initial_run)
 
     def _focus_search(self, event=None):
@@ -300,28 +417,28 @@ class ConsoleApp:
     def _copy_log(self) -> None:
         run = self.current_run
         if not run:
-            self._flash("nenhuma execução selecionada", ok=False)
+            self._flash(T("Nenhuma execução selecionada.", "No run selected.", "Ninguna ejecución seleccionada."), ok=False)
             return
         from .core.history import format_run_text
 
-        self._copy_text(format_run_text(run), "log copiado para a área de transferência")
+        self._copy_text(format_run_text(run), T("Log copiado.", "Log copied.", "Registro copiado."))
 
     def _copy_jsonl(self) -> None:
         run = self.current_run
         if not run:
-            self._flash("nenhuma execução selecionada", ok=False)
+            self._flash(T("Nenhuma execução selecionada.", "No run selected.", "Ninguna ejecución seleccionada."), ok=False)
             return
         try:
             text = (Path(run["dir"]) / "events.jsonl").read_text(encoding="utf-8")
         except Exception as exc:
             self._flash(f"sem events.jsonl: {exc}", ok=False)
             return
-        self._copy_text(text, "JSONL copiado para a área de transferência")
+        self._copy_text(text, T("JSONL copiado.", "JSONL copied.", "JSONL copiado."))
 
     def _open_folder(self) -> None:
         run = self.current_run
         if not run:
-            self._flash("nenhuma execução selecionada", ok=False)
+            self._flash(T("Nenhuma execução selecionada.", "No run selected.", "Ninguna ejecución seleccionada."), ok=False)
             return
         try:
             folder = str(Path(run["dir"]))
@@ -331,26 +448,77 @@ class ConsoleApp:
                 import subprocess
 
                 subprocess.Popen(["xdg-open", folder])
-            self._flash("pasta aberta")
+            self._flash(T("Pasta aberta.", "Folder opened.", "Carpeta abierta."))
         except Exception as exc:
             self._flash(f"não consegui abrir a pasta: {exc}", ok=False)
 
     def _close(self) -> None:
+        self._closed = True
         self._stop_play()
-        if self._flash_job is not None:
-            try:
-                self.root.after_cancel(self._flash_job)
-            except Exception:
-                pass
-            self._flash_job = None
+        for name in ("_flash_job", "_history_timer", "_search_job", "_preview_job", "_thumbnail_timer"):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                try:
+                    self.root.after_cancel(timer)
+                except Exception:
+                    pass
+                setattr(self, name, None)
+        self._thumbnail_cache.clear()
+        self._preview_photo = None
         try:
             self.root.destroy()
         except Exception:
             pass
 
     def refresh(self, select_id: str | None = None) -> None:
-        self.runs = list_run_history(self.base_dir)
-        self._apply_search(select_id=select_id)
+        if self._closed:
+            return
+        if select_id is not None:
+            self._pending_select_id = select_id
+        if self._history_future is not None:
+            return
+        self._history_future = _background(list_run_history, self.base_dir)
+        self.refresh_btn.configure(state="disabled")
+        if not self.runs:
+            self.empty_title.configure(text=T("Carregando histórico", "Loading history", "Cargando historial"))
+            self.empty_hint.configure(text=T("Lendo tarefas locais…", "Reading local tasks…", "Leyendo tareas locales…"))
+            self.empty_action.configure(text=T("Carregando…", "Loading…", "Cargando…"), state="disabled")
+            self.empty.place(x=0, y=0, relwidth=1, relheight=1)
+        self._history_timer = self.root.after(25, self._history_ready)
+
+    def _history_ready(self):
+        self._history_timer = None
+        if self._closed or self._history_future is None:
+            return
+        if not self._history_future.done():
+            self._history_timer = self.root.after(25, self._history_ready)
+            return
+        future, self._history_future = self._history_future, None
+        self.refresh_btn.configure(state="normal")
+        self.empty_action.configure(state="normal")
+        select_id, self._pending_select_id = self._pending_select_id, None
+        try:
+            self.runs = future.result()
+        except Exception:
+            self._apply_search(select_id=select_id)
+            self._flash(T("Falha ao ler o histórico.", "Could not read history.", "No se pudo leer el historial."), ok=False)
+        else:
+            self._thumbnail_epoch += 1
+            self._thumbnail_cache.clear()
+            self._apply_search(select_id=select_id)
+
+    def _schedule_search(self, event=None):
+        if event and event.keysym in {"Return", "Escape", "Tab", "Left", "Right"}:
+            return
+        if self._search_job is not None:
+            self.root.after_cancel(self._search_job)
+        self._search_job = self.root.after(135, self._search_now)
+
+    def _search_now(self):
+        if self._search_job is not None:
+            self.root.after_cancel(self._search_job)
+            self._search_job = None
+        self._apply_search()
 
     def _apply_search(self, select_id: str | None = None) -> None:
         q = self.search_var.get().strip()
@@ -361,27 +529,29 @@ class ConsoleApp:
         self._suppress = True
         try:
             self._visible_runs = visible
-            self.runs_lb.delete(*self.runs_lb.get_children())
-            for i, r in enumerate(visible):
+            rows = []
+            for r in visible:
                 stamp = str(r.get("started_at") or "")
                 when = f"{stamp[8:10]}/{stamp[5:7]} {stamp[11:16]}" if "T" in stamp else "—"
                 icon = {"done": "✓", "stopped": "■", "failed": "✗"}.get(r["status"], "…")
                 goal = " ".join(str(r.get("goal") or r["label"]).split())
-                self.runs_lb.insert("", "end", iid=str(i), values=(f"{icon}  {when}", goal), tags=(r["status"],))
+                rows.append(((f"{icon}  {when}", goal), (r["status"],)))
+            _sync_history_rows(self.runs_lb, rows)
             for tag, color in (("failed", ERR), ("stopped", WARN), ("done", FG)):
                 self.runs_lb.tag_configure(tag, foreground=color)
             idx = next((i for i, r in enumerate(visible) if r["id"] == target_id), 0 if visible else None)
             if idx is not None:
-                self.runs_lb.selection_set(idx)
-                self.runs_lb.focus(idx)
-                self.runs_lb.see(idx)
+                if tuple(self.runs_lb.selection()) != (str(idx),):
+                    self.runs_lb.selection_set(idx)
+                    self.runs_lb.focus(idx)
+                    self.runs_lb.see(idx)
             self.count_lbl.configure(text=f"{len(visible)} / {len(self.runs)}")
         finally:
             self._suppress = False
-        if idx is None:
-            self._select_run(None)
-        else:
-            self._select_run(visible[idx])
+        chosen = visible[idx] if idx is not None else None
+        if chosen is not self.current_run or q != getattr(self, "_applied_query", None):
+            self._applied_query = q
+            self._select_run(chosen)
 
     def _on_run_select(self, _event=None) -> None:
         if self._suppress:
@@ -396,6 +566,7 @@ class ConsoleApp:
 
     def _select_run(self, run: dict[str, Any] | None) -> None:
         self._stop_play()
+        previous = self.selected_step if run and self.current_run and run.get("id") == self.current_run.get("id") else None
         self.current_run = run
         eligible = can_resume(run)
         self.resume_btn.configure(state="normal" if eligible else "disabled", bg=ACCENT if eligible else PANEL2)
@@ -431,27 +602,29 @@ class ConsoleApp:
         self.current_steps = steps
         self._suppress = True
         try:
-            self.steps_lb.delete(*self.steps_lb.get_children())
-            for i, step in enumerate(steps):
+            rows = []
+            for step in steps:
                 icon = STATE_ICONS.get(step["state"], "•")
-                self.steps_lb.insert("", "end", iid=str(i), values=(f"{step['i']:02}   {icon}", step["title"]),
-                                     tags=(step["state"],))
+                rows.append(((f"{step['i']:02}   {icon}", _display_step(step)), (step["state"],)))
+            _sync_history_rows(self.steps_lb, rows)
             for tag, color in (("falhou", ERR), ("negado", WARN), ("info", DIM)):
                 self.steps_lb.tag_configure(tag, foreground=color)
             self.steps_title.configure(text=f"{len(steps)} / {len(run['steps'])}" if q else str(len(steps)))
             self.run_meta.configure(
                 text=(
-                    f"{STATUS_LABELS.get(str(run.get('status')), run.get('status'))} · {run.get('mode', '?')} · "
+                    f"{_display_status(str(run.get('status')))} · {run.get('mode', '?')} · "
                     f"{run.get('planner', '?')}\n{run.get('goal', '')[:110]}"
                 )
             )
-            if steps:
-                self.steps_lb.selection_set(0)
-                self.steps_lb.focus(0)
+            idx = next((i for i, step in enumerate(steps) if previous and step.get("i") == previous.get("i")), 0)
+            if steps and tuple(self.steps_lb.selection()) != (str(idx),):
+                self.steps_lb.selection_set(idx)
+                self.steps_lb.focus(idx)
+                self.steps_lb.see(idx)
         finally:
             self._suppress = False
         if steps:
-            self._show_step(steps[0])
+            self._show_step(steps[idx])
         else:
             self.selected_step = None
             self._set_detail(T("Nenhum passo nesta execução.", "No steps in this run.", "Esta ejecución no tiene pasos."))
@@ -550,12 +723,13 @@ class ConsoleApp:
         self._play_pos = idx
         self.step_meta.configure(text=f"{step.get('i')} / {len(self.current_run.get('steps') or []) if self.current_run else '?'}")
         icon = STATE_ICONS.get(str(step.get("state")), "•")
-        lines = [f"{icon} {step.get('title', '')}"]
+        lines = [f"{icon} {_display_step(step)}"]
         if step.get("raw"):
             lines.append(T("Comando", "Command", "Comando") + "  ·  " + step["raw"])
         if step.get("verdict"):
-            lines.append(f"política: {step.get('verdict')} ({step.get('risk', '?')})" + (f" — {step.get('reason')}" if step.get("reason") else ""))
-        res = T("Resultado", "Result", "Resultado") + "  ·  " + str(step.get("state"))
+            lines.append(T("Política", "Policy", "Política") + f" · {step.get('verdict')} ({step.get('risk', '?')})"
+                         + (f" — {step.get('reason')}" if step.get("reason") else ""))
+        res = T("Resultado", "Result", "Resultado") + "  ·  " + _display_status(str(step.get("state")))
         if step.get("detail"):
             res += f" — {step.get('detail')}"
         if step.get("ms"):
@@ -569,7 +743,7 @@ class ConsoleApp:
             if tgt.get("rect"):
                 bits.append(f"rect={tgt.get('rect')}")
             elif "x" in tgt:
-                bits.append(f"ponto=({tgt.get('x')},{tgt.get('y')})")
+                bits.append(T("ponto", "point", "punto") + f"=({tgt.get('x')},{tgt.get('y')})")
             if bits:
                 lines.append(T("Alvo", "Target", "Objetivo") + "  ·  " + " · ".join(bits))
         if step.get("foreground"):
@@ -609,6 +783,14 @@ class ConsoleApp:
             return
         if self._play_pos >= len(self.current_steps) - 1:
             self._play_pos = 0
+            self._suppress = True
+            try:
+                self.steps_lb.selection_set(0)
+                self.steps_lb.focus(0)
+                self.steps_lb.see(0)
+            finally:
+                self._suppress = False
+            self._show_step(self.current_steps[0])
         self._playing = True
         if self.play_btn is not None:
             self.play_btn.configure(text=T("Pausar", "Pause", "Pausar"))
@@ -644,6 +826,8 @@ class ConsoleApp:
             return
         self._stop_play()
         i = max(0, min(len(self.current_steps) - 1, self._play_pos + delta))
+        if i == self._play_pos and self.selected_step is self.current_steps[i]:
+            return
         self._play_pos = i
         self._suppress = True
         try:
@@ -655,7 +839,53 @@ class ConsoleApp:
         self._show_step(self.current_steps[i])
 
     # ------------------------------------------------------------------ preview drawing
+    def _schedule_preview(self, _event=None):
+        if self._preview_job is None and not self._closed:
+            self._preview_job = self.root.after(24, self._draw_preview)
+
+    def _request_thumbnail(self, fp, size):
+        key = (self._thumbnail_epoch, fp, size)
+        self._thumbnail_request = key
+        if key in self._thumbnail_cache:
+            self._thumbnail_cache.move_to_end(key)
+            return self._thumbnail_cache[key]
+        if self._thumbnail_job is None:
+            self._thumbnail_job = (key, _background(_read_thumbnail, fp, size))
+            self._thumbnail_timer = self.root.after(20, self._thumbnail_ready)
+        return None
+
+    def _thumbnail_ready(self):
+        self._thumbnail_timer = None
+        if self._closed or self._thumbnail_job is None:
+            return
+        key, job = self._thumbnail_job
+        if not job.done():
+            self._thumbnail_timer = self.root.after(20, self._thumbnail_ready)
+            return
+        self._thumbnail_job = None
+        if key[0] != self._thumbnail_epoch:
+            if self._thumbnail_request is not None:
+                self._schedule_preview()
+            return
+        try:
+            from PIL import ImageTk
+
+            photo = ImageTk.PhotoImage(job.result(), master=self.root)
+        except Exception:
+            photo = None
+        self._thumbnail_cache[key] = photo
+        while len(self._thumbnail_cache) > 6:
+            self._thumbnail_cache.popitem(last=False)
+        # Repaint the current step. A completed old request is cached but can
+        # never overwrite the current step; it will be selected by key only.
+        if self._thumbnail_request is not None:
+            self._schedule_preview()
+
     def _draw_preview(self) -> None:
+        if self._preview_job is not None:
+            self.root.after_cancel(self._preview_job)
+            self._preview_job = None
+        self._thumbnail_request = None
         cv = self.canvas
         try:
             cv.delete("all")
@@ -670,7 +900,7 @@ class ConsoleApp:
         cap = step_capture(step)
         cl, ct, cw, ch = cap
         margin_x, top_pad, bottom_pad = 14, 14, 30
-        avail_w, avail_h = w - margin_x * 2, h - top_pad - bottom_pad
+        avail_w, avail_h = max(1, w - margin_x * 2), max(1, h - top_pad - bottom_pad)
         scale = min(avail_w / max(1, cw), avail_h / max(1, ch))
         bw, bh = max(20.0, cw * scale), max(20.0, ch * scale)
         bx, by = margin_x + (avail_w - bw) / 2, top_pad + (avail_h - bh) / 2
@@ -678,29 +908,26 @@ class ConsoleApp:
         drew_frame = False
         frame_rel = str(step.get("frame") or "")
         if frame_rel and self.current_run:
-            try:
-                from PIL import Image, ImageTk
-
-                fp = Path(self.current_run.get("dir", "")) / frame_rel
-                if fp.exists():
-                    im = Image.open(fp).convert("RGB").resize(
-                        (max(1, int(round(bw))), max(1, int(round(bh)))), Image.Resampling.LANCZOS
-                    )
-                    self._preview_photo = ImageTk.PhotoImage(im)
-                    cv.create_image(bx, by, anchor="nw", image=self._preview_photo)
-                    cv.create_rectangle(bx, by, bx + bw, by + bh, outline=BORDER, width=1)
-                    drew_frame = True
-            except Exception:
-                drew_frame = False
+            fp = Path(self.current_run.get("dir", "")) / frame_rel
+            size = max(1, int(round(bw))), max(1, int(round(bh)))
+            photo = self._request_thumbnail(fp, size)
+            if photo is not None:
+                self._preview_photo = photo
+                cv.create_image(bx, by, anchor="nw", image=photo)
+                cv.create_rectangle(bx, by, bx + bw, by + bh, outline=BORDER, width=1)
+                drew_frame = True
         if not drew_frame:
             cv.create_rectangle(bx, by, bx + bw, by + bh, fill=PANEL, outline=BORDER, width=1)
             # faint thirds
             cv.create_line(bx + bw / 3, by, bx + bw / 3, by + bh, fill=BORDER, dash=(3, 6))
             cv.create_line(bx + 2 * bw / 3, by, bx + 2 * bw / 3, by + bh, fill=BORDER, dash=(3, 6))
             cv.create_line(bx, by + bh / 2, bx + bw, by + bh / 2, fill=BORDER, dash=(3, 6))
-        cap_note = T("miniatura local", "local thumbnail", "miniatura local") if drew_frame else T(
-            "prévia esquemática", "schematic preview", "vista esquemática",
-        )
+        if drew_frame:
+            cap_note = T("miniatura local", "local thumbnail", "miniatura local")
+        elif self._thumbnail_request is not None and self._thumbnail_request not in self._thumbnail_cache:
+            cap_note = T("carregando miniatura", "loading thumbnail", "cargando miniatura")
+        else:
+            cap_note = T("prévia esquemática", "schematic preview", "vista esquemática")
         cv.create_text(
             margin_x, h - 10, anchor="w", fill=DIM, font=("Segoe UI", 8),
             text=f"monitor {cw}×{ch} @ {cl},{ct} · {cap_note}",
@@ -763,10 +990,10 @@ class ConsoleApp:
             pass
 
         # State/description chip when there is no specific decoration.
-        label = str(step.get("title") or "")
+        label = _display_step(step)
         if kind in ("type", "press", "scroll") and anchor is not None:
             if kind == "type":
-                badge = '⌨ digitando: "' + str((step.get("args") or {}).get("text", ""))[:28] + '"'
+                badge = T('⌨ digitando', '⌨ typing', '⌨ escribiendo') + ': "' + str((step.get("args") or {}).get("text", ""))[:28] + '"'
                 bcol, bfg = "#111318", "#d9ffe6"
             elif kind == "press":
                 from .core.annotations import _pretty_keys

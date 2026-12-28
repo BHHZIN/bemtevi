@@ -77,6 +77,7 @@ def test_mode_change_busy_and_error_clear_stale_result(monkeypatch, tmp_path, th
     worker = Mock(return_value=job)
     monkeypatch.setattr(trace_ui, "_worker", worker)
     studio = trace_ui.TraceStudio.__new__(trace_ui.TraceStudio)
+    studio.closed = False
     studio.window = Mock()
     studio.pal = ui.palette(theme)
     studio.path = tmp_path / "demo.png"

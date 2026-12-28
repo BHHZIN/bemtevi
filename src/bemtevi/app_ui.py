@@ -16,100 +16,108 @@ BEMTEVI_APP_HTML = r"""<!doctype html>
 <style>
 :root {
   color-scheme:dark light;
-  --bg:#1D2027; --panel:#14171E; --edge:#383B45; --ink:#F4F5F9; --muted:#ADB1C0;
-  --honey:#FFC245; --accent:#FFC245; --mint:#70DBB4; --warn:#FF8599; --focus:#8DBFFF;
-  --hover:#30333C;
+  --bg:#1c1f24; --panel:#252930; --edge:#373d46; --ink:#f2f4f6; --muted:#aeb7c3;
+  --honey:#ffbf36; --accent:#ffbf36; --mint:#7ed9b1; --warn:#ff898f; --focus:#b6d3ff;
+  --hover:#30353e;
 }
 @media (prefers-color-scheme:light) {
-  :root:not([data-theme="dark"]) { color-scheme:light }
-}
-:root[data-theme="light"] { color-scheme:light }
-:root[data-theme="dark"] { color-scheme:dark }
-@supports (color:light-dark(white,black)) {
-  :root {
-    --bg:light-dark(#FFFFFF,#1D2027); --panel:light-dark(#F3F4F7,#14171E);
-    --edge:light-dark(#DADDE4,#383B45); --ink:light-dark(#1B1D24,#F4F5F9);
-    --muted:light-dark(#585F6D,#ADB1C0); --mint:light-dark(#087353,#70DBB4);
-    --warn:light-dark(#B21D3D,#FF8599); --focus:light-dark(#1453AD,#8DBFFF);
-    --hover:light-dark(#E6E8ED,#30333C); --accent:light-dark(#955700,#FFC245)
+  :root:not([data-theme="dark"]) {
+    color-scheme:light; --bg:#fff; --panel:#f2f3f5; --edge:#ccd1d9;
+    --ink:#1b222c; --muted:#556171; --mint:#126345; --warn:#a5233b;
+    --accent:#8a5409; --focus:#1d4ed8; --hover:#e8ebef;
   }
 }
+:root[data-theme="light"] {
+  color-scheme:light; --bg:#fff; --panel:#f2f3f5; --edge:#ccd1d9;
+  --ink:#1b222c; --muted:#556171; --mint:#126345; --warn:#a5233b;
+  --accent:#8a5409; --focus:#1d4ed8; --hover:#e8ebef;
+}
+:root[data-theme="dark"] { color-scheme:dark }
 * { box-sizing:border-box }
 [hidden] { display:none !important }
-body { margin:0; color:var(--ink); font:14px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif }
-main { --pad:16px; max-width:560px; margin:auto; padding:var(--pad); border:1px solid var(--edge);
+body { margin:0; color:var(--ink); font:14px/1.45 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif }
+main { --pad:20px; max-width:560px; margin:auto; padding:var(--pad); border:1px solid var(--edge);
   background:var(--bg); border-radius:16px; overflow-wrap:anywhere }
 header, .identity, .connection, button, .row, dl, dt, dl div, #link { display:flex; align-items:center }
-header, .row { justify-content:space-between; flex-wrap:wrap; gap:10px }
+header, .row { justify-content:space-between; flex-wrap:wrap; gap:12px }
 .identity { gap:9px }
 .orb { width:30px; height:30px; border-radius:50%; background:var(--honey) }
-h1 { font-size:19px; letter-spacing:-.55px; margin:0; font-weight:700 }
-.connection, #link { gap:7px; font-size:13px; color:var(--muted); font-weight:600 }
-#link::before { content:""; background:var(--muted); border-radius:50%; width:8px; height:8px }
+h1 { font-size:18px; letter-spacing:-.4px; margin:0; font-weight:650 }
+.connection, #link { gap:6px; font-size:12px; color:var(--muted); font-weight:500 }
+#link::before { content:""; background:var(--muted); border-radius:50%; width:7px; height:7px }
 #link[data-tone="ok"]::before { background:var(--mint) }
 #link[data-tone="error"]::before { background:var(--warn) }
-svg { width:17px; height:17px; stroke:currentColor; stroke-width:1.8; fill:none;
+svg { width:17px; height:17px; stroke:currentColor; stroke-width:1.7; fill:none;
   stroke-linecap:round; stroke-linejoin:round; flex:none }
-.orb svg { width:100%; height:100%; fill:#16171C; stroke:none }
-button { justify-content:center; gap:7px; font:inherit; font-weight:600; min-height:36px;
-  border:1px solid var(--edge); border-radius:9px; padding:7px 12px;
-  background:var(--bg); color:inherit; cursor:pointer; transition:background .14s, transform .14s }
-button:hover:enabled { background:var(--hover) }
-button:active:enabled { transform:scale(.985) }
-button:focus-visible { outline:3px solid var(--focus); outline-offset:2px }
-button:disabled { opacity:.5; cursor:default }
-#refresh { width:36px; padding:0; border-color:transparent; color:var(--muted) }
-#refresh svg { width:20px; height:20px }
-.primary { background:var(--honey); color:#251900; border-color:transparent }
-.primary:hover:enabled { background:#FFD273 }
-.well { background:var(--panel); border-radius:11px; padding:12px }
-.destination { margin-top:12px; border:1px solid var(--edge) }
-.destination .identity { flex:1; min-width:min(148px,100%); gap:12px }
-.destination .identity svg { width:23px; height:23px; color:var(--muted) }
-small, dt, time, p, h2 { color:var(--muted); font-size:13px; margin:0 }
+.orb svg { width:100%; height:100%; fill:#16171c; stroke:none }
+button { justify-content:center; gap:8px; font:inherit; font-weight:600; min-height:38px;
+  border:1px solid var(--edge); border-radius:8px; padding:8px 12px;
+  background:var(--bg); color:inherit; cursor:pointer;
+  transition:background-color .12s, border-color .12s, color .12s }
+button:hover:enabled { background:var(--hover); border-color:var(--muted) }
+button:active:enabled { background:var(--edge) }
+button:focus-visible { outline:2px solid var(--focus); outline-offset:3px }
+button:disabled { opacity:.55; cursor:default }
+button[aria-busy="true"] { opacity:.82; cursor:progress }
+#refresh { width:34px; min-height:34px; padding:0; border-color:transparent; color:var(--muted) }
+#refresh svg { width:18px; height:18px }
+.primary { background:var(--honey); color:#241b0d; border-color:transparent }
+.primary:hover:enabled { background:#ffd06e; border-color:transparent }
+.primary:active:enabled { background:#e9ab2b }
+.well { background:var(--panel); border-radius:10px; padding:12px }
+.destination { margin-top:18px; padding:16px }
+.destination .identity { flex:1; min-width:min(148px,100%); gap:10px }
+.destination .identity svg { width:22px; height:22px; color:var(--muted) }
+small, dt, time, p, h2 { color:var(--muted); font-size:12px; margin:0 }
+small { display:block; margin-bottom:2px }
 strong { display:block; font-size:15px; font-weight:600 }
-dl { background:var(--panel); border-radius:10px; margin:10px 0 15px; padding:10px 13px; gap:14px }
+dl { margin:0 0 18px; padding:13px 4px 0; gap:16px }
 dl div { flex:1; gap:8px; flex-wrap:wrap }
-dl div+div { border-left:1px solid var(--edge); padding-left:16px }
+dl div+div { padding-left:12px; border-left:1px solid var(--edge) }
 dt { gap:6px }
 dd { margin:0; font-weight:600 }
-.section { margin:0 calc(-1 * var(--pad)); padding:13px var(--pad) 9px; border-top:1px solid var(--edge) }
-h2 { font-weight:600 }
-time { font-variant-numeric:tabular-nums; font-size:12px }
-.summary { flex:1; min-width:min(125px,100%); padding-left:23px; position:relative }
-#activity::before { content:""; position:absolute; left:0; top:5px; width:9px; height:9px;
-  border:2px solid var(--muted); border-radius:50% }
-#activity[data-tone="ok"]::before { border-color:var(--mint) }
-#activity[data-tone="working"]::before { border-color:var(--accent) }
-#activity[data-tone="error"]::before { border-color:var(--warn) }
+.section { padding:16px 0 9px; border-top:1px solid var(--edge) }
+h2 { font-weight:600; font-size:13px; color:var(--ink) }
+time { font-variant-numeric:tabular-nums; font-size:11px }
+#actions { background:transparent; padding:2px 0 0 }
+.summary { flex:1; min-width:min(125px,100%); padding-left:16px; position:relative }
+.summary strong { font-size:14px }
+#activity::before { content:""; position:absolute; left:0; top:6px; width:8px; height:8px;
+  background:var(--muted); border-radius:50% }
+#activity[data-tone="ok"]::before { background:var(--mint) }
+#activity[data-tone="working"]::before { background:var(--accent) }
+#activity[data-tone="error"]::before { background:var(--warn) }
 #hint { margin-top:3px }
-#stop { border-radius:20px; color:var(--ink) }
+#stop { color:var(--warn); border-color:var(--warn) }
 #stop svg { color:var(--warn) }
-#stop:hover:enabled { border-color:var(--warn) }
-#notice { margin:12px 0 0 }
+#stop:hover:enabled { background:var(--panel) }
+#notice { margin:10px 0 0 }
 #notice[data-tone="error"] { color:var(--warn) }
 #question { font-size:14px; color:var(--ink); margin-bottom:12px }
 #confirm .row { justify-content:flex-end }
 @keyframes spin { to { transform:rotate(360deg) } }
+@keyframes pulse { 50% { opacity:.35 } }
 @media (prefers-reduced-motion:no-preference) {
-  main[aria-busy=true] #refresh svg { animation:spin 1.1s linear infinite }
+  #refresh[aria-busy=true] svg { animation:spin .9s linear infinite }
+  button:not(#refresh)[aria-busy=true] svg { animation:pulse .8s ease-in-out infinite }
 }
-@media (prefers-reduced-motion:reduce) { button { transition:none } button:active:enabled { transform:none } }
+@media (prefers-reduced-motion:reduce) { button { transition:none } }
 @media (max-width:420px) {
-  main { --pad:12px }
-  dl { gap:10px; padding:9px 11px }
+  main { --pad:14px }
+  dl { gap:10px; padding:12px 2px 0 }
   dl div { display:block }
   dl div+div { padding-left:12px }
   dd { margin-top:3px }
+  .destination { padding:12px }
   .destination .identity svg { width:20px; height:20px }
   .destination .identity { gap:8px }
-  .connection { gap:8px }
-  .well { padding:10px }
-  .well button { padding:7px 10px }
+  .connection { gap:6px }
+  .well button { padding:8px 10px }
 }
 @media (max-width:355px) {
-  .well button { flex:auto }
+  .destination .identity, .destination button { flex:1 1 100% }
   #actions .summary { min-width:100% }
+  #actions button { width:100% }
 }
 @media (max-width:285px) { .connection { width:100%; justify-content:space-between } }
 </style>
@@ -300,6 +308,8 @@ time { font-variant-numeric:tabular-nums; font-size:12px }
     clearTimeout(followUp);
     const focus = document.activeElement.id;
     busy = true;
+    const pendingControl = byId(({ show:"open", new:"new", stop:"stop", status:connected ? "refresh" : "retry" })[action]);
+    pendingControl?.setAttribute("aria-busy","true");
     render();
     text("notice", "");
     try {
@@ -337,6 +347,7 @@ time { font-variant-numeric:tabular-nums; font-size:12px }
         "Action unconfirmed. Reconnect to check its status.","error");
     } finally {
       busy = false;
+      pendingControl?.removeAttribute("aria-busy");
       render();
       if (focus && document.activeElement === document.body) {
         const previous = byId(focus);

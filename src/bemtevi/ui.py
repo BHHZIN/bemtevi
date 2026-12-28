@@ -21,27 +21,30 @@ def create_root():
             time.sleep(0.025 * (attempt + 1))
 
 
+# Shared desktop theme. Backgrounds and borders stay neutral; the accent is
+# reserved for the primary action and selected controls. Status colors retain
+# their own meaning across themes.
 PALETTES: dict[str, dict[str, str]] = {
     "midnight": {
-        "BG": "#0d1119", "PANEL": "#141b27", "PANEL2": "#1b2535", "BORDER": "#303e52", "FG": "#f2f5fa",
-        "DIM": "#a9b5c9", "ACCENT": "#ffbf36", "USER_BG": "#213552", "OK": "#64e5b1", "ERR": "#ff8589",
-        "WARN": "#ffcf69", "GREEN": "#61dfac", "GREEN_FG": "#07291e",
-        "BAR": "#101721", "BAR_INPUT": "#1b2535", "BAR_HOVER": "#202d40", "BAR_SHADOW": "#04060a",
-        "ACCENT_FG": "#201504", "MUTED": "#95a5bd",
+        "BG": "#15171b", "PANEL": "#1c1f24", "PANEL2": "#252930", "BORDER": "#373d46", "FG": "#f2f4f6",
+        "DIM": "#aeb7c3", "ACCENT": "#ffbf36", "USER_BG": "#303b49", "OK": "#7ed9b1", "ERR": "#ff898f",
+        "WARN": "#f5bd57", "GREEN": "#7ed9b1", "GREEN_FG": "#102c20",
+        "BAR": "#1c1f24", "BAR_INPUT": "#252930", "BAR_HOVER": "#30353e", "BAR_SHADOW": "#08090b",
+        "ACCENT_FG": "#241b0d", "MUTED": "#a1acba",
     },
     "aurora": {
-        "BG": "#07110f", "PANEL": "#0d1d1a", "PANEL2": "#132b26", "BORDER": "#1f4a40", "FG": "#e6fff8",
-        "DIM": "#a0c4ba", "ACCENT": "#37e6b0", "USER_BG": "#173f4a", "OK": "#4ade80", "ERR": "#ff7b72",
-        "WARN": "#ffd166", "GREEN": "#35d07f", "GREEN_FG": "#04210f",
-        "BAR": "#0a1a16", "BAR_INPUT": "#06110f", "BAR_HOVER": "#123029", "BAR_SHADOW": "#020706",
-        "ACCENT_FG": "#022019", "MUTED": "#6e948a",
+        "BG": "#111918", "PANEL": "#192322", "PANEL2": "#23302e", "BORDER": "#354744", "FG": "#edf6f3",
+        "DIM": "#aec4be", "ACCENT": "#73e0c2", "USER_BG": "#28443e", "OK": "#7edcaa", "ERR": "#ff9090",
+        "WARN": "#f7c36a", "GREEN": "#7edcaa", "GREEN_FG": "#102b20",
+        "BAR": "#192322", "BAR_INPUT": "#23302e", "BAR_HOVER": "#2d3d39", "BAR_SHADOW": "#080d0c",
+        "ACCENT_FG": "#09291e", "MUTED": "#a1b8b2",
     },
     "daylight": {
-        "BG": "#f1f4f9", "PANEL": "#ffffff", "PANEL2": "#e6ecf5", "BORDER": "#c4cfdd", "FG": "#0f172a",
-        "DIM": "#5b6578", "ACCENT": "#1d4ed8", "USER_BG": "#dbeafe", "OK": "#15803d", "ERR": "#b91c1c",
-        "WARN": "#b45309", "GREEN": "#16a34a", "GREEN_FG": "#f0fff4",
-        "BAR": "#ffffff", "BAR_INPUT": "#f3f6fb", "BAR_HOVER": "#e9eff8", "BAR_SHADOW": "#eef2f8",
-        "ACCENT_FG": "#ffffff", "MUTED": "#596982",
+        "BG": "#f3f4f6", "PANEL": "#ffffff", "PANEL2": "#eef0f3", "BORDER": "#ccd1d9", "FG": "#1b222c",
+        "DIM": "#556171", "ACCENT": "#8a5409", "USER_BG": "#e5ebf1", "OK": "#126345", "ERR": "#a5233b",
+        "WARN": "#92540a", "GREEN": "#16764f", "GREEN_FG": "#ffffff",
+        "BAR": "#ffffff", "BAR_INPUT": "#f2f3f5", "BAR_HOVER": "#e8ebef", "BAR_SHADOW": "#dfe3e8",
+        "ACCENT_FG": "#ffffff", "MUTED": "#5c6878",
     },
 }
 THEMES = tuple(PALETTES)
@@ -220,9 +223,8 @@ def rounded_window(win: Any, *, dark_titlebar: bool = True) -> None:
         dwm = ctypes.windll.dwmapi
         corner = ctypes.c_int(2)  # DWMWCP_ROUND
         dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner), ctypes.sizeof(corner))
-        if dark_titlebar:
-            dark = ctypes.c_int(1)
-            dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))
+        dark = ctypes.c_int(int(dark_titlebar))
+        dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))
     except Exception:
         pass
 

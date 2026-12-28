@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
 from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
@@ -308,11 +309,6 @@ class PopupChat(BaseHUD):
         self.theme_name = str(self.cfg.get('ui.theme', 'midnight') or 'midnight')
         apply_theme(sys.modules[__name__], self.theme_name)
         self._pal = palette(self.theme_name)
-        if self.theme_name == "midnight":
-            self._pal.update(BAR="#1d2027", BAR_INPUT="#14171e", BAR_HOVER="#2a2e38", BORDER="#373c46",
-                             FG="#f3f5f8", DIM="#a9b1c0", MUTED="#9099aa")
-            for name in ("BAR", "BAR_INPUT", "BAR_HOVER", "BORDER", "FG", "DIM", "MUTED"):
-                globals()[name] = self._pal[name]
         self._stop_epoch = 0
         self._stopping = False
         self.compact_style = 'orb' if orb else str(self.cfg.get('popup.compact_style', 'bar') or 'bar')
@@ -518,9 +514,10 @@ class PopupChat(BaseHUD):
         self._focus_in = False
         self._mic_hover = False
         self._send_hover = False
-        self._input_h = 52
+        self._input_h = 106
         self._input_key: tuple[int, int, bool] | None = None
-        self._composer_lines = 1
+        self._composer_job = None
+        self._place_job = None
         self._last_size: tuple[int, int] | None = None
         self._last_mode: str | None = None
         self._bg_photo = None
@@ -553,12 +550,18 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         scale = max(1.0, min(1.5, float(root.tk.call("tk", "scaling")) * .75))
+        self._ui_scale = scale
         width, height = int(self.cfg.get("popup.bar_width", 460)), int(self.cfg.get("popup.bar_height", 462))
         # Profiles created before the desktop panel used a 780×640 chat window.
         if (width, height) == (780, 640):
             width, height = 460, 462
         self._w = max(round(435 * scale), width)
         self._h = max(round(456 * scale), height)
+        # A stable viewport avoids expensive Tk geometry and layered-window
+        # repaints when a draft gains or loses a line. Retain room on short
+        # displays; the Text widget wraps and scrolls longer drafts.
+        screen_h = root.winfo_screenheight() / scale
+        self._composer_capacity = 4 if screen_h >= 720 else 3 if screen_h >= 600 else 2 if screen_h >= 480 else 1
 
         self._canvas = tk.Canvas(root, bg=BAR_SHADOW, highlightthickness=0, bd=0)
         self._canvas.pack(fill="both", expand=True)
@@ -570,9 +573,10 @@ class PopupChat(BaseHUD):
         composer = tk.Frame(self._main, bg=BAR)
         self._composer = composer
         composer.pack(side="top", fill="x")
+        composer.bind("<Configure>", self._on_composer_configure)
 
         top = tk.Frame(composer, bg=BAR)
-        top.pack(fill="x", padx=9, pady=(4, 7))
+        top.pack(fill="x", padx=12, pady=(8, 10))
         self._route = tk.Frame(composer, bg=BAR)
         brand = tk.Label(top, image=self._photo("brand-mark", lambda: bar_ui.app_icon(round(28 * scale), self._pal)), bg=BAR, bd=0)
         brand.pack(side="left", padx=(0, 6))
@@ -616,14 +620,14 @@ class PopupChat(BaseHUD):
         self.engine_btn.bind("<Button-1>", lambda _e: self._show_engine_menu())
         self.engine_btn.bind("<Enter>", lambda _e: self._hover_label(self.engine_btn, True))
         self.engine_btn.bind("<Leave>", lambda _e: self._hover_label(self.engine_btn, False))
-        self._set_pill(self.engine_btn, ENGINE_LABEL.get(self.engine, "Dive"), kind="normal", height=28, font_size=8, chevron=True)
+        self._set_pill(self.engine_btn, ENGINE_LABEL.get(self.engine, "Dive"), kind="normal", height=30, font_size=9, chevron=True)
         self._speed_var = tk.StringVar(master=root, value=self.speed_profile)
         self.btn_speed = tk.Label(self._route, bg=BAR, fg=FG, bd=0, cursor="hand2")
         self.btn_speed.pack(side="right", padx=(6, 0))
         self.btn_speed.bind("<Button-1>", lambda _e: self._cycle_speed())
         self.btn_speed.bind("<Enter>", lambda _e: self._hover_label(self.btn_speed, True))
         self.btn_speed.bind("<Leave>", lambda _e: self._hover_label(self.btn_speed, False))
-        self._set_pill(self.btn_speed, self._speed_label(), kind="normal", height=28, font_size=8, pad_x=9)
+        self._set_pill(self.btn_speed, self._speed_label(), kind="normal", height=30, font_size=9, pad_x=9)
         self._set_pill(self.btn_expand, tr("bar.conversation"), kind="normal", height=28, font_size=8)
         self.pill_lbl.pack(side="right", padx=(4, 3))
         self._dot.pack(side="right")
@@ -634,14 +638,14 @@ class PopupChat(BaseHUD):
         self._engine_bar = tk.Frame(composer, bg=BAR)
         self.status_lbl = self.pill_lbl
 
-        # message composer row (auto-growing text field + mic + send)
+        # Message composer: a fixed multiline viewport above the voice/send controls.
         row = tk.Frame(composer, bg=BAR)
-        row.pack(fill="x", padx=7, pady=(1, 6))
+        row.pack(fill="x", padx=8, pady=(1, 8))
         self._input_row = row
         self._input_canvas = tk.Canvas(row, bg=BAR, highlightthickness=0, bd=0, height=self._input_h, cursor="xterm")
         self._input_canvas.pack(side="left", fill="x", expand=True)
         self._input_bg_item = self._input_canvas.create_image(0, 0, anchor="nw")
-        self._input_canvas.bind("<Configure>", lambda _e: self._layout_input())
+        self._input_canvas.bind("<Configure>", self._on_input_configure)
         self._input_canvas.bind("<Button-1>", lambda _e: self._focus_entry())
 
         self.entry = tk.Text(
@@ -653,18 +657,21 @@ class PopupChat(BaseHUD):
         self.entry.bind("<Return>", self._on_entry_return)
         self.entry.bind("<KP_Enter>", self._on_entry_return)
         self.entry.bind("<Escape>", self._on_escape)
-        self.entry.bind("<KeyRelease>", lambda _e: self._sync_composer())
+        self.entry.bind("<KeyRelease>", lambda _e: self._sync_composer_soon())
         self.entry.bind("<<Paste>>", lambda _e: self._sync_composer_soon())
         self.entry.bind("<<Cut>>", lambda _e: self._sync_composer_soon())
         self.entry.bind("<FocusIn>", self._on_entry_focus_in)
         self.entry.bind("<FocusOut>", self._on_entry_focus_out)
-        self._entry_win = self._input_canvas.create_window(18, 12, anchor="nw", window=self.entry, width=420, height=28)
+        self._entry_win = self._input_canvas.create_window(15, 12, anchor="nw", window=self.entry, width=420, height=28)
         self._placeholder_lbl = tk.Label(
             self._input_canvas, text=tr("bar.placeholder"), bg=BAR_INPUT, fg=MUTED,
             font=("Segoe UI", 11), anchor="w", cursor="xterm",
         )
         self._placeholder_lbl.bind("<Button-1>", lambda _e: self._focus_entry())
-        self._placeholder_win = self._input_canvas.create_window(20, 16, anchor="nw", window=self._placeholder_lbl)
+        self._placeholder_win = self._input_canvas.create_window(15, 12, anchor="nw", window=self._placeholder_lbl)
+        self._submit_hint_item = self._input_canvas.create_text(
+            0, 0, anchor="e", font=("Segoe UI", -round(11 * scale)), fill=MUTED, text="",
+        )
         self._entry_frame = self._input_canvas  # legacy alias
 
         self.btn_send = tk.Label(self._input_canvas, bg=BAR_INPUT, bd=0, cursor="hand2")
@@ -913,35 +920,48 @@ class PopupChat(BaseHUD):
             self._images[key] = photo
         return photo
 
+    @staticmethod
+    def _show_photo(widget, photo) -> None:
+        if getattr(widget, "image", None) is not photo:
+            widget.configure(image=photo)
+            widget.image = photo
+
     def _set_pill(self, widget, text: str, *, kind: str = "normal", height: int = 28, font_size: int = 8,
-                  chevron: bool = False, pad_x: int = 11, bg: str | None = None) -> None:
+                  chevron: bool = False, pad_x: int = 11, bg: str | None = None, transient: bool = False) -> None:
         """Render an antialiased Pillow pill as the widget face (keeps hover/recolor working)."""
         if widget is None:
             return
         try:
             pal = getattr(self, "_pal", None) or palette(self.theme_name)
+            scale = getattr(self, "_ui_scale", 1.0)
             face = next((name for name, field in
                          (("collapse", "btn_expand"), ("settings", "btn_settings"), ("menu", "_menu_btn"))
                          if getattr(self, field, None) is widget), None)
             if face:
                 tone = pal["FG"] if kind == "hover" else pal["DIM"]
-                photo = self._photo(f"head-{face}-{tone}", lambda: bar_ui.line_icon(face, tone, 20))
-                widget.configure(image=photo, text="", bg=BAR_HOVER if kind == "hover" else BAR, bd=0,
-                                 highlightthickness=0, padx=0, pady=0, width=27, height=27)
-                widget.image = photo
+                photo = self._photo(f"head-{face}-{tone}", lambda: bar_ui.line_icon(face, tone, round(20 * scale)))
+                face_bg = BAR_HOVER if kind == "hover" else BAR
+                if getattr(widget, "image", None) is not photo or getattr(widget, "_face_bg", None) != face_bg:
+                    widget.configure(image=photo, text="", bg=face_bg, bd=0, padx=0, pady=0,
+                                     width=round(27 * scale), height=round(27 * scale))
+                    widget.image = photo
+                    widget._face_bg = face_bg
                 widget._pill_text, widget._pill_base_kind = text, "normal"
                 return
-            key = f"pill:{id(widget)}:{kind}:{height}:{font_size}:{int(chevron)}:{pad_x}:{bg or ''}:{text}"
+            key = f"pill:{kind}:{height}:{font_size}:{int(chevron)}:{pad_x}:{bg or ''}:{text}"
             photo = self._photo(
                 key,
                 lambda: bar_ui.pill_surface(
-                    text, pal, kind=kind, height=height, font_size=font_size, chevron=chevron, pad_x=pad_x, bg=bg,
+                    text, pal, kind=kind, height=round(height * scale), font_size=round(max(font_size, 11) * scale),
+                    chevron=chevron, pad_x=round(pad_x * scale), bg=bg,
                 ),
             )
-            widget.configure(image=photo, text="", bg=bg or BAR, bd=0, highlightthickness=0, padx=0, pady=0)
-            widget.image = photo
+            if getattr(widget, "image", None) is not photo:
+                widget.configure(image=photo, text="", bg=bg or BAR, bd=0, padx=0, pady=0)
+                widget.image = photo
             widget._pill_text = text
-            widget._pill_base_kind = kind
+            if not transient:
+                widget._pill_base_kind = kind
             widget._pill_h = height
             widget._pill_fs = font_size
             widget._pill_chev = chevron
@@ -965,7 +985,7 @@ class PopupChat(BaseHUD):
                 self._set_pill(
                     widget, text, kind=kind, height=getattr(widget, "_pill_h", 28),
                     font_size=getattr(widget, "_pill_fs", 8), chevron=getattr(widget, "_pill_chev", False),
-                    pad_x=getattr(widget, "_pill_pad", 11), bg=getattr(widget, "_pill_bg", None),
+                    pad_x=getattr(widget, "_pill_pad", 11), bg=getattr(widget, "_pill_bg", None), transient=True,
                 )
                 return
             widget.configure(bg=mix(BAR_HOVER, FG, 0.10) if inside else BAR_HOVER)
@@ -984,6 +1004,7 @@ class PopupChat(BaseHUD):
             return
         try:
             pal = getattr(self, "_pal", None) or palette(self.theme_name)
+            scale = getattr(self, "_ui_scale", 1.0)
             if getattr(self, "_conversation", None):
                 self._conversation.sync()
             try:
@@ -995,19 +1016,26 @@ class PopupChat(BaseHUD):
             recording = bool(self._listening)
             mkey = f"mic:{int(listening)}:{int(recording)}:{int(self._mic_hover)}"
             mimg = self._photo(
-                mkey, lambda: bar_ui.mic_icon(36, {**pal, "BAR": pal["BAR_INPUT"]}, listening=listening, recording=recording, hover=self._mic_hover),
+                mkey, lambda: bar_ui.mic_icon(round(36 * scale), {**pal, "BAR": pal["BAR_INPUT"]},
+                                              listening=listening, recording=recording, hover=self._mic_hover),
             )
-            self.btn_mic.configure(image=mimg)
-            self.btn_mic.image = mimg
+            self._show_photo(self.btn_mic, mimg)
             stop_mode = bool(self.busy and not content)
             enabled = bool(content) or stop_mode
+            hint = (
+                T("Parar tarefa", "Stop task", "Detener tarea") if stop_mode
+                else T("Enter para enviar", "Enter to send", "Enter para enviar")
+            )
+            if getattr(self, "_submit_hint", None) != hint:
+                self._input_canvas.itemconfigure(self._submit_hint_item, text=hint)
+                self._submit_hint = hint
             mode = "stop" if stop_mode else "send"
             skey = f"send:{mode}:{int(enabled)}:{int(self._send_hover)}"
             simg = self._photo(
-                skey, lambda: bar_ui.send_icon(34, {**pal, "BAR": pal["BAR_INPUT"]}, mode=mode, enabled=enabled, hover=self._send_hover),
+                skey, lambda: bar_ui.send_icon(round(34 * scale), {**pal, "BAR": pal["BAR_INPUT"]},
+                                               mode=mode, enabled=enabled, hover=self._send_hover),
             )
-            self.btn_send.configure(image=simg)
-            self.btn_send.image = simg
+            self._show_photo(self.btn_send, simg)
             if getattr(self, "mini_mic_btn", None) is not None:
                 try:
                     mcontent = self.mini_entry.get("1.0", "end-1c").strip()
@@ -1019,8 +1047,7 @@ class PopupChat(BaseHUD):
                 mmimg = self._photo(
                     mmkey, lambda: bar_ui.mic_icon(26, pal, listening=mlistening, recording=mrecording, hover=self._mini_mic_hover),
                 )
-                self.mini_mic_btn.configure(image=mmimg)
-                self.mini_mic_btn.image = mmimg
+                self._show_photo(self.mini_mic_btn, mmimg)
                 mstop = bool(self.busy and not mcontent)
                 menabled = bool(mcontent) or mstop
                 mmode = "stop" if mstop else "send"
@@ -1028,21 +1055,18 @@ class PopupChat(BaseHUD):
                     f"minisend:{mmode}:{int(menabled)}:{int(self._mini_send_hover)}",
                     lambda: bar_ui.send_icon(26, pal, mode=mmode, enabled=menabled, hover=self._mini_send_hover),
                 )
-                self.mini_send_btn.configure(image=msimg)
-                self.mini_send_btn.image = msimg
+                self._show_photo(self.mini_send_btn, msimg)
                 mcimg = self._photo(
                     f"minichat:{int(self._mini_chat_hover)}",
                     lambda: bar_ui.line_icon("log", pal["ACCENT"] if self._mini_chat_hover else pal["DIM"], 23),
                 )
-                self._mini_chat_btn.configure(image=mcimg)
-                self._mini_chat_btn.image = mcimg
+                self._show_photo(self._mini_chat_btn, mcimg)
                 if getattr(self, "mini_settings_btn", None) is not None:
                     mgimg = self._photo(
                         f"minigear:{int(getattr(self, '_mini_settings_hover', False))}",
                         lambda: bar_ui.gear_icon(26, pal, hover=bool(getattr(self, "_mini_settings_hover", False))),
                     )
-                    self.mini_settings_btn.configure(image=mgimg)
-                    self.mini_settings_btn.image = mgimg
+                    self._show_photo(self.mini_settings_btn, mgimg)
         except Exception:
             pass
         if getattr(self, "mini", False):
@@ -1077,7 +1101,7 @@ class PopupChat(BaseHUD):
             if getattr(self, "btn_speed", None) is not None:
                 self._set_pill(
                     self.btn_speed, self._speed_label(),
-                    kind="normal", height=28, font_size=8, pad_x=9,
+                    kind="normal", height=30, font_size=9, pad_x=9,
                 )
         except Exception:
             pass
@@ -1267,42 +1291,58 @@ class PopupChat(BaseHUD):
         self._layout_input()
 
     def _sync_composer_soon(self) -> None:
-        try:
-            self.root.after_idle(self._sync_composer)
-        except Exception:
-            pass
+        if getattr(self, "_composer_job", None) is None:
+            try:
+                self._composer_job = self.root.after_idle(self._sync_composer)
+            except Exception:
+                pass
+
+    def _queue_place(self) -> None:
+        if getattr(self, "_place_job", None) is None:
+            try:
+                self._place_job = self.root.after_idle(self._flush_place)
+            except Exception:
+                pass
+
+    def _flush_place(self) -> None:
+        self._place_job = None
+        if not self._closed:
+            self._place()
 
     def _sync_composer(self, _event=None) -> None:
         if getattr(self, "entry", None) is None or getattr(self, "root", None) is None:
             return
+        job = getattr(self, "_composer_job", None)
+        self._composer_job = None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
         try:
             text = self.entry.get("1.0", "end-1c")
+            width = self.entry.winfo_width()
         except Exception:
-            text = ""
+            text, width = "", 0
         empty = not text.strip()
         if empty:
             self._review_draft = False
         try:
-            if empty:
-                self._placeholder_lbl.configure(text=tr("bar.placeholder"))
-                self._input_canvas.itemconfigure(self._placeholder_win, state="normal")
-            else:
-                self._input_canvas.itemconfigure(self._placeholder_win, state="hidden")
+            state = "normal" if empty else "hidden"
+            if self._input_canvas.itemcget(self._placeholder_win, "state") != state:
+                self._input_canvas.itemconfigure(self._placeholder_win, state=state)
         except Exception:
             pass
-        old_lines = int(getattr(self, "_composer_lines", 1) or 1)
-        lines = 1
-        try:
-            self.entry.update_idletasks()
-            res = self.entry.count("1.0", "end-1c", "displaylines")
-            val = res[0] if isinstance(res, (tuple, list)) else res
-            logical = int(text.count("\n") + 1)
-            lines = max(1, min(4, max(int(val or 0), logical)))
-        except Exception:
-            lines = max(1, min(4, int(text.count("\n") + 1)))
-        self._composer_lines = lines
+        content_key = (text, width)
+        if getattr(self, "_composer_content_key", None) != content_key:
+            self._composer_content_key = content_key
+            try:
+                self.entry.see("insert")
+            except Exception:
+                pass
         entry_h = self._entry_height()
-        self._input_h = entry_h + 24
+        previous_height = self._input_h
+        self._input_h = entry_h + round(49 * getattr(self, "_ui_scale", 1.0))
         try:
             if int(float(self._input_canvas.cget("height"))) != self._input_h:
                 self._input_canvas.configure(height=self._input_h)
@@ -1310,24 +1350,22 @@ class PopupChat(BaseHUD):
             pass
         self._layout_input(entry_h=entry_h)
         self._paint_controls()
-        if lines != old_lines and not self._closed and self.root.winfo_exists():
-            try:
-                self.root.after_idle(self._place)
-            except Exception:
-                pass
+        if self._input_h != previous_height and not self._closed:
+            self._queue_place()
 
     def _entry_height(self) -> int:
         try:
             line_height = int(self.entry.tk.call("font", "metrics", self.entry.cget("font"), "-linespace"))
         except (AttributeError, ValueError, TypeError):
             line_height = 21
-        return max(28, self._composer_lines * line_height + 6)
+        return max(28, getattr(self, "_composer_capacity", 4) * line_height + round(6 * getattr(self, "_ui_scale", 1.0)))
 
     def _layout_input(self, entry_h: int | None = None) -> None:
         if getattr(self, "_input_canvas", None) is None:
             return
         entry_h = int(entry_h or self._entry_height())
-        canvas_h = int(getattr(self, "_input_h", entry_h + 24))
+        scale = getattr(self, "_ui_scale", 1.0)
+        canvas_h = int(getattr(self, "_input_h", entry_h + round(49 * scale)))
         try:
             w = int(self._input_canvas.winfo_width())
         except Exception:
@@ -1345,15 +1383,28 @@ class PopupChat(BaseHUD):
                 self._input_canvas.itemconfigure(self._input_bg_item, image=self._input_photo)
                 self._input_canvas.coords(self._input_bg_item, 0, 0)
                 self._input_key = key
-            self._input_canvas.coords(self._mic_win, 26, canvas_h // 2)
-            self._input_canvas.coords(self._send_win, w - 26, canvas_h // 2)
-            self._input_canvas.coords(self._entry_win, 51, (canvas_h - entry_h) // 2)
-            self._input_canvas.itemconfigure(self._entry_win, width=max(64, w - 102), height=entry_h)
+            layout_key = (w, canvas_h, entry_h, tr("bar.placeholder"))
+            if getattr(self, "_input_layout_key", None) == layout_key:
+                return
+            self._input_layout_key = layout_key
+            inset, top = round(15 * scale), round(12 * scale)
+            bottom, side = canvas_h - round(22 * scale), round(26 * scale)
+            self._input_canvas.coords(self._mic_win, side, bottom)
+            self._input_canvas.coords(self._send_win, w - side, bottom)
+            self._input_canvas.coords(self._submit_hint_item, w - round(51 * scale), bottom)
+            self._input_canvas.coords(self._entry_win, inset, top)
+            self._input_canvas.itemconfigure(self._entry_win, width=max(64, w - 2 * inset), height=entry_h)
             self._placeholder_lbl.configure(text=tr("bar.placeholder"))
-            self._input_canvas.coords(self._placeholder_win, 51, (canvas_h - self._placeholder_lbl.winfo_reqheight()) // 2)
-            self._input_canvas.itemconfigure(self._placeholder_win, width=max(64, w - 102))
+            self._input_canvas.coords(self._placeholder_win, inset, top)
+            self._input_canvas.itemconfigure(self._placeholder_win, width=max(64, w - 2 * inset))
         except Exception:
             pass
+
+    def _on_input_configure(self, event) -> None:
+        self._layout_input()
+        if event.width != getattr(self, "_input_width", None):
+            self._input_width = event.width
+            self._sync_composer_soon()
 
     def _is_harness_engine(self, engine: str | None = None) -> bool:
         return (engine or self.engine) in ("opencode", "hermes", "codex", "claude-code")
@@ -1439,7 +1490,7 @@ class PopupChat(BaseHUD):
         try:
             mode = str(self.cfg.get("overlay.presence", "auto") or "auto").strip().lower()
             if mode in ("off", "0", "false", "no", "none"):
-                pres.set_active(False)
+                self._set_presence_state(pres, False, "idle")
                 return
             busy = bool(getattr(self, "busy", False))
             listening = bool(getattr(self, "_listening", False) or getattr(self, "_transcribing", False))
@@ -1452,7 +1503,7 @@ class PopupChat(BaseHUD):
                 paused = False
             active = (mode == "always") or busy or listening or confirming or paused
             if not active:
-                pres.set_active(False)
+                self._set_presence_state(pres, False, "idle")
                 return
             if confirming:
                 state = "confirm"
@@ -1465,9 +1516,15 @@ class PopupChat(BaseHUD):
                 state = "working"
             else:
                 state = "idle"
-            pres.set_active(True, state)
+            self._set_presence_state(pres, True, state)
         except Exception:
             pass
+
+    def _set_presence_state(self, presence, active: bool, state: str) -> None:
+        key = (id(presence), active, state)
+        if getattr(self, "_presence_key", None) != key:
+            presence.set_active(active, state)
+            self._presence_key = key
 
     def _engine_caption_stream(self, chunk: str | None = None) -> None:
         """Stream the harness answer into the on-screen response caption (Skydive-style)."""
@@ -1610,18 +1667,32 @@ class PopupChat(BaseHUD):
 
     def _composer_height(self) -> int:
         try:
-            self._composer.update_idletasks()
             return int(self._composer.winfo_reqheight()) + 20
         except Exception:
             return 112
 
+    def _on_composer_configure(self, event) -> None:
+        size = (event.width, event.height)
+        if size != getattr(self, "_composer_size", None):
+            self._composer_size = size
+            if not self.mini and not self._settings_open:
+                self._queue_place()
+
     def _estimated_height(self) -> int:
         comp = self._composer_height()
         if self.expanded:
-            return max(int(self._h), comp + 215)
+            view = getattr(self, "_conversation", None)
+            scale = getattr(view, "scale", 1.0)
+            # The timeline and draft controls retain the same space at startup
+            # and during execution, including at increased display scales.
+            return max(int(self._h), comp + round(215 * scale))
         return comp
 
     def _layout_card(self, w: int, h: int) -> None:
+        layout_key = (w, h, self._use_orb(), self.mini, self._mini_open, self._badge_phase(), self.theme_name)
+        if getattr(self, "_card_layout_key", None) == layout_key:
+            return
+        self._card_layout_key = layout_key
         if getattr(self, "_mini_badge", None) is not None:
             self._mini_badge.place_forget()
         if self._use_orb():
@@ -1711,7 +1782,7 @@ class PopupChat(BaseHUD):
             ox = max(0, min(int(ox), max(0, sw - 76)))
             oy = max(0, min(int(oy), max(0, sh - 76)))
             self._orb_pos = (ox, oy)
-            self.root.geometry(f"76x76+{ox}+{oy}")
+            self._place_geometry(76, 76, ox, oy)
             self._last_size = (76, 76)
             self._last_mode = "orb"
             self._layout_card(76, 76)
@@ -1733,16 +1804,11 @@ class PopupChat(BaseHUD):
             y = max(6, min(y, max(6, sh - h - 6)))
             self._pos = (x, y)
             self._mini_anchor = (x + w // 2, y)
-            self.root.geometry(f"{w}x{h}+{x}+{y}")
+            self._place_geometry(w, h, x, y)
             self._last_size = (w, h)
             self._last_mode = "mini"
             self._layout_card(w, h)
-            try:
-                self.root.update_idletasks()
-            except Exception:
-                pass
-            self._position_subtitle()
-            self._refresh_caption_anchor()
+            self._queue_reanchor()
             return
         w = min(int(self._w), max(360, sw - 24))
         try:
@@ -1770,14 +1836,29 @@ class PopupChat(BaseHUD):
         y = max(6, min(int(y), max(6, sh - h - 6)))
         self._pos = (x, y)
         self._bar_placed_pos = (x, y)
-        self.root.geometry(f"{w}x{h}+{x}+{y}")
+        self._place_geometry(w, h, x, y)
         self._last_size = (w, h)
         self._last_mode = "bar"
         self._layout_card(w, h)
-        try:
-            self.root.update_idletasks()
-        except Exception:
-            pass
+        self._queue_reanchor()
+
+    def _place_geometry(self, w: int, h: int, x: int, y: int) -> None:
+        key = (w, h, x, y)
+        if getattr(self, "_geometry_key", None) != key:
+            self.root.geometry(f"{w}x{h}+{x}+{y}")
+            self._geometry_key = key
+
+    def _queue_reanchor(self) -> None:
+        if getattr(self, "_reanchor_job", None) is None:
+            try:
+                self._reanchor_job = self.root.after_idle(self._reanchor)
+            except Exception:
+                pass
+
+    def _reanchor(self) -> None:
+        self._reanchor_job = None
+        if self._closed:
+            return
         self._position_subtitle()
         self._refresh_caption_anchor()
 
@@ -2029,32 +2110,39 @@ class PopupChat(BaseHUD):
             return "ok"
         return "idle"
 
-    def _mini_orb_image(self, state: str):
+    def _mini_orb_image(self, state: str, phase: int):
         from PIL import ImageTk
 
         from .core.skydive_ui import orb_badge_frame
 
         pal = getattr(self, "_pal", None) or palette(self.theme_name)
-        bg = BAR_SHADOW  # transparent key -> the orb floats above the pill
-        frames = self._mini_orb_frames.get(state)
-        if not frames or getattr(self, "_mini_orb_bg", bg) != bg:
-            frames = []
-            count = 1 if state == "idle" else 12
-            for i in range(count):
-                frames.append(ImageTk.PhotoImage(orb_badge_frame(40, pal, phase=i / count, state=state, bg=bg)))
-            self._mini_orb_frames[state] = frames
-            self._mini_orb_bg = bg
-        return frames
+        count = 1 if state == "idle" else 12
+        index = phase % count
+        if self._mini_orb_bg != BAR_SHADOW:
+            self._mini_orb_frames.clear()
+            self._mini_orb_bg = BAR_SHADOW
+        frames = self._mini_orb_frames.setdefault(state, [None] * count)
+        if frames[index] is None:
+            # Create at most one animation frame instead of twelve on the
+            # first click/status change. Tk images remain on the UI thread.
+            frames[index] = ImageTk.PhotoImage(
+                orb_badge_frame(40, pal, phase=index / count, state=state, bg=BAR_SHADOW),
+            )
+        return frames[index]
+
+    def _paint_mini_orb_frame(self, state: str) -> None:
+        image = self._mini_orb_image(state, self._mini_orb_phase)
+        if getattr(self, "_mini_last_frame", None) is not image:
+            self.mini_orb_canvas.itemconfigure(self._mini_orb_item, image=image)
+            self._mini_last_frame = image
+        self._mini_status_state = state
 
     def _update_mini_orb(self) -> None:
         cv = getattr(self, "mini_orb_canvas", None)
         if cv is None:
             return
         try:
-            state = self._mini_orb_visual_state()
-            frames = self._mini_orb_image(state)
-            if frames:
-                cv.itemconfigure(self._mini_orb_item, image=frames[self._mini_orb_phase % len(frames)])
+            self._paint_mini_orb_frame(self._mini_orb_visual_state())
             self._schedule_mini_orb()
         except Exception:
             pass
@@ -2084,12 +2172,9 @@ class PopupChat(BaseHUD):
             return
         try:
             state = self._mini_orb_visual_state()
-            frames = self._mini_orb_image(state)
-            if frames:
-                speed = 3 if state in ("listening", "confirm") else (2 if state == "working" else 1)
-                self._mini_orb_phase = (self._mini_orb_phase + speed) % len(frames)
-                self.mini_orb_canvas.itemconfigure(self._mini_orb_item, image=frames[self._mini_orb_phase])
-            self._mini_status_state = state
+            speed = 3 if state in ("listening", "confirm") else (2 if state == "working" else 1)
+            self._mini_orb_phase = (self._mini_orb_phase + speed) % 12
+            self._paint_mini_orb_frame(state)
             if self._mini_voice_on():
                 self._mini_wave_phase = getattr(self, "_mini_wave_phase", 0.0) + 0.9
                 self._update_mini_wave()
@@ -2174,6 +2259,12 @@ class PopupChat(BaseHUD):
             h = max(24, int(cv.winfo_height()))
             focus = self._mini_entry_focused()
             voice = self._mini_voice_on()
+            empty = not self.mini_entry.get("1.0", "end-1c").strip()
+            placeholder = self._mini_placeholder_text() if not voice else ""
+            key = (w, h, focus, voice, empty, placeholder)
+            if getattr(self, "_mini_input_layout_key", None) == key:
+                return
+            self._mini_input_layout_key = key
             if voice:
                 cv.itemconfigure(self._mini_entry_win, state="hidden")
                 cv.itemconfigure(self._mini_placeholder_win, state="hidden")
@@ -2184,14 +2275,10 @@ class PopupChat(BaseHUD):
                 cv.itemconfigure(self._mini_entry_win, state="normal")
                 cv.coords(self._mini_entry_win, 2, max(2, (h - 20) // 2))
                 cv.itemconfigure(self._mini_entry_win, width=max(30, w - 4))
-                self.mini_placeholder.configure(text=self._mini_placeholder_text(), fg=MUTED)
+                self.mini_placeholder.configure(text=placeholder, fg=MUTED)
                 cv.coords(self._mini_placeholder_win, 3, max(2, (h - 17) // 2))
                 for it in self._mini_wave_items:
                     cv.itemconfigure(it, state="hidden")
-                try:
-                    empty = not self.mini_entry.get("1.0", "end-1c").strip()
-                except Exception:
-                    empty = True
                 cv.itemconfigure(self._mini_placeholder_win, state="normal" if empty else "hidden")
             if focus and not voice:
                 cv.coords(self._mini_focus_line, 2, h - 1, w - 2, h - 1)
@@ -3048,7 +3135,7 @@ class PopupChat(BaseHUD):
     def _refresh_engine_ui(self) -> None:
         try:
             self._set_pill(
-                self.engine_btn, ENGINE_LABEL.get(self.engine, self.engine), kind="normal", height=28, font_size=8, chevron=True,
+                self.engine_btn, ENGINE_LABEL.get(self.engine, self.engine), kind="normal", height=30, font_size=9, chevron=True,
             )
         except Exception:
             pass
@@ -4763,42 +4850,42 @@ class PopupChat(BaseHUD):
         threading.Thread(target=_loop, name="bemtevi-popup-ctl", daemon=True).start()
 
     # ------------------------------------------------------------------ event pump
+    @staticmethod
+    def _delta_engine(item):
+        kind, payload = item
+        if (kind == "engine_event" and isinstance(payload, tuple) and len(payload) == 2
+                and isinstance(payload[1], dict) and payload[1].get("type") == "text_delta"):
+            return payload[0]
+        return None
+
     def _pump(self) -> None:
         if self._closed:
             return
+        pending = getattr(self, "_pending_events", None)
+        if pending is None:
+            pending = self._pending_events = deque()
+        deadline = time.perf_counter() + 0.008
+        handled = 0
         try:
-            items: list[tuple[str, Any]] = []
-            try:
-                for _ in range(200):
-                    items.append(self.q.get_nowait())
-            except queue.Empty:
-                pass
-            # Coalesce consecutive streamed text deltas of the same engine into one UI update.
-            i = 0
-            while i < len(items):
-                kind, payload = items[i]
-                if (
-                    kind == "engine_event" and isinstance(payload, tuple) and len(payload) == 2
-                    and isinstance(payload[1], dict) and payload[1].get("type") == "text_delta"
-                ):
-                    eng = payload[0]
+            # Retain FIFO order across slices, even when a callback takes longer
+            # than the budget. A later event never overtakes an older one.
+            while len(pending) < 64:
+                try:
+                    pending.append(self.q.get_nowait())
+                except queue.Empty:
+                    break
+            while pending and not self._closed and handled < 24:
+                if handled and time.perf_counter() >= deadline:
+                    break
+                item = pending.popleft()
+                kind, payload = item
+                engine = self._delta_engine(item)
+                if engine is not None:
                     parts = [str(payload[1].get("text") or "")]
-                    j = i + 1
-                    while j < len(items):
-                        k2, p2 = items[j]
-                        if (
-                            k2 == "engine_event" and isinstance(p2, tuple) and len(p2) == 2 and p2[0] == eng
-                            and isinstance(p2[1], dict) and p2[1].get("type") == "text_delta"
-                        ):
-                            parts.append(str(p2[1].get("text") or ""))
-                            j += 1
-                        else:
-                            break
+                    while pending and self._delta_engine(pending[0]) == engine:
+                        parts.append(str(pending.popleft()[1][1].get("text") or ""))
                     if len(parts) > 1:
-                        payload = (eng, {"type": "text_delta", "text": "".join(parts)})
-                    i = j
-                else:
-                    i += 1
+                        payload = (engine, {"type": "text_delta", "text": "".join(parts)})
                 try:
                     self._handle(kind, payload)
                 except Exception as exc:  # keep UI alive on a single bad event
@@ -4806,6 +4893,7 @@ class PopupChat(BaseHUD):
                         self._add_chip(T(f"erro interno do popup: {exc}", f"internal popup error: {exc}", f"error interno del popup: {exc}"), "chip_err")
                     except Exception:
                         pass
+                handled += 1
         except Exception as exc:
             try:
                 self._add_assistant(T(f"erro interno do popup: {exc}", f"internal popup error: {exc}", f"error interno del popup: {exc}"), "error")
@@ -4813,7 +4901,10 @@ class PopupChat(BaseHUD):
                 pass
         if not self._closed:
             try:
-                delay = 16 if (self.busy or self._listening or self._transcribing) else 40
+                # Yield to Tk's mouse, keyboard and paint events between slices.
+                delay = 1 if pending or not self.q.empty() else 16 if (
+                    self.busy or self._listening or self._transcribing
+                ) else 32
                 self.root.after(delay, self._pump)
             except Exception:
                 pass

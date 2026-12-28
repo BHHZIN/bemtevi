@@ -8,6 +8,7 @@ from collections import deque
 
 from . import bar_ui
 from .core.types import Mode
+from .ui import language
 from .ui import tr3 as T
 
 
@@ -45,31 +46,38 @@ class ConversationView:
         self.goal = self.reply = ""
         self.start = self.elapsed = 0.0
         self._redraw = self._clock_job = None
+        self._font_cache = {}
+        self._widget_values = {}
+        self._draw_key = None
+        self._timer_item = None
+        self._timer_text = None
+        self._shown_panel = None
 
         rail = tk.Frame(a._composer, bg=p["BAR_INPUT"])
-        rail.pack(fill="x", padx=8, pady=(4, 3))
+        rail.pack(fill="x", padx=8, pady=(0, 2))
         self.modes = {}
         for col, value in enumerate((Mode.DRY_RUN, Mode.GUIDE, Mode.REVIEW)):
             rail.grid_columnconfigure(col, weight=1, uniform="tab")
-            item = tk.Label(rail, font=self.font(13, "bold"), cursor="hand2", bd=0, pady=6,
+            item = tk.Label(rail, font=self.font(13, "bold"), cursor="hand2", bd=0, pady=5,
                             highlightthickness=1, highlightcolor=p["ACCENT"])
             item.grid(row=0, column=col, sticky="ew", padx=3, pady=3)
-            self._round_edges(item, p["BAR_INPUT"], 7)
             self.modes[value] = item
             self._accessible(item, lambda m=value: self._select_mode(m))
             item.bind("<Button-1>", lambda _, m=value: self._select_mode(m))
         self.mode = tk.Label(a._composer, bg=bg, fg=p["DIM"], font=self.font(12), bd=0, anchor="w")
-        self.mode.pack(fill="x", padx=12, pady=(3, 8))
-        a._route.pack(fill="x", padx=8, pady=(2, 10))
+        self.mode.pack(fill="x", padx=12, pady=(3, 6))
+        # Put the action scope before the editor, where the operator chooses
+        # the destination and engine before composing a request.
+        a._route.pack(fill="x", before=a._input_row, padx=8, pady=(0, 8))
         self.target = self._button(a._route, "screen", a._show_workspace_menu, color=p["ACCENT"])
-        self.target.configure(anchor="w", padx=1, pady=4)
+        self.target.configure(anchor="w", padx=8, pady=4, font=self.font(12, "bold"))
         self.target.pack(side="left", fill="x", expand=True)
         # The legacy header is written by engine adapters. Keep the full
         # context available to those adapters, out of the visible command bar.
         a._drawer_title = tk.Label(drawer)
         tk.Frame(drawer, bg=p["BORDER"], height=1).pack(fill="x", padx=3)
         tools = tk.Frame(drawer, bg=bg)
-        tools.pack(fill="x", padx=10, pady=(5, 2))
+        tools.pack(fill="x", padx=12, pady=(7, 4))
         self.headline = tk.Label(tools, bg=bg, fg=p["DIM"], font=self.font(12, "bold"), bd=0)
         self.headline.pack(side="left")
         self.history = self._button(tools, "history", lambda: a._spawn_cli("console"))
@@ -83,7 +91,7 @@ class ConversationView:
         self.toggle.configure(font=self.font(12), padx=3, pady=2)
         self.end = a.btn_expand
         self.body = a._text_frame = tk.Frame(drawer, bg=bg)
-        self.body.pack(fill="both", expand=True, padx=8, pady=(1, 9))
+        self.body.pack(fill="both", expand=True, padx=8, pady=(1, 12))
         a.text = tk.Text(self.body, width=1, height=1, bg=p["BAR_INPUT"], fg=p["FG"], bd=0, padx=10,
                          pady=8, wrap="word", font=self.font(14), cursor="arrow", insertwidth=0,
                          state="disabled", highlightthickness=0, selectbackground=p["USER_BG"],
@@ -99,7 +107,7 @@ class ConversationView:
             row = tk.Frame(self.rows, bg=p["BAR_INPUT"])
             row.pack(fill="x")
             widget = self._button(row, icon, lambda i=i: self._suggest(i), color=p["ACCENT"], filled=True)
-            widget.configure(anchor="w", font=self.font(14), pady=round(9*self.scale))
+            widget.configure(anchor="w", font=self.font(14), pady=round(10*self.scale))
             arrow = tk.Label(row, bg=p["BAR_INPUT"], image=self.icon("arrow", p["DIM"]), bd=0, cursor="hand2")
             arrow.pack(side="right", padx=(0, 12))
             arrow.bind("<Button-1>", lambda _, i=i: self._suggest(i))
@@ -108,7 +116,7 @@ class ConversationView:
             if i < 2:
                 tk.Frame(self.rows, bg=p["BORDER"], height=1).pack(fill="x", padx=12)
         self.subtitle = tk.Label(self.welcome, bg=bg, fg=p["MUTED"], font=self.font(12), bd=0)
-        self.subtitle.pack(pady=(10, 0))
+        self.subtitle.pack(pady=(6, 0))
         self._round_edges(self.rows, bg)
         self._round_edges(rail, bg, 4)
         self._round_edges(self.canvas, bg)
@@ -135,6 +143,14 @@ class ConversationView:
 
     def font(self, size: int, weight: str = "normal"):
         return ("Segoe UI", -round(size * self.scale), weight)
+
+    def _configure(self, widget, **options):
+        """Keep Tk's layout invalidation proportional to actual visible changes."""
+        previous = self._widget_values.setdefault(widget, {})
+        changes = {key: val for key, val in options.items() if previous.get(key) != val}
+        if changes:
+            widget.configure(**changes)
+            previous.update(changes)
 
     def icon(self, name, color):
         return self.app._photo(
@@ -178,12 +194,12 @@ class ConversationView:
             if self._hint_before:
                 seq, text = self._hint_before
                 if seq == getattr(app, "_status_seq", -1):
-                    self.mode.configure(text=text)
+                    self._configure(self.mode, text=text)
             self._hint_before = None
         elif not app.busy and not app.confirm_pending() and getattr(widget, "_hint", ""):
             if not self._hint_before:
                 self._hint_before = (getattr(app, "_status_seq", -1), self.mode.cget("text"))
-            self.mode.configure(text=widget._hint)
+            self._configure(self.mode, text=widget._hint)
 
     def _wire_keyboard(self):
         a = self.app
@@ -193,9 +209,10 @@ class ConversationView:
             (a.btn_mic, a._toggle_listen), (a.btn_send, a._on_send_click),
         ):
             self._accessible(widget, action)
-            widget.bind("<FocusIn>", lambda e: e.widget.configure(
-                highlightthickness=1, highlightcolor=self.pal["ACCENT"]), add="+")
-            widget.bind("<FocusOut>", lambda e: e.widget.configure(highlightthickness=0), add="+")
+            # Reserve the focus border at all times so keyboard navigation
+            # and mouse movement cannot shift the adjacent hit targets.
+            widget.configure(highlightthickness=1, highlightcolor=self.pal["ACCENT"],
+                             highlightbackground=widget.cget("bg"))
 
         def shortcut(action):
             def run(_event):
@@ -261,12 +278,14 @@ class ConversationView:
         self.sync()
 
     def _show_body(self):
-        for panel in (self.welcome, self.canvas, self.app.text):
-            panel.place_forget()
         current = self.welcome if self.idle else self.app.text if self.detail else self.canvas
-        current.place(x=0, y=0, relwidth=1, relheight=1)
-        if current is not self.canvas:
-            current.lift()
+        if self._shown_panel is not current:
+            if self._shown_panel is not None:
+                self._shown_panel.place_forget()
+            self._shown_panel = current
+            current.place(x=0, y=0, relwidth=1, relheight=1)
+            if current is not self.canvas:
+                current.lift()
         if self.detail:
             self.app.text.see("end")
         self._queue_draw()
@@ -320,9 +339,12 @@ class ConversationView:
         if w < 60 or h < 34 or self.idle or self.detail:
             return
         from tkinter.font import Font
+
         def fit(text, face, width):
             t = " ".join(text.split())
-            f = Font(root=self.app.root, font=face)
+            f = self._font_cache.get(face)
+            if f is None:
+                f = self._font_cache[face] = Font(root=self.app.root, font=face)
             if f.measure(t) <= width:
                 return t
             lo, hi = 0, len(t)
@@ -342,13 +364,9 @@ class ConversationView:
             self.elapsed = max(0., time.monotonic() - self.start)
         seconds = int(self.elapsed)
         head = self.goal or T("Ações no computador", "Desktop activity", "Acciones en el equipo")
-        c.delete("all")
         size = self.scale
         title_font = self.font(15, "bold")
-        y0 = round(22 * size)
-        c.create_text(15, y0, text=fit(head, title_font, w-100), anchor="w", fill=p["FG"], font=title_font)
-        c.create_text(w-14, y0, text=f"{seconds // 60}:{seconds % 60:02d}", anchor="e",
-                      fill=p["DIM"], font=("Consolas", -round(12*size)))
+        y0 = round(23 * size)
         step = round(29*size)
         rows = list(self.steps)
         latest = self.app._status_text
@@ -360,10 +378,27 @@ class ConversationView:
             rows.append(("reply", self.reply.strip(), None))
         if not rows:
             rows.append(("chip", self.phase_label(), None))
-        limit = max(1, int((h-y0-6)//step))
+        # Include the marker's radius and bottom inset when fitting rows.
+        limit = max(1, int((h-y0-round(13*size))//step))
         rows = rows[-limit:]
+        key = (w, h, head, tuple(rows), self.scale)
+        timer = f"{seconds // 60}:{seconds % 60:02d}"
+        if self._draw_key == key and self._timer_item is not None:
+            if timer != self._timer_text:
+                c.itemconfigure(self._timer_item, text=timer)
+                self._timer_text = timer
+            if running and self._clock_job is None:
+                self._clock_job = self.app.root.after(1000, self._tick)
+            return
+        c.delete("all")
+        self._draw_key = key
+        c.create_text(15, y0, text=fit(head, title_font, w-100), anchor="w", fill=p["FG"], font=title_font)
+        self._timer_item = c.create_text(w-14, y0, text=timer, anchor="e",
+                                        fill=p["DIM"], font=("Consolas", -round(12*size)))
+        self._timer_text = timer
+        c.create_line(14, y0+round(17*size), w-14, y0+round(17*size), fill=p["BORDER"], width=1)
         x = round(22*size)
-        y = y0 + step + 3
+        y = y0 + step + round(6*size)
         if len(rows)>1:
             c.create_line(x, y, x, y+(len(rows)-1)*step, fill=p["BORDER"], width=1)
         for tag, text, elapsed in rows:
@@ -414,8 +449,8 @@ class ConversationView:
         a.btn_speed._hint = T("Alterar velocidade", "Change speed", "Cambiar velocidad")
         a.btn_send._hint = T("Executar tarefa", "Run task", "Ejecutar tarea") + " · Enter"
         a._menu_btn._hint = T("Mais opções", "More options", "Más opciones")
-        self.subtitle.configure(text=T("Edite o comando antes de executar", "Edit the command before running",
-                                       "Edita el comando antes de ejecutar"))
+        self.subtitle.configure(text=T("Escolha um rascunho e edite antes de enviar", "Choose a draft and edit before sending",
+                                       "Elige un borrador y edítalo antes de enviarlo"))
         self.sync()
 
     def sync(self):
@@ -424,24 +459,50 @@ class ConversationView:
         active = phase not in ("idle","done","failed") or a.busy
         if active and self.idle:
             self.set_idle(False)
-        self.headline.configure(text=T("Ações rápidas","Quick actions","Acciones rápidas") if self.idle else
-                                T("Atividade", "Activity", "Actividad"))
+        if phase == "failed" and self.idle:
+            self.set_idle(False)
+        rt = getattr(a, "rt", None)
+        bind = getattr(getattr(rt, "desktop", None), "bind", None)
+        scope = a._panel_target()
+        if bind and scope == "secondary":
+            target = bind.process[:23]
+        elif scope == "window":
+            target = T("Janela atual", "Current window", "Ventana actual")
+        else:
+            target = T("Desktop · vincular janela", "Desktop · choose window", "Escritorio · elegir ventana")
+        physical_warning = (
+            a.mode == Mode.REVIEW and not getattr(rt,"isolated",False) and (
+                not a.cfg.get("desktop.own_cursor",True) or a.cfg.get("desktop.own_cursor_fallback")=="always"
+                or a.background_override is False
+            )
+        )
+        key = (
+            phase, active, self.idle, self.detail, bool(rt and (a._active_runner or a._live)),
+            a._voice_unavailable, bool(a.continuous and a.listen_enabled), a.speak_enabled,
+            a.mode, target, physical_warning, language(),
+            a._status_seq if self._hint_before else None,
+        )
+        if key == getattr(self, "_sync_key", None):
+            self._queue_draw()
+            return
+        self._sync_key = key
+        self._configure(self.headline, text=T("Ações rápidas","Quick actions","Acciones rápidas") if self.idle else
+                        T("Atividade", "Activity", "Actividad"))
         show, hide = (self.stop, self.new) if active else (self.new, self.stop)
         if not show.winfo_manager():
             hide.pack_forget()
             show.pack(side="right", padx=1)
         if not self.idle and not self.toggle.winfo_manager():
             self.toggle.pack(side="right",padx=2)
-        elif self.idle:
+        elif self.idle and self.toggle.winfo_manager():
             self.toggle.pack_forget()
-        self.toggle.configure(text=" " + (T("Etapas","Steps","Pasos") if self.detail else T("Detalhes","Details","Detalles")))
-        rt = getattr(a, "rt", None)
+        self._configure(self.toggle, text=" " + (T("Etapas","Steps","Pasos") if self.detail else T("Detalhes","Details","Detalles")))
         if rt and (phase=="paused" or (phase=="running" and (a._active_runner or a._live))):
-            self.pause.configure(image=self.icon("play" if phase=="paused" else "pause", p["ACCENT"]))
+            self._configure(self.pause, image=self.icon("play" if phase=="paused" else "pause", p["ACCENT"]))
             self.pause._hint = T("Continuar","Resume","Continuar") if phase=="paused" else T("Pausar","Pause","Pausar")
             if not self.pause.winfo_manager():
                 self.pause.pack(side="right")
-        else:
+        elif self.pause.winfo_manager():
             self.pause.pack_forget()
         if a._voice_unavailable:
             a.btn_mic._hint = T("Conferir microfone e [voice]", "Check mic and [voice]", "Revisar micro y [voice]")
@@ -449,8 +510,8 @@ class ConversationView:
             a.btn_mic._hint = T("Pausar escuta contínua", "Pause hands-free listening", "Pausar escucha continua")
         else:
             a.btn_mic._hint = T("Ativar escuta contínua", "Enable hands-free listening", "Activar escucha continua")
-        self.sound.configure(image=self.icon("sound" if a.speak_enabled else "mute",
-                                             p["ACCENT"] if a.speak_enabled else p["DIM"]))
+        self._configure(self.sound, image=self.icon("sound" if a.speak_enabled else "mute",
+                                                   p["ACCENT"] if a.speak_enabled else p["DIM"]))
         self.sound._hint = T("Silenciar respostas","Mute replies","Silenciar respuestas") if a.speak_enabled else T(
             "Ouvir respostas","Read replies aloud","Escuchar respuestas")
         labels = [T("Simular","Dry run","Simular"), T("Guiar","Guide","Guiar"),
@@ -458,28 +519,21 @@ class ConversationView:
         for (mode, control),label in zip(self.modes.items(),labels,strict=True):
             selected = mode == a.mode or (mode==Mode.REVIEW and a.mode==Mode.AUTO)
             bg = p["BAR_HOVER"] if selected else p["BAR_INPUT"]
-            control.configure(text=label, fg=p["FG"] if selected else p["DIM"], bg=bg,
-                              highlightbackground=p["BAR_INPUT"],cursor="arrow" if active else "hand2")
+            self._configure(control, text=label, fg=p["ACCENT"] if selected else p["DIM"], bg=bg,
+                            highlightbackground=p["BAR_INPUT"], cursor="arrow" if active else "hand2")
             for corner in control.winfo_children():
-                corner.configure(bg=bg)
+                self._configure(corner, bg=bg)
         info = {
             Mode.GUIDE:T("Indica onde clicar. Você mantém o controle.","Points to controls. You stay in control.","Tú decides dónde hacer clic."),
             Mode.DRY_RUN:T("Mostra o plano sem executar ações.","Shows the plan without taking action.","Muestra el plan sin ejecutar acciones."),
             Mode.REVIEW:T("Usa o próprio cursor e pede confirmação.", "Uses its own cursor and asks for approval.", "Usa su cursor y solicita confirmación."),
             Mode.AUTO:T("Execução automática com limites de segurança.","Automatic operation with safety checks.","Ejecución automática con límites de seguridad."),
         }[a.mode]
-        if a.mode == Mode.REVIEW and not getattr(rt,"isolated",False) and (
-            not a.cfg.get("desktop.own_cursor",True) or a.cfg.get("desktop.own_cursor_fallback")=="always"
-            or a.background_override is False
-        ):
+        if physical_warning:
             info = T("O mouse físico pode ser usado.", "The physical mouse may be used.", "Puede usar el ratón físico.")
         if not self._hint_before or self._hint_before[0] != a._status_seq:
-            self.mode.configure(text=info)
-        bind = getattr(getattr(rt,"desktop",None),"bind",None)
-        target = bind.process if bind and a._panel_target()=="secondary" else T("Escolher janela","Choose window","Elegir ventana")
-        self.target.configure(text="  " + target[:21] + "  ▾")
-        if phase=="failed" and self.idle:
-            self.set_idle(False)
-        if not self._hint_before:
+            self._configure(self.mode, text=info)
+        self._configure(self.target, text="  " + target + "  ▾")
+        if not self._hint_before and a.pill_lbl.cget("text") != self.phase_label():
             a.pill_lbl.configure(text=self.phase_label())
         self._queue_draw()

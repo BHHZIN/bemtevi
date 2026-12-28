@@ -6,7 +6,7 @@ import time
 from concurrent.futures import Future
 from pathlib import Path, PureWindowsPath
 
-from . import ui
+from . import bar_ui, ui
 from .ui import tr3 as T
 
 
@@ -106,6 +106,33 @@ def _agent_values(agent):
     return agent["host"], window, states.get(agent["state"], "—"), queue, progress
 
 
+def _configure(widget, **options):
+    """Skip identical Tk updates during polling, including native button state changes."""
+    changes = {k: v for k, v in options.items() if str(widget.cget(k)) != str(v)}
+    if changes:
+        widget.configure(**changes)
+
+
+def _sync_rows(tree, rows):
+    """Keep stable row IDs, selection, scroll and keyboard focus across refreshes."""
+    current = list(tree.get_children())
+    for iid in current[:]:
+        if iid not in rows:
+            tree.delete(iid)
+            current.remove(iid)
+    for index, (iid, values) in enumerate(rows.items()):
+        if iid in current:
+            if tuple(map(str, tree.item(iid, "values"))) != tuple(map(str, values)):
+                tree.item(iid, values=values)
+            old = current.index(iid)
+            if old != index:
+                tree.move(iid, "", index)
+                current.insert(index, current.pop(old))
+        else:
+            tree.insert("", index, iid=iid, values=values)
+            current.insert(index, iid)
+
+
 class AgentsStudio:
     """Tk owns widgets and visibility; workers own DB operations and routine replay."""
 
@@ -124,30 +151,44 @@ class AgentsStudio:
         self.replay_stop = threading.Event()
         self.jobs = {}
         self.last_refresh = 0.0
-        self.timer = None
+        self.manual_refresh = self.refresh_again = False
+        self.timer = self.preview_timer = None
+        self._preview_key = None
         self.closed = False
         self.tab = ""
-        self.scale = min(window.winfo_fpixels("1i") / 96, window.winfo_screenwidth() / 800,
-                         max(.5, (window.winfo_screenheight() - 85) / 565))
+        self.scale = min(window.winfo_fpixels("1i") / 96, window.winfo_screenwidth() / 820,
+                         max(.5, (window.winfo_screenheight() - 105) / 610))
         px = self.px
-        self.font = ("Segoe UI", -px(14))
+        self.font = ("Segoe UI", -px(13))
         self.bold = (*self.font, "bold")
         window.title(T("Central · bemtevi", "Control center · bemtevi"))
         window.configure(bg=p["BG"])
-        window.geometry(f"{px(850)}x{px(590)}")
+        window.geometry(f"{px(880)}x{px(600)}")
         window.minsize(px(740), px(515))
         body = self.frame(window)
-        body.pack(fill="both", expand=True, padx=px(20), pady=px(18))
-        title = self.label(body, T("Central de agentes", "Agent center"), font=("Segoe UI", -px(25), "bold"))
-        title.pack(anchor="w")
-        self.label(body, T("Acompanhe clientes MCP e ensine rotinas locais.",
-                           "Monitor MCP clients and teach local routines."), "DIM").pack(anchor="w", pady=(0, px(12)))
-        nav = self.frame(body)
-        nav.pack(fill="x", pady=(0, px(12)))
+        body.pack(fill="both", expand=True, padx=px(24), pady=px(20))
+
+        from PIL import ImageTk
+
+        title_row = self.frame(body)
+        title_row.pack(fill="x", pady=(0, px(18)))
+        self.brand_icon = ImageTk.PhotoImage(bar_ui.app_icon(px(42), p), master=window)
+        window.iconphoto(False, self.brand_icon)
+        self.label(title_row, image=self.brand_icon).pack(side="left", padx=(0, px(12)))
+        heading = self.frame(title_row)
+        heading.pack(side="left", fill="x", expand=True)
+        self.label(heading, T("Central de agentes", "Agent center", "Centro de agentes"),
+                   font=("Segoe UI", -px(25), "bold")).pack(anchor="w")
+        self.label(heading, T("Acompanhe tarefas e ensine rotinas locais.",
+                              "Monitor tasks and teach local routines.",
+                              "Supervisa tareas y enseña rutinas locales."), "DIM").pack(anchor="w")
+        nav = self.frame(body, "PANEL")
+        nav.pack(anchor="w", pady=(0, px(14)))
         self.tab_buttons = {}
-        for key, name in (("agents", T("Agentes", "Agents")), ("demonstrations", T("Demonstrações", "Demonstrations"))):
+        for key, name in (("agents", T("Agentes", "Agents", "Agentes")),
+                          ("demonstrations", T("Demonstrações", "Demonstrations", "Demostraciones"))):
             b = self.button(nav, name, lambda key=key: self.select_tab(key))
-            b.pack(side="left", padx=(0, px(7)))
+            b.pack(side="left", padx=px(3), pady=px(3))
             self.tab_buttons[key] = b
         self.page_area = self.frame(body)
         self.page_area.pack(fill="both", expand=True)
@@ -160,7 +201,8 @@ class AgentsStudio:
         window.bind("<Destroy>", self._on_destroy, add="+")
         ui.rounded_window(window, dark_titlebar=theme != "daylight")
         self.select_tab(tab)
-        self._tick()
+        if self.timer is None:
+            self._tick()
 
     def px(self, n):
         return max(1, round(n * self.scale))
@@ -178,11 +220,12 @@ class AgentsStudio:
         p = self.pal
         button = self.tk.Button(parent, text=text, command=command, font=self.bold,
                                 bg=p["ACCENT" if primary else "PANEL2"], fg=p["ACCENT_FG" if primary else "FG"],
-                                activebackground=p["USER_BG"], activeforeground=p["FG"],
+                                activebackground=bar_ui.mix(p["ACCENT"], p["BG"], .12) if primary else p["BAR_HOVER"],
+                                activeforeground=p["ACCENT_FG" if primary else "FG"],
                                 disabledforeground=p["DIM"], relief="flat", borderwidth=0,
-                                highlightthickness=2, highlightbackground=parent["bg"], highlightcolor=p["ACCENT"],
-                                padx=self.px(10), pady=self.px(6), cursor="hand2", takefocus=1)
-        button.bind("<Return>", lambda _: button.invoke())
+                                highlightthickness=self.px(1), highlightbackground=parent["bg"], highlightcolor=p["ACCENT"],
+                                padx=self.px(12), pady=self.px(8), cursor="hand2", takefocus=1)
+        button.bind("<Return>", lambda _: button.invoke() or "break")
         return button
 
     def tree(self, parent, columns):
@@ -204,45 +247,94 @@ class AgentsStudio:
                 ("Treeheading.padding", {"sticky": "nswe", "children": [
                     ("Treeheading.text", {"sticky": "w"})]})]})])
         style.configure(style_name, background=p["PANEL"], fieldbackground=p["PANEL"],
-                        foreground=p["FG"], rowheight=px(36), borderwidth=0, font=self.font)
-        style.configure(style_name + ".Heading", font=self.bold, background=p["PANEL2"], foreground=p["FG"],
-                        padding=(px(6), px(6)), bordercolor=p["BORDER"], lightcolor=p["PANEL2"], darkcolor=p["PANEL2"])
-        style.map(style_name, background=[("selected", p["USER_BG"])], foreground=[("selected", p["FG"])])
+                        foreground=p["FG"], rowheight=px(38), borderwidth=1, font=self.font,
+                        bordercolor=p["BORDER"], lightcolor=p["BORDER"], darkcolor=p["BORDER"], relief="flat")
+        style.configure(style_name + ".Heading", font=self.bold, background=p["PANEL2"], foreground=p["DIM"],
+                        padding=(px(8), px(8)), bordercolor=p["PANEL2"], lightcolor=p["PANEL2"], darkcolor=p["PANEL2"])
+        style.map(style_name, background=[("selected", p["USER_BG"])], foreground=[("selected", p["FG"])],
+                  bordercolor=[("focus", p["ACCENT"]), ("!focus", p["BORDER"])])
         tree = self.ttk.Treeview(parent, columns=[col[0] for col in columns], show="headings", selectmode="browse",
                                  style=style_name, takefocus=True, height=3)
         for name, title, width in columns:
             tree.heading(name, text=title, anchor="w")
             tree.column(name, width=px(width), minwidth=px(43), anchor="w")
-        scroll = self.ttk.Scrollbar(parent, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
+        # Borrow simple themed scrollbar elements without switching the parent's theme.
+        scroll_style = style_name.removesuffix(".Treeview") + ".Vertical.TScrollbar"
+        if "clam" in style.theme_names():
+            trough, thumb = "BemteviHub.Scrollbar.trough", "BemteviHub.Scrollbar.thumb"
+            if trough not in style.element_names():
+                style.element_create(trough, "from", "clam", "Vertical.Scrollbar.trough")
+            if thumb not in style.element_names():
+                style.element_create(thumb, "from", "clam", "Vertical.Scrollbar.thumb")
+            style.layout(scroll_style, [(trough, {"sticky": "nswe", "children": [
+                (thumb, {"expand": "1", "sticky": "nswe"})]})])
+        style.configure(scroll_style, background=p["BORDER"], troughcolor=p["PANEL"], bordercolor=p["PANEL"],
+                        lightcolor=p["BORDER"], darkcolor=p["BORDER"], arrowsize=px(9))
+        style.map(scroll_style, background=[("active", p["BAR_HOVER"])])
+        scroll = self.ttk.Scrollbar(parent, orient="vertical", style=scroll_style, command=tree.yview)
+
+        def set_scroll(first, last):
+            scroll.set(first, last)
+            if float(first) <= 0 and float(last) >= 1:
+                if scroll.winfo_manager():
+                    scroll.pack_forget()
+            elif not scroll.winfo_manager():
+                scroll.pack(side="right", fill="y", before=tree)
+
+        tree.configure(yscrollcommand=set_scroll)
         tree.pack(side="left", fill="both", expand=True)
         return tree
 
     def _build_agents(self, page):
+        overview = self.frame(page)
+        overview.pack(fill="x", pady=(0, self.px(12)))
+        self.agent_counts = {}
+        for index, (key, caption, color) in enumerate((
+            ("connected", T("Conectados", "Connected", "Conectados"), "FG"),
+            ("running", T("Executando", "Running", "En ejecución"), "OK"),
+            ("queued", T("Na fila", "Queued", "En cola"), "WARN"),
+        )):
+            overview.grid_columnconfigure(index, weight=1, uniform="stats")
+            stat = self.frame(overview, "PANEL", card=True)
+            stat.grid(row=0, column=index, sticky="ew", padx=(0, self.px(8) if index < 2 else 0))
+            self.label(stat, caption, "DIM").pack(anchor="w", padx=self.px(14), pady=(self.px(9), 0))
+            number = self.label(stat, "—", color, font=("Segoe UI", -self.px(23), "bold"))
+            number.pack(anchor="w", padx=self.px(14), pady=(0, self.px(9)))
+            self.agent_counts[key] = number
         header = self.frame(page)
-        header.pack(fill="x", pady=(0, self.px(8)))
-        self.agent_summary = self.label(header, T("Consultando agentes…", "Checking agents…"), "DIM", font=self.bold)
+        header.pack(fill="x", pady=(0, self.px(7)))
+        self.agent_summary = self.label(header, T("Consultando agentes…", "Checking agents…", "Consultando agentes…"),
+                                        "DIM", font=self.bold)
         self.agent_summary.pack(side="left")
-        self.refresh_button = self.button(header, T("Atualizar", "Refresh"), self.refresh_agents)
+        self.refresh_button = self.button(header, T("Atualizar", "Refresh", "Actualizar"), self.refresh_agents)
         self.refresh_button.pack(side="right")
         card = self.frame(page, "PANEL", card=True)
         card.pack(fill="both", expand=True)
-        self.agent_tree = self.tree(card, [("host", T("Cliente", "Client"), 110),
-            ("target", "HWND · PID", 190), ("state", T("Estado", "State"), 150),
-            ("queue", T("Fila da janela", "Window queue"), 130), ("progress", T("Ações", "Actions"), 90)])
-        self.agent_tree.bind("<<TreeviewSelect>>", lambda _: self._controls())
+        self.agent_tree = self.tree(card, [("host", T("Cliente", "Client", "Cliente"), 116),
+            ("target", "HWND · PID", 158), ("state", T("Estado", "State", "Estado"), 160),
+            ("queue", T("Fila da janela", "Window queue", "Cola de ventana"), 132),
+            ("progress", T("Ações", "Actions", "Acciones"), 92)])
+        self.agent_tree.bind("<<TreeviewSelect>>", self._agent_selected)
+        self.agent_empty = self.label(card, T("Nenhuma sessão ativa", "No active sessions", "No hay sesiones activas"),
+                                      "DIM", font=self.bold)
         action = self.frame(page)
         action.pack(fill="x", pady=(self.px(12), 0))
-        self.agent_status = self.label(action, T("Selecione um agente para interromper suas ações.",
-                                                 "Select an agent to stop its actions."), "DIM", anchor="w")
-        self.agent_status.pack(side="left", fill="x", expand=True)
-        self.stop_agent_button = self.button(action, T("Parar agente", "Stop agent"), self.stop_agent)
+        details = self.frame(action)
+        details.pack(side="left", fill="x", expand=True)
+        self.agent_selection = self.label(details, T("Nenhum agente selecionado", "No agent selected",
+                                                     "Ningún agente seleccionado"), font=self.bold, anchor="w")
+        self.agent_selection.pack(fill="x")
+        self.agent_status = self.label(details, T("Selecione um agente para interromper suas ações.",
+                                                   "Select an agent to stop its actions.",
+                                                   "Selecciona un agente para detener sus acciones."),
+                                       "DIM", anchor="w")
+        self.agent_status.pack(fill="x")
+        self.stop_agent_button = self.button(action, T("Parar agente", "Stop agent", "Detener agente"), self.stop_agent)
         self.stop_agent_button.pack(side="right")
 
     def _build_demonstrations(self, page):
-        page.columnconfigure(0, weight=1, uniform="demo")
-        page.columnconfigure(1, weight=1, uniform="demo")
+        page.columnconfigure(0, weight=2, uniform="demo")
+        page.columnconfigure(1, weight=3, uniform="demo")
         page.rowconfigure(1, weight=1)
         target_header = self.frame(page)
         target_header.grid(row=0, column=0, sticky="ew", padx=(0, self.px(6)), pady=(0, self.px(6)))
@@ -262,10 +354,12 @@ class AgentsStudio:
         self.preview_summary = self.label(preview_card, T("Nenhuma rotina", "No routine"), "DIM", anchor="w")
         self.preview_summary.pack(fill="x", padx=self.px(10), pady=self.px(8))
         self.preview_canvas = self.tk.Canvas(preview_card, bg=self.pal["PANEL2"], highlightthickness=0, height=self.px(90))
-        self.preview_canvas.pack(fill="both", expand=True, padx=self.px(10), pady=(0, self.px(5)))
-        self.preview_canvas.bind("<Configure>", lambda _: self._paint_preview())
-        self.preview_actions = self.tree(preview_card, [("step", "#", 35), ("kind", T("Ação", "Action"), 110),
-                                                        ("point", T("Posição", "Position"), 90)])
+        self.preview_canvas.pack(fill="both", expand=True, padx=self.px(12), pady=(0, self.px(10)))
+        self.preview_canvas.bind("<Configure>", self._schedule_preview)
+        preview_list = self.frame(preview_card, "PANEL")
+        preview_list.pack(fill="x", side="bottom", padx=self.px(1), pady=self.px(1))
+        self.preview_actions = self.tree(preview_list, [("step", "#", 46), ("kind", T("Ação", "Action", "Acción"), 125),
+                                                       ("point", T("Posição", "Position", "Posición"), 100)])
         toolbar = self.frame(page)
         toolbar.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(self.px(10), 0))
         self.record_button = self.button(toolbar, T("Gravar", "Record"), self.start_recording, primary=True)
@@ -286,15 +380,20 @@ class AgentsStudio:
     def select_tab(self, tab):
         if tab not in self.pages:
             raise ValueError("Seção inválida.")
+        if tab == self.tab:
+            return
         if self.tab:
             self.pages[self.tab].pack_forget()
         self.tab = tab
         self.pages[tab].pack(fill="both", expand=True)
         for key, button in self.tab_buttons.items():
-            button.configure(bg=self.pal["USER_BG" if key == tab else "PANEL2"],
-                             fg=self.pal["ACCENT" if key == tab else "FG"])
+            selected = key == tab
+            _configure(button, bg=self.pal["USER_BG" if selected else "PANEL"],
+                       fg=self.pal["ACCENT" if selected else "DIM"],
+                       activebackground=self.pal["USER_BG" if selected else "BAR_HOVER"],
+                       activeforeground=self.pal["ACCENT" if selected else "FG"])
         if tab == "agents":
-            self.refresh_agents()
+            self.refresh_agents(automatic=True)
         elif not self.targets:
             self.refresh_windows()
         self._controls()
@@ -306,61 +405,110 @@ class AgentsStudio:
             self.hub = AgentHub()
         return self.hub.list_agents()
 
-    def refresh_agents(self):
-        if "agents" not in self.jobs and not self.closed:
+    def refresh_agents(self, *, automatic=False):
+        if self.closed:
+            return
+        if not automatic:
+            self.manual_refresh = True
+            if "agents" in self.jobs:
+                # A click during automatic polling requests one fresh read after
+                # the pending result, rather than silently discarding the click.
+                self.refresh_again = True
+        if "agents" not in self.jobs:
             self.last_refresh = time.monotonic()
             self.jobs["agents"] = (_worker(self._list_agents), self._show_agents, self.agent_status)
-            self._controls()
+        self._controls()
+        self._wake()
 
     def _show_agents(self, rows):
         self.agents = {row["id"]: row for row in rows}
-        tree = self.agent_tree
-        for iid in tree.get_children():
-            if iid not in self.agents:
-                tree.delete(iid)
-        for iid, row in self.agents.items():
-            values = _agent_values(row)
-            if tree.exists(iid):
-                if tuple(map(str, tree.item(iid, "values"))) != tuple(map(str, values)):
-                    tree.item(iid, values=values)
-            else:
-                tree.insert("", "end", iid=iid, values=values)
+        symbols = {"running": "●", "waiting": "◷", "cancelling": "…", "completed": "✓",
+                   "cancelled": "■", "failed": "!", "stale": "!", "idle": "○"}
+
+        def values(row):
+            host, window, state, queue, progress = _agent_values(row)
+            return host, window, f"{symbols.get(row['state'], '·')}  {state}", queue, progress
+
+        _sync_rows(self.agent_tree, {iid: values(row) for iid, row in self.agents.items()})
+        if rows:
+            self.agent_empty.place_forget()
+        else:
+            _configure(self.agent_empty, text=T("Nenhuma sessão ativa", "No active sessions", "No hay sesiones activas"))
+            self.agent_empty.place(relx=.5, rely=.55, anchor="center")
         waiting = sum(row["state"] == "waiting" for row in rows)
         running = sum(row["state"] == "running" for row in rows)
-        summary = T(f"{len(rows)} {'conectado' if len(rows) == 1 else 'conectados'} · {running} em execução · {waiting} na fila",
-                    f"{len(rows)} connected · {running} running · {waiting} queued") if rows else T(
-                    "Nenhum agente conectado", "No connected agents")
-        self.agent_summary.configure(text=summary, fg=self.pal["FG"] if rows else self.pal["DIM"])
+        for name, count in (("connected", len(rows)), ("running", running), ("queued", waiting)):
+            _configure(self.agent_counts[name], text=str(count))
+        _configure(self.agent_summary, text=T("Sessões MCP", "MCP sessions", "Sesiones MCP") if rows else T(
+            "Nenhum agente conectado", "No connected agents", "Ningún agente conectado"),
+            fg=self.pal["FG"] if rows else self.pal["DIM"])
+        self._update_agent_selection()
+
+    def _update_agent_selection(self):
+        selected = self.agent_tree.selection()
+        row = self.agents.get(selected[0]) if selected else None
+        if row:
+            host, _, state, _, progress = _agent_values(row)
+            title = f"{host}  ·  {state}  ·  {progress}"
+            color = "FG"
+        else:
+            title = T("Nenhum agente selecionado", "No agent selected", "Ningún agente seleccionado")
+            color = "DIM"
+        _configure(self.agent_selection, text=title, fg=self.pal[color])
+
+    def _agent_selected(self, _event=None):
+        selected = self.agent_tree.selection()
+        if selected and selected[0] in self.agents:
+            message = T("A parada cancela ações pendentes.", "Stop cancels pending actions.",
+                        "Detener cancela acciones pendientes.")
+        else:
+            message = T("Selecione um agente para interromper suas ações.", "Select an agent to stop its actions.",
+                        "Selecciona un agente para detener sus acciones.")
+        _configure(self.agent_status, text=message, fg=self.pal["DIM"])
+        self._update_agent_selection()
+        self._controls()
 
     def stop_agent(self):
         selected = self.agent_tree.selection()
         if not selected or "cancel_agent" in self.jobs:
             return
         iid = selected[0]
-        if iid not in self.agents or self.hub is None:
+        if (iid not in self.agents or self.hub is None
+                or self.agents[iid]["state"] not in {"idle", "waiting", "running"}):
             return
+        self._cancel_agent_id = iid
         self.jobs["cancel_agent"] = (_worker(self.hub.cancel, iid), self._agent_stopped, self.agent_status)
         self._controls()
+        self._wake()
 
     def _agent_stopped(self, found):
+        iid = getattr(self, "_cancel_agent_id", None)
+        if iid in self.agents:
+            if found:
+                self.agents[iid] = {**self.agents[iid], "state": "cancelling"}
+            else:
+                self.agents.pop(iid)
+            self._show_agents(list(self.agents.values()))
+        if "agents" in self.jobs:
+            # This read may have started before cancellation was acknowledged.
+            self._discard_agents_read = True
+            self.refresh_again = True
         self.agent_status.configure(text=T("Parada solicitada.", "Stop requested.") if found else T(
             "O agente já saiu.", "The agent has left."), fg=self.pal["DIM"])
-        self.refresh_agents()
+        self.refresh_agents(automatic=True)
 
     def refresh_windows(self):
         if self._demo_busy():
             return
         self.jobs["windows"] = (_worker(_workspace_targets), self._show_targets, self.demo_status)
         self._controls()
+        self._wake()
 
     def _show_targets(self, targets):
-        selected = self.target_tree.selection()
         self.targets = targets
-        self.target_tree.delete(*self.target_tree.get_children())
-        for iid, (hwnd, pid, app, _) in targets.items():
-            self.target_tree.insert("", "end", iid=iid, values=(app, f"{hwnd} · {pid}"))
-        if selected and selected[0] in targets:
-            self.target_tree.selection_set(selected[0])
+        _sync_rows(self.target_tree, {
+            iid: (app, f"{hwnd} · {pid}") for iid, (hwnd, pid, app, _) in targets.items()
+        })
         self._demo_message(T("Selecione a janela para gravar ou reexecutar.", "Select the window to record or replay.")
                            if targets else T("Nenhuma janela disponível na tela secundária.",
                                              "No windows available on the secondary monitor."))
@@ -379,16 +527,19 @@ class AgentsStudio:
         selected = self.agent_tree.selection()
         row = self.agents.get(selected[0]) if selected else None
         can_stop = row and row["state"] in {"idle", "waiting", "running"} and "cancel_agent" not in self.jobs
-        self.stop_agent_button.configure(state="normal" if can_stop else "disabled")
-        self.refresh_button.configure(state="disabled" if "agents" in self.jobs else "normal")
+        _configure(self.stop_agent_button, state="normal" if can_stop else "disabled")
+        _configure(self.refresh_button, state="disabled" if self.manual_refresh and "agents" in self.jobs else "normal")
         free = not self._demo_busy()
         target = self._selected_target()
         for widget in (self.windows_button, self.open_button):
-            widget.configure(state="normal" if free else "disabled")
-        self.record_button.configure(state="normal" if free and target else "disabled")
-        self.save_button.configure(state="normal" if free and self.routine is not None else "disabled")
-        self.replay_button.configure(state="normal" if free and target and self.routine is not None else "disabled")
-        self.stop_replay_button.configure(state="normal" if "replay" in self.jobs and not self.replay_stop.is_set() else "disabled")
+            _configure(widget, state="normal" if free else "disabled")
+        _configure(self.record_button, state="normal" if free and target else "disabled",
+                   bg=self.pal["ACCENT" if free and target else "PANEL2"])
+        _configure(self.save_button, state="normal" if free and self.routine is not None else "disabled")
+        can_replay = free and target and self.routine is not None
+        _configure(self.replay_button, state="normal" if can_replay else "disabled",
+                   bg=self.pal["ACCENT" if can_replay else "PANEL2"])
+        _configure(self.stop_replay_button, state="normal" if "replay" in self.jobs and not self.replay_stop.is_set() else "disabled")
 
     def _show_indicator(self):
         win = self.tk.Toplevel(self.window)
@@ -447,6 +598,7 @@ class AgentsStudio:
         self.pause_button.configure(state="disabled")
         self.stop_record_button.configure(state="disabled")
         self.jobs["record"] = (_worker(operation, *args), callback, self.demo_status)
+        self._wake()
 
     def _record_started(self, recorder):
         if self.indicator_visible.is_set() and self.indicator_window is not None:
@@ -515,10 +667,12 @@ class AgentsStudio:
             self._demo_message(T("Gravação interrompida.", "Recording interrupted."), "ERR")
         else:
             paused = state == "paused"
-            self.indicator_status.configure(text=(T("Ⅱ Pausada", "Ⅱ Paused") if paused else
-                T("● Gravando", "● Recording")) + f"  ·  {self.recorder.action_count}", fg=self.pal["WARN" if paused else "ERR"])
-            self.pause_button.configure(text=T("Retomar", "Resume") if paused else T("Pausar", "Pause"), state="normal")
-            self.stop_record_button.configure(state="normal")
+            _configure(self.indicator_status, text=(T("Ⅱ Pausada", "Ⅱ Paused", "Ⅱ En pausa") if paused else
+                T("● Gravando", "● Recording", "● Grabando")) + f"  ·  {self.recorder.action_count}",
+                       fg=self.pal["WARN" if paused else "ERR"])
+            _configure(self.pause_button, text=T("Retomar", "Resume", "Reanudar") if paused else
+                       T("Pausar", "Pause", "Pausar"), state="normal")
+            _configure(self.stop_record_button, state="normal")
 
     def _show_routine(self, data):
         self.routine, self.preview = data
@@ -534,17 +688,26 @@ class AgentsStudio:
             points = action.get("points", [])
             point = ", ".join(map(str, points[0])) if points else "—"
             self.preview_actions.insert("", "end", values=(i, kinds.get(action["kind"], action["kind"]), point))
-        self._paint_preview()
+        self._schedule_preview()
 
     def _routine_loaded(self, data):
         self._show_routine(data)
         self._demo_message(T("Rotina aberta. Selecione o destino e confira a prévia.",
                              "Routine opened. Select a target and review the preview."), "OK")
 
+    def _schedule_preview(self, _event=None):
+        if self.preview_timer is None and not self.closed:
+            self.preview_timer = self.window.after(20, self._paint_preview)
+
     def _paint_preview(self):
+        self.preview_timer = None
         cv, p = self.preview_canvas, self.pal
-        cv.delete("all")
         width, height = cv.winfo_width(), cv.winfo_height()
+        key = (id(self.preview), width, height)
+        if key == self._preview_key:
+            return
+        self._preview_key = key
+        cv.delete("all")
         if not self.preview:
             cv.create_text(width / 2, height / 2, text=T("Prévia de gestos", "Gesture preview"), fill=p["DIM"], font=self.font)
             return
@@ -570,10 +733,11 @@ class AgentsStudio:
             self.routine = self.preview = None
             self.preview_summary.configure(text=T("Nenhuma rotina", "No routine"), fg=self.pal["DIM"])
             self.preview_actions.delete(*self.preview_actions.get_children())
-            self._paint_preview()
+            self._schedule_preview()
             self.jobs["routine"] = (_worker(_load_routine, Path(path)), self._routine_loaded, self.demo_status)
             self._demo_message(T("Abrindo…", "Opening…"))
             self._controls()
+            self._wake()
 
     def save_routine(self):
         from tkinter import filedialog
@@ -585,6 +749,7 @@ class AgentsStudio:
             self.jobs["routine"] = (_worker(_save_routine, self.routine, Path(path)), self._routine_saved, self.demo_status)
             self._demo_message(T("Salvando…", "Saving…"))
             self._controls()
+            self._wake()
 
     def _routine_saved(self, _):
         self._demo_message(T("Rotina salva.", "Routine saved."), "OK")
@@ -606,6 +771,7 @@ class AgentsStudio:
         self.jobs["replay"] = (_worker(_replay, self.routine, target, self.replay_stop, self.config), self._replay_done, self.demo_status)
         self._demo_message(T("Executando rotina…", "Replaying routine…"), "ACCENT")
         self._controls()
+        self._wake()
 
     def stop_replay(self):
         self.replay_stop.set()
@@ -618,28 +784,54 @@ class AgentsStudio:
                              f"{count} actions performed" + (" · stopped" if stopped else " · complete")),
                            "WARN" if stopped else "OK")
 
+    def _wake(self):
+        if self.closed:
+            return
+        if getattr(self, "timer", None) is not None:
+            self.window.after_cancel(self.timer)
+        self.timer = self.window.after(30, self._tick)
+
     def _tick(self):
+        self.timer = None
         if self.closed:
             return
         for name, (job, callback, status) in list(self.jobs.items()):
             if not job.done():
                 continue
             self.jobs.pop(name)
+            if name == "agents":
+                self.last_refresh = time.monotonic()
+                self.manual_refresh = False
             try:
-                callback(job.result())
+                if name == "agents" and getattr(self, "_discard_agents_read", False):
+                    self._discard_agents_read = False
+                else:
+                    callback(job.result())
             except Exception:
                 if name == "agents":
                     self._show_agents([])
-                    self.agent_summary.configure(text=T("Central indisponível", "Center unavailable"), fg=self.pal["ERR"])
+                    self.agent_summary.configure(text=T("Central indisponível", "Center unavailable",
+                                                        "Centro no disponible"), fg=self.pal["ERR"])
+                    self.agent_empty.configure(text=T("Não foi possível consultar as sessões.",
+                                                      "Could not read sessions.", "No se pudieron consultar las sesiones."))
+                    for number in self.agent_counts.values():
+                        _configure(number, text="—")
                 if name == "record":
                     self.cancel_recording()
                 status.configure(text=T("Não foi possível completar a operação. Tente novamente.",
                                         "Operation failed. Try again."), fg=self.pal["ERR"])
             self._controls()
+            if name == "agents" and self.refresh_again:
+                self.refresh_again = False
+                self.refresh_agents()
         if self.tab == "agents" and self.window.winfo_viewable() and time.monotonic() - self.last_refresh >= 1.5:
-            self.refresh_agents()
+            self.refresh_agents(automatic=True)
         self._record_status()
-        self.timer = self.window.after(125, self._tick)
+        # UI input and worker receipts get a short scheduling interval. Idle pages
+        # need neither constant button updates nor frequent database polls.
+        if self.timer is None:
+            delay = 40 if self.jobs else 125 if self.indicator_window is not None else 250
+            self.timer = self.window.after(delay, self._tick)
 
     def _on_destroy(self, event):
         if event.widget is self.window:
@@ -651,9 +843,10 @@ class AgentsStudio:
         self.closed = True
         self.replay_stop.set()
         self.cancel_recording()
-        if self.timer:
-            self.window.after_cancel(self.timer)
-        self.timer = None
+        for timer in (self.timer, self.preview_timer):
+            if timer is not None:
+                self.window.after_cancel(timer)
+        self.timer = self.preview_timer = None
 
     def close(self):
         self._cleanup()

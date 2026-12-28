@@ -2,6 +2,14 @@
 
 Use the [comparison protocol](../docs/comparison-protocol.md) for official measurements. Distinguish fixed commands, simulations, guide mode and autonomous verified execution. Record all trials and preserve original fixtures.
 
+## Local interface responsiveness on Windows
+
+```powershell
+uv run --no-sync python evals/daily_windows.py ui --out dist/qa-ui
+```
+
+Use a fresh output folder and an unlocked Windows session. The worker creates a separate Win32 desktop with simulated task state. It measures antialiased surface generation, cached states, synthetic Tk mode clicks, single-line and multiline draft edits, and status updates. Themes use Midnight 100%, Aurora 125% and Daylight 150%. Each report contains local samples, median, p95 and synthetic screenshots. There are no provider calls, no physical input injection and no desktop switching. Timing includes Tk event and idle processing, separate from display compositor presentation and model response latency.
+
 ## Client coordination on Windows
 
 ```powershell

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.0rc13 · Windows visual preview
+
+- Refine the shared desktop themes, focus and interaction states, floating panel, settings and activity views.
+- Cache raster surfaces, icon states and fonts. Render only rounded corners at high resolution and schedule presence animation frames individually.
+- Keep the expanded command editor at a stable height, bound event processing to short UI slices and reuse activity layout between updates. Target and engine appear before the editor.
+- Discover local integrations asynchronously, preserve selection during agent refresh and read history and Trace previews on worker threads.
+- The MCP card displays pending action feedback and supports narrow layouts. See the [interface guide](docs/interface.md) and [UI test procedure](docs/ui-responsiveness.md).
+
 ## 0.24.0rc12 · Windows preview
 
 - Agent center with per-window queues, progress and individual cancellation. Different windows can run concurrently. A client refreshes its observation after another agent acts on its target.

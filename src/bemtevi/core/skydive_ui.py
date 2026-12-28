@@ -1284,18 +1284,18 @@ class PresenceOrb:
             return str(self.pal.get("ERR", "#ff6b6b"))
         return "#ffd60a"
 
-    def _build_frames(self) -> None:
-        if self._frames:
-            return
-        from PIL import ImageTk
+    def _frame_at(self, index: int):
+        """Render only the frame needed for this tick, on the UI thread."""
+        if not self._frames:
+            self._frames = [None] * 28
+        index %= len(self._frames)
+        photo = self._frames[index]
+        if photo is None:
+            from PIL import ImageTk
 
-        frames = []
-        n = 28
-        for i in range(n):
-            phase = i / float(n)
-            image = orb_frame(ORB_SIZE, self.pal, phase=phase, state=self._state)
-            frames.append(ImageTk.PhotoImage(image))
-        self._frames = frames
+            image = orb_frame(ORB_SIZE, self.pal, phase=index / len(self._frames), state=self._state)
+            photo = self._frames[index] = ImageTk.PhotoImage(image, master=self.win)
+        return photo
 
     def _apply_alpha(self) -> None:
         if self.win is None:
@@ -1312,14 +1312,22 @@ class PresenceOrb:
             self._active = False
             self._state = state
             return
-        self._active = bool(active)
+        active = bool(active)
         state = str(state or "working").lower()
-        if state != self._state and self._frames:
+        if active == self._active and state == self._state and self.win is not None:
+            try:
+                if self.win.winfo_exists():
+                    return
+            except Exception:
+                pass
+        self._active = active
+        if state != self._state:
             self._frames = []
+            self._frame_idx = 0
         self._state = state
         if self._active:
             self._ensure_win()
-            self._build_frames()
+            self.cv.itemconfigure(self._orb_item, image=self._frame_at(self._frame_idx))
             self._fade_to = 1.0
             self._fade_at = time.monotonic()
             try:
@@ -1393,15 +1401,14 @@ class PresenceOrb:
                 self._fade_at = 0.0
         if not self._active and self._alpha <= 0.01:
             return
-        self._build_frames()
-        if self._frames:
-            # faster pulse while listening / confirming
-            speed = 2 if self._state in ("listening", "confirm") else 1
-            self._frame_idx = (self._frame_idx + speed) % len(self._frames)
-            try:
-                self.cv.itemconfigure(self._orb_item, image=self._frames[self._frame_idx])
-            except Exception:
-                pass
+        # Faster pulse while listening / confirming. At most one new frame
+        # per tick, irrespective of how many times the state was changed.
+        speed = 2 if self._state in ("listening", "confirm") else 1
+        self._frame_idx = (self._frame_idx + speed) % 28
+        try:
+            self.cv.itemconfigure(self._orb_item, image=self._frame_at(self._frame_idx))
+        except Exception:
+            pass
         # label + status dot
         label = "bemtevi"
         if self._state == "paused":

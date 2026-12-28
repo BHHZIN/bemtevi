@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
+from functools import lru_cache
+from threading import RLock
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 _SS = 4
 
@@ -32,69 +35,133 @@ def _down(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     return img.resize(size, Image.Resampling.LANCZOS)
 
 
-_SURFACE_CACHE: dict[tuple, Image.Image] = {}
+# Cache finished images, not supersampled buffers. LRU avoids flushing hot
+# button states when a user resizes the panel through many intermediate sizes.
+_SURFACE_CACHE: OrderedDict[tuple, Image.Image] = OrderedDict()
+_CACHE_LOCK = RLock()
+_CACHE_BYTES = 24 * 1024 * 1024
+_CACHE_ITEMS = 192
 
 
 def _pal_key(pal: dict[str, str]) -> tuple:
     return tuple(sorted((str(k), str(v)) for k, v in pal.items()))
 
 
+def _cache_get(key: tuple) -> Image.Image | None:
+    with _CACHE_LOCK:
+        hit = _SURFACE_CACHE.get(key)
+        if hit is not None:
+            _SURFACE_CACHE.move_to_end(key)
+        return hit
+
+
+def _image_bytes(img: Image.Image) -> int:
+    return img.width * img.height * len(img.getbands())
+
+
 def _cache_put(key: tuple, img: Image.Image) -> Image.Image:
-    if len(_SURFACE_CACHE) > 160:
-        for old in list(_SURFACE_CACHE)[:80]:
-            _SURFACE_CACHE.pop(old, None)
-    _SURFACE_CACHE[key] = img
+    size = _image_bytes(img)
+    if size > _CACHE_BYTES:
+        return img
+    with _CACHE_LOCK:
+        previous = _SURFACE_CACHE.get(key)
+        if previous is not None:
+            _SURFACE_CACHE.move_to_end(key)
+            return previous
+        total = sum(_image_bytes(value) for value in _SURFACE_CACHE.values()) + size
+        while _SURFACE_CACHE and (len(_SURFACE_CACHE) >= _CACHE_ITEMS or total > _CACHE_BYTES):
+            _, old = _SURFACE_CACHE.popitem(last=False)
+            total -= _image_bytes(old)
+        _SURFACE_CACHE[key] = img
     return img
 
 
-def card_surface(width: int, height: int, radius: int, pal: dict[str, str]) -> Image.Image:
-    """Rounded card (RGB on the transparent-key shadow color) used as the window background.
+@lru_cache(maxsize=64)
+def _rounded_tile(radius: int, base: str, fill: str, outline: str, inset: int) -> Image.Image:
+    """Antialias a small rounded rectangle once, including its entire border."""
+    ss = 4
+    edge = radius + inset + 3
+    side = edge * 2 + 1
+    image = Image.new("RGB", (side * ss, side * ss), base)
+    pen = ImageDraw.Draw(image)
+    start = inset * ss
+    end = side * ss - inset * ss - 1
+    pen.rounded_rectangle((start, start, end, end), radius=radius * ss,
+                          fill=fill, outline=outline, width=ss)
+    return _down(image, (side, side))
 
-    Rendered antialiased once per size/theme and cached, so expanding the drawer or growing the
-    composer does not re-run PIL on the Tk thread on every resize.
+
+def _rounded_panel(w: int, h: int, radius: int, base: str, fill: str, outline: str, *, inset: int = 0) -> Image.Image:
+    """Compose the native-size surface using nine slices.
+
+    Only the corners of a card need supersampling. Rendering large rectangles
+    at 3x/4x resolution on the Tk thread made typing and resizing expensive.
     """
+    radius = max(1, min(int(radius), (min(w, h) - 2 * inset - 1) // 2))
+    tile = _rounded_tile(radius, base, fill, outline, inset)
+    edge = tile.width // 2
+    if min(w, h) < tile.width:
+        # Very small pills can have overlapping corners; rasterize them once.
+        ss = 3
+        image = Image.new("RGB", (w * ss, h * ss), base)
+        ImageDraw.Draw(image).rounded_rectangle(
+            (inset * ss, inset * ss, w * ss - inset * ss - 1, h * ss - inset * ss - 1),
+            radius=radius * ss, fill=fill, outline=outline, width=ss,
+        )
+        return _down(image, (w, h))
+    image = Image.new("RGB", (w, h), fill)
+    side = tile.width
+    # Four corners keep their original antialiasing. The straight edge strips
+    # have constant colors along the stretched axis, so nearest is exact.
+    for tx, x in ((0, 0), (side - edge, w - edge)):
+        for ty, y in ((0, 0), (side - edge, h - edge)):
+            image.paste(tile.crop((tx, ty, tx + edge, ty + edge)), (x, y))
+    for ty, y in ((0, 0), (side - edge, h - edge)):
+        strip = tile.crop((edge, ty, edge + 1, ty + edge))
+        image.paste(strip.resize((w - 2 * edge, edge), Image.Resampling.NEAREST), (edge, y))
+    for tx, x in ((0, 0), (side - edge, w - edge)):
+        strip = tile.crop((tx, edge, tx + edge, edge + 1))
+        image.paste(strip.resize((edge, h - 2 * edge), Image.Resampling.NEAREST), (x, edge))
+    return image
+
+
+def card_surface(width: int, height: int, radius: int, pal: dict[str, str]) -> Image.Image:
+    """Crisp floating panel with a subtle single-pixel outline."""
     w, h = max(16, int(width)), max(16, int(height))
     key = ("card", w, h, int(radius), _pal_key(pal))
-    hit = _SURFACE_CACHE.get(key)
+    hit = _cache_get(key)
     if hit is not None:
         return hit
-    ss = 3
-    W, H = w * ss, h * ss
-    img = Image.new("RGB", (W, H), pal["BAR_SHADOW"])
-    d = ImageDraw.Draw(img)
-    r = int(radius * ss)
-    d.rounded_rectangle((0, 0, W - 1, H - 1), radius=r, fill=pal["BAR"])
-    # crisp border + subtle inner top highlight / bottom shade for a layered "glass" feel
-    border = mix(pal["BORDER"], pal["FG"], 0.16)
-    d.rounded_rectangle((ss, ss, W - 1 - ss, H - 1 - ss), radius=max(1, r - ss), outline=border, width=ss)
-    hi = mix(pal["BAR"], pal["FG"], 0.07)
-    lo = mix(pal["BAR"], pal["BAR_SHADOW"], 0.55)
-    try:
-        d.line((r, 2 * ss + ss // 2, W - r, 2 * ss + ss // 2), fill=hi, width=max(1, ss // 2))
-        d.line((r, H - 2 * ss - ss // 2, W - r, H - 2 * ss - ss // 2), fill=lo, width=max(1, ss // 2))
-    except Exception:
-        pass
-    return _cache_put(key, _down(img, (w, h)))
+    img = _rounded_panel(w, h, int(radius), pal["BAR_SHADOW"], pal["BAR"], pal["BORDER"])
+    return _cache_put(key, img)
 
 
 def input_surface(width: int, height: int, pal: dict[str, str], *, focus: bool = False) -> Image.Image:
-    """Rounded composer field background (RGB on the bar background), cached per size/theme."""
+    """Rounded composer, highlighting focus without changing geometry."""
     w, h = max(16, int(width)), max(16, int(height))
     key = ("input", w, h, bool(focus), _pal_key(pal))
-    hit = _SURFACE_CACHE.get(key)
+    hit = _cache_get(key)
     if hit is not None:
         return hit
-    ss = _SS
-    W, H = w * ss, h * ss
-    img = Image.new("RGB", (W, H), pal["BAR"])
-    d = ImageDraw.Draw(img)
-    r = 15 * ss
-    if focus:
-        outline = mix(pal["ACCENT"], pal["BAR_INPUT"], 0.46)
-    else:
-        outline = mix(pal["BORDER"], pal["BAR_INPUT"], 0.55)
-    d.rounded_rectangle((ss, ss, W - 1 - ss, H - 1 - ss), radius=r, fill=pal["BAR_INPUT"], outline=outline, width=ss)
-    return _cache_put(key, _down(img, (w, h)))
+    outline = mix(pal["ACCENT"], pal["BAR_INPUT"], 0.15) if focus else pal["BORDER"]
+    img = _rounded_panel(w, h, 14, pal["BAR"], pal["BAR_INPUT"], outline, inset=1)
+    return _cache_put(key, img)
+
+
+@lru_cache(maxsize=32)
+def _face(size: int, bold: bool):
+    names = ("C:/Windows/Fonts/seguisb.ttf", "DejaVuSans-Bold.ttf") if bold else (
+        "C:/Windows/Fonts/segoeui.ttf", "DejaVuSans.ttf",
+    )
+    for name in names:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
 
 
 def pill_surface(
@@ -110,12 +177,14 @@ def pill_surface(
     bg: str | None = None,
 ) -> Image.Image:
     """Antialiased rounded pill button (RGB on the bar background) with baked-in label."""
-    from PIL import ImageFont
-
     txt = str(text or "")
     h = max(18, int(height))
     font_size = max(11, int(font_size))
     ss = 4
+    key = ("pill", txt, h, kind, font_size, bold, chevron, pad_x, _pal_key(pal), bg or "")
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     gear = txt.strip() in ("⚙", "⚙︎")
     dots_only = txt.strip() in ("⋯", "...", "•••")
     if gear:
@@ -123,31 +192,18 @@ def pill_surface(
     elif dots_only:
         tw = 13 * ss
     else:
-        try:
-            font = ImageFont.truetype(
-                "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf", int(font_size) * ss,
-            )
-        except Exception:
-            try:
-                font = ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf", int(font_size) * ss)
-            except Exception:
-                font = ImageFont.load_default()
-        tmp = ImageDraw.Draw(Image.new("RGB", (8, 8)))
-        tw = int(tmp.textlength(txt, font=font)) if txt else 0
+        font = _face(font_size * ss, bold)
+        tw = round(font.getlength(txt)) if txt else 0
     chev_w = 12 * ss if chevron else 0
     w = max(h, int((tw + chev_w + pad_x * 2 * ss + ss - 1) // ss))
     # keep deterministic logical width across calls with the same text
     W, H = w * ss, h * ss
-    key = ("pill", txt, w, h, kind, font_size, bold, chevron, pad_x, _pal_key(pal), bg or "")
-    hit = _SURFACE_CACHE.get(key)
-    if hit is not None:
-        return hit
     base_bg = bg or pal["BAR"]
     img = Image.new("RGB", (W, H), base_bg)
     d = ImageDraw.Draw(img)
     if kind == "accent":
         fill = pal["ACCENT"]
-        outline = mix(pal["ACCENT"], "#ffffff", 0.28)
+        outline = pal["ACCENT"]
         fg = pal["ACCENT_FG"]
     elif kind == "hover":
         fill = mix(pal["BAR_HOVER"], pal["FG"], 0.10)
@@ -163,7 +219,7 @@ def pill_surface(
         fg = pal["DIM"]
     else:
         fill = pal["BAR_HOVER"]
-        outline = mix(pal["BAR_HOVER"], pal["FG"], 0.14)
+        outline = pal["BORDER"]
         fg = pal["FG"]
     r = min(9 * ss, H // 2 - ss)
     d.rounded_rectangle((ss // 2, ss // 2, W - 1 - ss // 2, H - 1 - ss // 2), radius=max(2, r), fill=fill, outline=outline, width=ss)
@@ -193,6 +249,10 @@ def pill_surface(
 def orb_logo(size: int, pal: dict[str, str], *, active: str | None = None) -> Image.Image:
     """Glossy orb badge in the accent color (RGB on the bar background)."""
     s = max(14, int(size))
+    key = ("orb", s, active, _pal_key(pal))
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     ss = _SS
     S = s * ss
     img = Image.new("RGB", (S, S), pal["BAR"])
@@ -218,7 +278,7 @@ def orb_logo(size: int, pal: dict[str, str], *, active: str | None = None) -> Im
     hr = S * 0.055
     hx, hy = c - S * 0.11, c - S * 0.12
     d.ellipse((hx - hr, hy - hr * 0.8, hx + hr, hy + hr * 0.8), fill="#fffdf5")
-    return _down(img, (s, s))
+    return _cache_put(key, _down(img, (s, s)))
 
 
 def mic_icon(
@@ -226,6 +286,10 @@ def mic_icon(
 ) -> Image.Image:
     """Circular microphone button (RGB on the bar background)."""
     s = max(22, int(size))
+    key = ("mic", s, listening, recording, hover, _pal_key(pal))
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     ss = _SS
     S = s * ss
     img = Image.new("RGB", (S, S), pal["BAR"])
@@ -257,7 +321,7 @@ def mic_icon(
     # stem + base
     d.line((cx, cy + S * 0.135, cx, cy + S * 0.225), fill=fg, width=aw)
     d.line((cx - S * 0.115, cy + S * 0.225, cx + S * 0.115, cy + S * 0.225), fill=fg, width=aw)
-    return _down(img, (s, s))
+    return _cache_put(key, _down(img, (s, s)))
 
 
 def send_icon(
@@ -265,6 +329,10 @@ def send_icon(
 ) -> Image.Image:
     """Circular send / stop button (RGB on the bar background)."""
     s = max(22, int(size))
+    key = ("send", s, mode, enabled, hover, _pal_key(pal))
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     ss = _SS
     S = s * ss
     img = Image.new("RGB", (S, S), pal["BAR"])
@@ -298,12 +366,16 @@ def send_icon(
         for px, py in head + [(cx, bottom)]:
             rr = lw / 2.0
             d.ellipse((px - rr, py - rr, px + rr, py + rr), fill=fg)
-    return _down(img, (s, s))
+    return _cache_put(key, _down(img, (s, s)))
 
 
 def chat_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.Image:
     """Circular conversation/history button (speech bubble with dots; RGB on the bar background)."""
     s = max(22, int(size))
+    key = ("chat", s, hover, _pal_key(pal))
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     ss = _SS
     S = s * ss
     img = Image.new("RGB", (S, S), pal["BAR"])
@@ -335,12 +407,16 @@ def chat_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.I
     for k in (-1, 0, 1):
         dx = cx + k * S * 0.125
         d.ellipse((dx - r, cy - r, dx + r, cy + r), fill=fill)
-    return _down(img, (s, s))
+    return _cache_put(key, _down(img, (s, s)))
 
 
 def gear_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.Image:
     """Circular settings button (8-tooth gear ring, RGB on the bar background; mini chat pill)."""
     s = max(22, int(size))
+    key = ("gear", s, hover, _pal_key(pal))
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     ss = _SS
     S = s * ss
     img = Image.new("RGB", (S, S), pal["BAR"])
@@ -356,7 +432,7 @@ def gear_icon(size: int, pal: dict[str, str], *, hover: bool = False) -> Image.I
         fg = mix(pal["DIM"], pal["FG"], 0.26)
     d.ellipse((m, m, S - m, S - m), fill=fill, outline=outline, width=max(ss, round(S * 0.035)))
     _draw_gear(d, S / 2, S / 2, S, ss, fg, fill)
-    return _down(img, (s, s))
+    return _cache_put(key, _down(img, (s, s)))
 
 
 def _draw_gear(d, cx, cy, size, ss, fg, fill):
@@ -385,6 +461,10 @@ def app_icon(size: int = 64, pal: dict[str, str] | None = None) -> Image.Image:
     if pal.get("ACCENT_FG") == "#ffffff":
         accent = "#ffbf36"
     s = max(16, int(size))
+    key = ("brand", s, _pal_key(pal))
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     side = s * _SS
     img = Image.new("RGBA", (side, side))
     d = ImageDraw.Draw(img)
@@ -414,11 +494,15 @@ def app_icon(size: int = 64, pal: dict[str, str] | None = None) -> Image.Image:
     disc(67, 46, 1.9, "#fffdf3")
     path([(39, 63), (54, 60), (62, 55), (66, 52), (74, 51), (67, 58),
           (58, 63), (48, 65)], "#fff4d7")
-    return _down(img, (s, s))
+    return _cache_put(key, _down(img, (s, s)))
 
 
 def line_icon(name: str, color: str, size: int = 18) -> Image.Image:
     """Small monochrome images work independently of emoji and symbol fonts."""
+    key = ("line", name, color, size)
+    hit = _cache_get(key)
+    if hit is not None:
+        return hit
     scale = size * _SS / 24
     img = Image.new("RGBA", (size * _SS, size * _SS))
     pen = ImageDraw.Draw(img)
@@ -485,7 +569,7 @@ def line_icon(name: str, color: str, size: int = 18) -> Image.Image:
         line(18, 6, 18, 17)
     else:
         raise ValueError(name)
-    return _down(img, (size, size))
+    return _cache_put(key, _down(img, (size, size)))
 
 
 def welcome_art(pal: dict[str, str], height: int = 100) -> Image.Image:

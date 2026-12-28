@@ -9,11 +9,11 @@
   <img src="docs/media/agents.png" width="58%" alt="Codex and Hermes sharing a window queue">
 </p>
 
-*RC12 interface with sample data. Supported MCP sessions can display the agent pointer even when the bar is closed.*
+*RC13 interface with sample data. Supported MCP sessions can display the agent pointer even when the bar is closed.*
 
 ## Try it without an API key
 
-**0.24.0rc12** is a Windows x64 preview. Check the version on the [Releases page](https://github.com/BHHZIN/bemtevi/releases). [Download RC12](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc12).
+**0.24.0rc13** is the latest Windows x64 preview. [Download RC13](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc13).
 
 **With an installer**, check the SHA-256 digest, run the installer and choose the Bemtevi setup shortcut, then **Try without a key**. The installer is unsigned. The demo uses a simulated desktop.
 
@@ -47,7 +47,7 @@ Look for `status=done`. The setup wizard lets you pick a client, review permissi
 
 Protected input uses window messages and accessibility. Some apps reject background dragging or open dialogs that may take focus. Check for partial effects before retrying. [Window and pointer limits](docs/background.md).
 
-## Explore RC12
+## Explore Bemtevi
 
 | Feature | What you can do |
 |---|---|

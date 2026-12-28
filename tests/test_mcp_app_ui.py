@@ -143,7 +143,7 @@ def test_browser_host():
         }""")
         app.locator("#refresh").click()
         check(app.locator("#activity")).to_have_text("Task failed")
-        check(panel).to_have_css("background-color", "rgb(29, 32, 39)")
+        check(panel).to_have_css("background-color", "rgb(28, 31, 36)")
         for scale in (1, 1.25, 1.5, 2):
             page.set_viewport_size({"width": int(480 / scale), "height": 780})
             capture(f"system-{scale}")

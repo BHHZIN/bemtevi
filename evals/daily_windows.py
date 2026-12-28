@@ -35,7 +35,7 @@ def run(task, trials, out, scratch, reverse=False):
     if current().casefold() != "default":
         raise RuntimeError("Use an unlocked Windows desktop")
     monitors = [win32api.GetMonitorInfo(h) for h, _, _ in win32api.EnumDisplayMonitors()]
-    if not any(
+    if task != "ui" and not any(
         m["Monitor"][0] <= -1700
         and m["Monitor"][2] >= -640
         and m["Monitor"][1] <= 92
@@ -82,7 +82,7 @@ def run(task, trials, out, scratch, reverse=False):
         CUA_DRIVER_RS_TELEMETRY_ENABLED="0",
     )
     worker = Path(__file__).resolve().parent / "fixtures" / (
-        "team_worker.py" if task == "agents" else "daily_worker.py"
+        {"agents": "team_worker.py", "ui": "ui_worker.py"}.get(task, "daily_worker.py")
     )
     cmd = [sys.executable, "-u", str(worker), task, str(trials), str(out), str(scratch)]
     ph, th, pid, tid = wp.CreateProcess(
@@ -118,7 +118,7 @@ def run(task, trials, out, scratch, reverse=False):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("task", choices=("agents", "office", "workbooks", "documents", "edge", "dialog", "relayout", "read",
+    ap.add_argument("task", choices=("agents", "ui", "office", "workbooks", "documents", "edge", "dialog", "relayout", "read",
                                      "terra-edge", "terra-office", "vision-check", "pending", "pointer"))
     ap.add_argument("--trials", type=int, choices=range(1, 11))
     ap.add_argument("--reverse", action="store_true", help="Reverse the initial order of the two executors.")
@@ -128,7 +128,7 @@ def main():
         args.trials = 1 if args.task.startswith("terra-") else 5
     if sys.platform != "win32" or not __debug__:
         ap.error("Use Python for Windows without -O.")
-    if args.task not in ("agents", "dialog", "relayout", "read", "pending", "pointer") and not (
+    if args.task not in ("agents", "ui", "dialog", "relayout", "read", "pending", "pointer") and not (
         os.getenv("BENCH_HERMES") and shutil.which("cua-driver")
     ):
         ap.error("Set BENCH_HERMES to the installed Hermes Agent directory and install cua-driver")

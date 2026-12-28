@@ -2,7 +2,7 @@
 
 The bar and orb menu open the [Agent center](agent-center.md), [Demonstrations](demonstrations.md), [Trace](trace.md) and [Live with window video](realtime.md). Press Ctrl+1 or Ctrl+2 in the center to switch between agents and demonstrations. Tab reaches controls, Enter activates buttons.
 
-Screenshots show real application windows or a test MCP card with synthetic data. Some illustrate the Portuguese UI localization.
+Screenshots show real application windows or a test MCP card with synthetic data. The RC13 preview uses a shared theme and stable activity layout. Device discovery and large preview generation run in the background so navigation stays responsive.
 
 ![Demonstration routine](media/routines.png)
 
@@ -12,7 +12,7 @@ On Windows with two monitors, choose **Second screen** or Alt+2 to select a wind
 
 ![Task panel](media/popup.png)
 
-Type or speak the request. **Dry run** previews a plan, **Guide** points at controls and **Run** uses review mode unless automatic mode was explicitly configured. Quick actions prepare editable drafts.
+Type or speak the request. **Dry run** previews a plan, **Guide** points at controls and **Run** uses review mode unless automatic mode was explicitly configured. Quick actions prepare editable drafts. In the expanded panel, the editor keeps a fixed visible height and scrolls longer drafts, so typing does not resize the window. Compact mode continues to use a small composer.
 
 ![Recent actions](media/popup-active.png)
 
@@ -53,3 +53,5 @@ In clients supporting MCP Apps, `bemtevi_app` shows bar status and controls. Use
 ![Narrow MCP panel](media/mcp-narrow.png)
 
 See [focus and input limitations](background.md).
+
+[Local UI responsiveness measurements](ui-responsiveness.md)
