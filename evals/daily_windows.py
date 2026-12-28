@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 
 
-def run(task, trials, out, scratch, reverse=False):
+def run(task, trials, out, scratch, reverse=False, case=None):
     import win32api
     import win32con as wc
     import win32event as we
@@ -69,6 +69,7 @@ def run(task, trials, out, scratch, reverse=False):
     env.update(
         BENCH_DESK=name,
         BENCH_REVERSE="1" if reverse else "0",
+        BENCH_CASE=case or "",
         PYTHONUNBUFFERED="1",
         PYTHONUTF8="1",
         BEMTEVI_NO_AUTOSTART="1",
@@ -127,10 +128,17 @@ def main():
                                      "vision-check", "pending", "pointer"))
     ap.add_argument("--trials", type=int, choices=range(1, 11))
     ap.add_argument("--reverse", action="store_true", help="Reverse the initial order of the two executors.")
+    ap.add_argument("--case", choices=("orders", "contact", "calendar", "writer", "bold", "sheet"),
+                    help="Repeat one case from a Hermes live group with a fresh fixture.")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     if args.trials is None:
         args.trials = 1 if args.task.startswith(("terra-", "hermes-live-")) else 5
+    if args.case:
+        cases = {"hermes-live-edge": {"orders", "contact", "calendar"},
+                 "hermes-live-office": {"writer", "bold", "sheet"}}
+        if args.case not in cases.get(args.task, set()):
+            ap.error("--case must belong to the selected Hermes live group")
     if sys.platform != "win32" or not __debug__:
         ap.error("Use Python for Windows without -O.")
     if not args.task.startswith("hermes-live-") and args.task not in ("agents", "ui", "dialog", "relayout", "read", "pending", "pointer") and not (
@@ -149,7 +157,7 @@ def main():
     if (out / (args.task + ".log")).exists():
         ap.error("Use a new output directory for each run")
     with tempfile.TemporaryDirectory(prefix="bemtevi-daily-", ignore_cleanup_errors=True) as tmp:
-        run(args.task, args.trials, out, Path(tmp), reverse=args.reverse)
+        run(args.task, args.trials, out, Path(tmp), reverse=args.reverse, case=args.case)
     print("Completed", args.task, out)
 
 

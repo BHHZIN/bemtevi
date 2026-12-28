@@ -421,6 +421,10 @@ def shot(h, task, engine, i, failed=False):
 
 def runs(names, fn):
     results = []
+    case = os.environ.get("BENCH_CASE")
+    if case:
+        assert case in names
+        names = [case]
     for i in range(1, int(sys.argv[2]) + 1):
         for j, task in enumerate(names):
             order = ["bemtevi", "hermes"]

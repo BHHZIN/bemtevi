@@ -31,6 +31,8 @@ uv run --no-sync python evals/daily_windows.py hermes-live-edge --trials 1 --out
 uv run --no-sync python evals/daily_windows.py hermes-live-office --trials 1 --out dist/hermes-office-01
 ```
 
+Use `--case sheet` with the office group or the appropriate case name with either group to repeat an interrupted pair, and `--reverse` to reverse the starting order.
+
 The fixture admits only background input on the disposable target. The native route may use explicit actions and grouped steps. General notebook programs, other windows, shell tools and foreground input are outside the experiment. The temporary profile preauthorizes the native background action scopes. The independent application verifier determines success, including when the agent reaches its iteration cap after applying the requested change. Report the configuration and all attempted trials, including calibration failures, alongside elapsed time, recorded tool completions, model API calls and token counts. These small matched samples are exploratory.
 
 ## MCP transport and native integrations
