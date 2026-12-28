@@ -79,6 +79,8 @@ class Runtime:
         fake: bool = False,
         assume_yes: bool = False,
         background: bool | None = None,
+        mcp_session: bool = False,
+        allow_workspace_touch: bool = False,
     ):
         self.config = config or Config.load()
         self.fake = fake
@@ -95,10 +97,18 @@ class Runtime:
         if desktop is None and selector and not fake:
             from .core.workspace import WorkspaceDesktop
 
+            transport = self.config.get("desktop.workspace_input", "auto")
+            if (self.agent_session or mcp_session) and not (mcp_session and allow_workspace_touch):
+                transport = "messages"
             desktop = WorkspaceDesktop(
-                selector, transport="messages" if self.agent_session else self.config.get("desktop.workspace_input", "auto"),
+                selector, transport=transport,
                 max_elements=int(self.config.get("capture.max_elements", 120)),
             )
+            if mcp_session and allow_workspace_touch and transport == "touch" and not (
+                desktop.bind.process.casefold() == "mspaint.exe" and desktop.bind.class_name == "MSPaintApp"
+            ):
+                desktop.close()
+                raise ValueError("The MCP touch workspace must be Microsoft Paint.")
         if desktop is None:
             desktop = create_desktop(
                 fake=fake,
@@ -128,7 +138,7 @@ class Runtime:
         self.hud: BaseHUD = hud
 
         if monitor is None:
-            if (headless and not self.isolated and not self.agent_session) or fake or no_hooks:
+            if (headless and not self.isolated and not self.agent_session and not mcp_session) or fake or no_hooks:
                 monitor = NullMonitor()
             else:
                 from .core.hooks import mouse_takeover_for_config
@@ -220,7 +230,7 @@ class Runtime:
             ttl = float(self.config.get("overlay.cursor_ttl_s", 3) or 3)
         except (TypeError, ValueError):
             ttl = 3.0
-        desk.mcp_pointer = WorkspacePointer(ttl=max(12.0, ttl))
+        desk.mcp_pointer = WorkspacePointer(ttl=max(30.0, ttl))
 
     def select_workspace(self, selector: str = "", transport: str = "auto") -> None:
         """Local, session-only choice made by an idle operator. Never called by the planner."""

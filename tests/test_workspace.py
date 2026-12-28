@@ -97,6 +97,39 @@ def test_touch_tracks_only_the_secondary_contact_with_exact_up_point():
     assert frames[-1][0].flags == UP
 
 
+def test_paint_contact_temporarily_protects_focus_and_restores_style(monkeypatch):
+    desk = object.__new__(WorkspaceDesktop)
+    desk.bind = Binding(501, 50, "mspaint.exe", "MSPaintApp", LEFT, WORK)
+    monkeypatch.setattr(desk, "_window", lambda: APP)
+    monkeypatch.setattr(workspace, "window_pid", lambda h: 50)
+    flag = 0x08000000
+    original = 0x100
+    state = {"style": original}
+    gui = SimpleNamespace(
+        GetWindowLong=lambda h, kind: state["style"],
+        SetWindowLong=lambda h, kind, value: state.update(style=value),
+        IsWindow=lambda h: True,
+        GetClassName=lambda h: "MSPaintApp",
+    )
+    monkeypatch.setitem(sys.modules, "win32gui", gui)
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(WS_EX_NOACTIVATE=flag, GWL_EXSTYLE=-20))
+    with pytest.raises(TouchInterrupted):
+        with desk._nonactivating_paint():
+            assert state["style"] == original | flag
+            state["style"] |= 0x20
+            raise TouchInterrupted("cancelled")
+    assert state["style"] == original | 0x20
+
+
+def test_injected_mouse_event_is_detected_without_counting_as_human_input():
+    monitor = hooks.InputMonitor()
+    monitor._on_mouse(hooks.WM_MOUSEMOVE, 10, 20, injected=True, now=5.0)
+    assert monitor.injected_mouse_since(4.9)
+    assert not monitor.injected_mouse_since(5.0)
+    assert not monitor.physical_activity_since(0.0)
+    assert not monitor.mouse_moved_since(0.0)
+
+
 def test_no_contact_until_the_entire_path_passes_preflight():
     frames = []
 

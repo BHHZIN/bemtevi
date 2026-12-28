@@ -92,6 +92,7 @@ def bemtevi_act(
     loading). For web navigation use press ctrl+t, press ctrl+l, type search terms, press enter and
     observe results. Use current #N references. Commands include click, double, right, move, drag,
     scroll, type, press, focus, open, wait, say, callout, point, circle, highlight, done and fail.
+    An operator-configured Paint touch workspace supports stroke X1 Y1 X2 Y2 ... for a continuous path.
     Explain outcomes simply (ELI5).
     """
     return _invoke(

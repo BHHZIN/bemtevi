@@ -1,5 +1,5 @@
 name: bemtevi
-version: 0.24.0-rc.13
+version: 0.24.0-rc.14
 description: "Native desktop tools and floating bar for Hermes"
 author: BHHZIN
 requires_hermes: ">=1.1.0"

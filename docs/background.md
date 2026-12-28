@@ -2,7 +2,7 @@
 
 ## Recognizing MCP actions
 
-On Windows the separate pointer displays recognized MCP client labels (BT · Codex or BT · Hermes). The label comes from the connection and grants no permissions. Unknown clients appear as Bemtevi. Parallel batches use numbered pointers. The pointer follows clicks and drags even with the bar closed. While typing, it indicates the accessible field, last agent location or window corner. Its position need not match the text caret. The protected Codex session displays the marker on observation and retains it for 12 seconds after the last update or until the session ends. It ignores hit testing and cannot take focus.
+On Windows the separate pointer displays recognized MCP client labels (BT · Codex or BT · Hermes). The label comes from the connection and grants no permissions. Unknown clients appear as Bemtevi. Parallel batches use numbered pointers. The pointer follows clicks and drags even with the bar closed. While observing or typing, it indicates the accessible field, last agent location or window corner. Its position need not match the text caret. MCP sessions retain the marker for 30 seconds after the last update or until the session ends. It ignores hit testing and cannot take focus.
 
 Use `overlay.cursor=off` to hide the pointer in supported contexts. Other programs and tools outside the Bemtevi executor have independent input behavior.
 
@@ -18,7 +18,18 @@ bemtevi mcp --workspace hwnd:123
 
 Replace 123 with the actual HWND. You can also select an exact title or an unambiguous process. Message-based sessions use `PrintWindow` at native resolution and verify the target's identity and monitor. An unavailable target or covered point stops input. A bound MCP server denies `open`, `focus`, `rebind=true` and `background=false` to change its target.
 
-On Windows both `auto` and `messages` use window messages. MCP and Codex do not inject touch. Experimental touch input is available only through an explicitly selected local CLI transport. On a compatible disposable window, inspect the observation before testing a stroke of 2–1,024 coordinate pairs.
+On Windows both `auto` and `messages` use window messages. Microsoft Paint's WinUI canvas rejects message-based drags. A user can explicitly enable the experimental secondary-touch transport for an exact Paint window in the local profile. MCP clients cannot select touch with a tool argument or use it as a fallback. Physical input hooks, monitor boundaries and the focus fence remain active.
+
+In a disposable document on a second monitor, find its window handle and process ID with `bemtevi workspaces --json` and Task Manager. Configure the exact handle and PID locally, then restart the MCP connection (including Hermes if applicable). A mismatched, closed or replaced window cannot receive the gesture.
+
+```powershell
+bemtevi config set desktop.workspace "hwnd:123:pid:456"
+bemtevi config set desktop.workspace_input touch
+```
+
+Inspect the observation before issuing a `stroke` of 2–1,024 coordinate pairs. To return to the normal transport, set `desktop.workspace_input` to `messages`, clear `desktop.workspace` and restart the connection. During contact Bemtevi temporarily applies the no-activate style to the exact Paint window and restores its previous style afterward. The input hooks also stop a gesture if synthetic mouse input is detected. Windows can still activate a window or promote a touch event, so the workspace stops on detected interference. Keep the physical pointer on the primary monitor and release modifier keys when a gesture pauses. Verify the ink in Paint after each batch.
+
+The explicit local CLI transport remains available separately for compatible disposable windows.
 
 ```powershell
 bemtevi act --workspace hwnd:123 --workspace-input touch "stroke 250 340 270 330 310 350 355 342"

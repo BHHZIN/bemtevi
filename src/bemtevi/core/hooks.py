@@ -179,6 +179,7 @@ class InputMonitor:
         self.last_activity_ts = 0.0
         self.last_mouse_move_ts = 0.0
         self.last_global_input_ts = 0.0
+        self.last_injected_mouse_ts = 0.0
         self._combo_active = False
         self._mods_down: set[str] = set()
         self._esc_times: deque[float] = deque(maxlen=4)
@@ -228,6 +229,10 @@ class InputMonitor:
     def global_input_since(self, ts: float) -> bool:
         """Global input matters only while sharing the physical keyboard or pointer."""
         return max(self.last_global_input_ts, self.last_mouse_move_ts) > ts
+
+    def injected_mouse_since(self, ts: float) -> bool:
+        """Detect unexpected mouse promotion during a secondary-touch gesture."""
+        return self.last_injected_mouse_ts > ts
 
     def _mark_activity(self, now: float | None = None) -> float:
         ts = time.perf_counter() if now is None else float(now)
@@ -410,6 +415,7 @@ class InputMonitor:
     def _on_mouse(self, w_param: int, x: int, y: int, injected: bool, now: float | None = None) -> None:
         """Handle one low-level mouse event (pure entry point for tests)."""
         if injected:
+            self.last_injected_mouse_ts = time.perf_counter() if now is None else float(now)
             return
         if w_param not in (
             WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,

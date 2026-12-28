@@ -1,6 +1,6 @@
 id = "bemtevi"
 name = "bemtevi"
-version = "0.24.0-rc.13"
+version = "0.24.0-rc.14"
 contract = "1.22"
 entry = "gui/init.js"
 description = "Open the Bemtevi floating bar in the current OpenCode project"
