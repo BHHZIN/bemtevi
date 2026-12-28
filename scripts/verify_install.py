@@ -14,7 +14,6 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -77,28 +76,19 @@ def verify(exe: Path, *, hermes=False, slow_start=False):
             for asset in ("dashboard/manifest.json", "desktop/plugin.js", "plugin.yaml"):
                 check((plugin / asset).is_file(), f"plugin missing {asset}")
             if hermes:
-                result = json.loads(run("hermes", "plugins", "validate", str(plugin), "--json"))
+                result = json.loads(run("hermes", "plugins", "validate", str(plugin), "--require-sdk", "--json"))
                 check(result["ok"], "Hermes rejected the plugin")
-            spec = importlib.util.spec_from_file_location("installed_hermes_plugin", plugin / "__init__.py")
+            spec = importlib.util.spec_from_file_location("installed_hermes_bridge", plugin / "bridge.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             if (exe.parent / "bemtevi-runtime.txt").is_file():
                 os.environ.pop("BEMTEVI_BIN")
                 os.environ.pop("BEMTEVI_CLI", None)
                 check(Path(mod._find_bemtevi()).samefile(exe), "Hermes did not resolve the installed launcher")
-            registered = {}
-
-            def register_tool(**fields):
-                check(fields["name"] not in registered, "duplicate tool")
-                registered[fields["name"]] = fields
-
-            mod.register(SimpleNamespace(register_tool=register_tool))
-            check(len(registered) == 9, "unexpected Hermes tool count")
             bridge = mod._Bridge(fake=True)
-            mod._BRIDGE = bridge
             try:
                 def tool(name, **kwargs):
-                    return registered[f"bemtevi_{name}"]["handler"](kwargs)
+                    return mod._convert(bridge.call_tool(f"bemtevi_{name}", kwargs))
 
                 start = time.perf_counter()
                 bridge.ensure()
@@ -120,10 +110,10 @@ def verify(exe: Path, *, hermes=False, slow_start=False):
                 check(len(diff["content"]) == 1 and "Image unchanged" in diff["content"][0]["text"], "delta failed")
                 capabilities = bridge._request("tools/list", {}, 10)
                 remote = {t["name"]: t["inputSchema"] for t in capabilities["tools"]}
-                for name, reg in registered.items():
-                    params = reg["schema"]["parameters"]
-                    check(set(params["properties"]) == set(remote[name]["properties"]), f"{name} schema mismatch")
-                    check(set(params.get("required", [])) == set(remote[name].get("required", [])), name)
+                expected = {"bemtevi_" + name for name in (
+                    "observe", "act", "run_task", "task_status", "stop", "set_mode", "models", "confirm", "popup",
+                )}
+                check(expected <= remote.keys(), "missing Hermes MCP tool")
                 check(json.loads(tool("set_mode", mode="guide"))["mode"] == "guide", "mode switch failed")
                 result = tool("act", commands='callout 50 50 "Olá"\nclick #2\ntype "should not run"', include_image=False)
                 check("DENIED" in result and "cancelado" in result, "guide failed to stop batch")

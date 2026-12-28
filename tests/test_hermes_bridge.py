@@ -4,7 +4,6 @@ import importlib.util
 import io
 import json
 import threading
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -16,23 +15,21 @@ from bemtevi.integrations import native_plugin_source
 
 @pytest.fixture()
 def plugin():
-    path = native_plugin_source("hermes") / "__init__.py"
+    path = native_plugin_source("hermes") / "bridge.py"
     spec = importlib.util.spec_from_file_location("hermes_bridge_test", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-def test_manifest_matches_registered_capabilities(plugin):
+def test_manifest_declares_native_tools():
     manifest = yaml.safe_load((native_plugin_source("hermes") / "plugin.yaml").read_text(encoding="utf-8"))
-    registrations = []
-    plugin.register(SimpleNamespace(register_tool=lambda **kw: registrations.append(kw)))
-    names = [r["name"] for r in registrations]
+    names = manifest["provides_tools"]
     assert len(names) == len(set(names)) == 9
-    assert sorted(manifest["provides_tools"]) == sorted(names)
-    for reg in registrations:
-        if reg["name"] in ("bemtevi_act", "bemtevi_observe"):
-            assert reg["schema"]["parameters"]["properties"]["rebind"]["type"] == "boolean"
+    assert set(names) == {"bemtevi_" + name for name in (
+        "observe", "act", "run_task", "task_status", "stop", "set_mode", "models", "confirm", "popup",
+    )}
+    assert manifest["requires_hermes"] == ">=1.1.0"
 
 
 def test_old_process_cannot_consume_replies_or_fail_reconnected_session(plugin):
@@ -110,6 +107,34 @@ def test_timeout_never_replays_an_action(plugin):
     bridge.close()
     proc.stdin.close.assert_called_once()
     proc.terminate.assert_not_called()
+
+
+@pytest.mark.parametrize("tool", ["bemtevi_act", "bemtevi_run_task"])
+def test_sdk_interrupt_cancels_input_on_the_same_child(plugin, tool):
+    bridge = plugin._Bridge()
+    proc = Mock()
+    proc.poll.return_value = None
+    bridge._proc, bridge._ready = proc, True
+    interrupted = Mock(side_effect=[False, True])
+    with pytest.raises(InterruptedError):
+        bridge.call_tool(tool, {}, interrupted=interrupted)
+    assert not bridge._pending
+    requests = [json.loads(c.args[0]) for c in proc.stdin.write.call_args_list]
+    assert [r["params"]["name"] for r in requests] == [tool, "bemtevi_stop"]
+    assert bridge._proc is proc
+    bridge.close()
+
+
+def test_sdk_child_inherits_the_serving_profile(plugin, monkeypatch, tmp_path):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "other"))
+    monkeypatch.setattr(plugin, "_find_bemtevi", lambda: "bemtevi")
+    start = Mock()
+    monkeypatch.setattr(plugin.subprocess, "Popen", start)
+    home = tmp_path / "owner"
+    bridge = plugin._Bridge(profile_home=home)
+    monkeypatch.setattr(bridge, "_reader", lambda proc: None)
+    bridge._spawn()
+    assert start.call_args.kwargs["env"]["HERMES_HOME"] == str(home)
 
 
 def test_handshake_failure_closes_child(plugin, monkeypatch):

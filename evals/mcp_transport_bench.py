@@ -7,6 +7,7 @@ time from request to response. A constant demo JPEG is a best case for deduplica
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -16,7 +17,12 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
-from bemtevi.resources.plugins.hermes.bemtevi import _Bridge
+from bemtevi.integrations import native_plugin_source
+
+_spec = importlib.util.spec_from_file_location("hermes_transport", native_plugin_source("hermes") / "bridge.py")
+_bridge_module = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_bridge_module)
+_Bridge = _bridge_module._Bridge
 
 if __package__:
     from .compare_agents import _stat_block, environment_info

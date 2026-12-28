@@ -2,13 +2,16 @@ name: bemtevi
 version: 0.24.0-rc.13
 description: "Native desktop tools and floating bar for Hermes"
 author: BHHZIN
+requires_hermes: ">=1.1.0"
 provides_tools:
-  - bemtevi_observe
   - bemtevi_act
-  - bemtevi_run_task
-  - bemtevi_task_status
-  - bemtevi_stop
-  - bemtevi_set_mode
-  - bemtevi_models
   - bemtevi_confirm
+  - bemtevi_models
+  - bemtevi_observe
   - bemtevi_popup
+  - bemtevi_run_task
+  - bemtevi_set_mode
+  - bemtevi_stop
+  - bemtevi_task_status
+provides_hooks:
+  - pre_tool_call

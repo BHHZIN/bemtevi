@@ -326,44 +326,14 @@ def test_hermes_inline_mcp_servers_is_left_alone(tmp_path, monkeypatch):
 
 
 def test_native_plugin_packages_are_bundled_and_valid(tmp_path):
-    import importlib.util
-
     from bemtevi.integrations import native_plugin_source
 
     hsrc = native_plugin_source("hermes")
-    assert (hsrc / "plugin.yaml").exists() and (hsrc / "__init__.py").exists()
+    assert all((hsrc / name).is_file() for name in ("plugin.yaml", "__init__.py", "bridge.py"))
     assert "name: bemtevi" in (hsrc / "plugin.yaml").read_text(encoding="utf-8")
-    spec = importlib.util.spec_from_file_location("bemtevi_native_plugin_unit", hsrc / "__init__.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    class Ctx:
-        def __init__(self):
-            self.tools, self.commands, self.hooks = [], [], []
-
-        def register_tool(self, **kw):
-            self.tools.append((kw["name"], kw["toolset"], kw["schema"], kw["handler"]))
-
-        def register_command(self, name, handler, **kw):
-            self.commands.append(name)
-
-        def register_hook(self, name, callback, **kw):
-            self.hooks.append(name)
-
-    ctx = Ctx()
-    mod.register(ctx)
-    names = [t[0] for t in ctx.tools]
-    for required in ("bemtevi_observe", "bemtevi_act", "bemtevi_run_task", "bemtevi_task_status",
-                     "bemtevi_stop", "bemtevi_set_mode", "bemtevi_models", "bemtevi_confirm", "bemtevi_popup"):
-        assert required in names
-    assert all(t[1] == "bemtevi" for t in ctx.tools)
-    obs_schema = next(t[2] for t in ctx.tools if t[0] == "bemtevi_observe")
-    assert obs_schema["parameters"]["type"] == "object" and "include_image" in obs_schema["parameters"]["properties"]
-    assert ctx.commands == []  # no slash commands: the button (desktop plugin) opens bemtevi
-    hsrc_root = native_plugin_source("hermes")
-    assert (hsrc_root / "desktop" / "plugin.js").exists()
-    assert (hsrc_root / "dashboard" / "manifest.json").exists() and (hsrc_root / "dashboard" / "plugin_api.py").exists()
-    assert "bemtevi" in (hsrc_root / "desktop" / "plugin.js").read_text(encoding="utf-8")
+    assert (hsrc / "desktop" / "plugin.js").exists()
+    assert (hsrc / "dashboard" / "manifest.json").exists() and (hsrc / "dashboard" / "plugin_api.py").exists()
+    assert "bemtevi" in (hsrc / "desktop" / "plugin.js").read_text(encoding="utf-8")
 
     osrc = native_plugin_source("opencode")
     index = (osrc / "index.js").read_text(encoding="utf-8")

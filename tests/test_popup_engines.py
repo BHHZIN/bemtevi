@@ -329,7 +329,8 @@ def test_setup_hermes_installs_popup_plugin(tmp_path, monkeypatch):
     src = (pdir / "__init__.py").read_text(encoding="utf-8")
     ast.parse(src)
     assert "register_command" not in src and "bemtevi-popup" not in src
-    assert "register_tool" in src and "bemtevi_observe" in src and "bemtevi_act" in src
+    assert "@plugin.tool" in src and "bemtevi_observe" in src and "bemtevi_act" in src
+    assert (pdir / "bridge.py").is_file()
     assert "name: bemtevi" in (pdir / "plugin.yaml").read_text(encoding="utf-8")
     assert (pdir / "desktop" / "plugin.js").exists() and (pdir / "dashboard" / "plugin_api.py").exists()
     st = integration_status()
