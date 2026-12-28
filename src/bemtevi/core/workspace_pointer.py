@@ -53,7 +53,7 @@ def pointer_sprite(slot: int = 0, client: str = ""):
 
 
 class WorkspacePointer:
-    def __init__(self, *, ttl: float = 12.0):
+    def __init__(self, *, ttl: float = 30.0):
         self.ttl = ttl
         self.slot = 0
         self.client = ""

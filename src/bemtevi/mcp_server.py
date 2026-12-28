@@ -6,6 +6,7 @@ import base64
 import inspect
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -59,6 +60,7 @@ BOUND_INSTRUCTIONS = (
 BOUND_ACTIONS = (
     'One command per line. Use current image pixels (origin top left) or #N controls. '
     'click X Y, double X Y, right X Y, move X Y, drag X1 Y1 X2 Y2, scroll X Y DX DY (one axis), '
+    'stroke X1 Y1 X2 Y2 ... for an explicitly configured Paint touch workspace, '
     'type "text", type #N "text", press KEY, wait MS. '
     'In a new Writer document without a visible caret, click the intended insertion point before typing. '
     'keys N DIRECTIONS repeats an arrow sequence N times (24 keys total). '
@@ -252,8 +254,7 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
         from mcp.server.fastmcp import FastMCP as MCPServer  # type: ignore[no-redef]
 
     cfg = runtime.config
-    bound_client = bool(client_mode is not None and getattr(runtime, "isolated", False)
-                        and getattr(runtime.desktop, "transport", None) == "messages")
+    bound_client = bool(client_mode is not None and getattr(runtime, "isolated", False))
     apps_ext = build_apps_extension() if client_mode is None else None
     if apps_ext is not None:
         try:
@@ -357,12 +358,10 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
             except TargetUnavailable as exc:
                 return [_text(f"DENIED: {exc}")]
             remember_controls(obs)
-        # Codex can spend several seconds looking at the frame before moving.
-        # Show a neutral window marker, never the user's actual pointer.
-        if os.getenv("BEMTEVI_AGENT_CURSOR") == "1" and obs.foreground:
-            x, y, right, bottom = obs.foreground.rect
-            if right > x and bottom > y:
-                runtime.executor._emit_cursor(min(x + 24, right - 1), min(y + 20, bottom - 1))
+        # Every native MCP client gets the same marker while reading a frame.
+        # Keep the last agent location or use the focused control/window header.
+        if not runtime.fake:
+            runtime.executor._keyboard_cursor(obs)
         pin_hint = ""
         try:
             human = getattr(obs, "human_foreground", None)
@@ -865,6 +864,18 @@ def _attach_pointer(rt: Runtime) -> None:
     rt.attach_agent_pointer()
 
 
+def _configured_touch_workspace(config, stored) -> bool:
+    """Only a local profile can opt this exact Paint window into secondary touch."""
+    selected = str(config.get("desktop.workspace", "")).strip().casefold()
+    saved = str(stored.get("desktop.workspace", "")).strip().casefold()
+    return bool(
+        selected == saved
+        and re.fullmatch(r"hwnd:[1-9][0-9]*:pid:[1-9][0-9]*", selected)
+        and stored.get("desktop.workspace_input") == "touch"
+        and config.get("desktop.workspace_input") == "touch"
+    )
+
+
 def run_mcp(
     *,
     fake: bool = False,
@@ -877,13 +888,16 @@ def run_mcp(
     from .config import Config
 
     cfg = config or Config.load()
+    allow_touch = False
     if not fake and os.name == "nt":
         # Even an inherited pre-RC7 profile must not hand control to an MCP
         # client. The Windows executor and native backend also enforce this.
         cfg.set("desktop.own_cursor", True)
         cfg.set("desktop.own_cursor_fallback", "never")
         cfg.set("desktop.background_fallback", False)
-        cfg.set("desktop.workspace_input", "messages")
+        allow_touch = _configured_touch_workspace(cfg, Config.load()) and not no_hooks
+        if not allow_touch:
+            cfg.set("desktop.workspace_input", "messages")
         if os.getenv("BEMTEVI_AGENT_CURSOR") == "1":
             cfg.set("overlay.cursor", "always")
             cfg.set("capture.cursor", False)
@@ -901,7 +915,8 @@ def run_mcp(
             remote_hud = None
     if not cfg.get("desktop.workspace"):
         _maybe_autostart_popup(cfg, fake=fake, headless=headless)
-    rt = Runtime(cfg, fake=fake, headless=headless, no_hooks=no_hooks, assume_yes=assume_yes, hud=remote_hud)
+    rt = Runtime(cfg, fake=fake, headless=headless, no_hooks=no_hooks, assume_yes=assume_yes, hud=remote_hud,
+                 mcp_session=os.name == "nt", allow_workspace_touch=allow_touch)
     if not fake:
         _attach_pointer(rt)
     try:

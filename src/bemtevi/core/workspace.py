@@ -10,6 +10,7 @@ import io
 import math
 import os
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import wraps
 
@@ -437,6 +438,8 @@ class WorkspaceDesktop(BaseDesktop):
                 notes.append("Barra de fórmulas indisponível. Não envie a grade até confirmar o endereço.")
         elif w.class_name == "SALFRAME" and w.title.casefold().endswith(" writer"):
             notes.append("Writer: se não houver cursor de texto visível, clique no ponto de inserção antes de digitar.")
+        elif getattr(self, "transport", None) == "touch":
+            notes.append("Toque secundário vinculado. Use stroke para traços contínuos e confira os pixels após cada lote.")
         if getattr(self, "fence", None):
             notice = self.fence.consume()
             if notice:
@@ -548,6 +551,9 @@ class WorkspaceDesktop(BaseDesktop):
     def _stroke(self, hwnd, points, abort_check, *, delay=0.007):
         if not points or len(points) > 4096:
             raise TouchInterrupted("Traço inválido")
+        monitor = self.fence.monitor if self.fence else None
+        if not getattr(monitor, "hooked", False) or not getattr(monitor, "_mouse_hook", None):
+            raise TouchInterrupted("O toque requer os hooks de interrupção física ativos")
         # Do not jump over an occluding window between two distant vertices.
         if any(math.dist(a, b) > 8 for a, b in zip(points, points[1:], strict=False)):
             points = stroke_points(points)
@@ -555,17 +561,52 @@ class WorkspaceDesktop(BaseDesktop):
         self._window()
         self._guard(hwnd, points[0], abort_check)
         self.show_cursor(points[0])
-        self.touch.perform(
-            points,
-            work=self.bind.work,
-            target=self._rect,
-            check=lambda p: self._guard(hwnd, p, abort_check),
-            delay=delay,
-            on_sample=self.show_cursor,
-        )
+        started = time.perf_counter()
+
+        def check(point):
+            if monitor.injected_mouse_since(started):
+                raise TouchInterrupted("Evento de mouse sintético detectado durante o toque. Toque interrompido.")
+            self._guard(hwnd, point, abort_check)
+
+        with self._nonactivating_paint():
+            self.touch.perform(
+                points,
+                work=self.bind.work,
+                target=self._rect,
+                check=check,
+                delay=delay,
+                on_sample=self.show_cursor,
+            )
+            check(None)
         self._cursor = points[-1]
-        self._guard(hwnd, None, abort_check)
         return True, "toque secundário entregue"
+
+    @contextmanager
+    def _nonactivating_paint(self):
+        """Temporarily discourage activation of the exact Paint window during a contact."""
+        b = self.bind
+        if b.process.casefold() != "mspaint.exe" or b.class_name != "MSPaintApp":
+            yield
+            return
+        import win32con
+        import win32gui
+
+        self._window()
+        flag = win32con.WS_EX_NOACTIVATE
+        style = win32gui.GetWindowLong(b.hwnd, win32con.GWL_EXSTYLE)
+        changed = not style & flag
+        try:
+            if changed:
+                win32gui.SetWindowLong(b.hwnd, win32con.GWL_EXSTYLE, style | flag)
+                if not win32gui.GetWindowLong(b.hwnd, win32con.GWL_EXSTYLE) & flag:
+                    raise TouchInterrupted("Não foi possível proteger o foco do Paint")
+            yield
+        finally:
+            if (changed and win32gui.IsWindow(b.hwnd) and window_pid(b.hwnd) == b.pid
+                    and win32gui.GetClassName(b.hwnd) == b.class_name):
+                current = win32gui.GetWindowLong(b.hwnd, win32con.GWL_EXSTYLE)
+                if current & flag:
+                    win32gui.SetWindowLong(b.hwnd, win32con.GWL_EXSTYLE, current & ~flag)
 
     @_guarded
     def click_background(self, hwnd, x, y, button="left", count=1, element=None, abort_check=None):

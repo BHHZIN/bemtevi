@@ -18,6 +18,8 @@ Fully quit Hermes Desktop and restart it, including its gateway. The RC12 instal
 
 The nine registered tools are bemtevi_observe, bemtevi_act, bemtevi_run_task, bemtevi_task_status, bemtevi_stop, bemtevi_set_mode, bemtevi_models, bemtevi_confirm and bemtevi_popup. Images use Hermes multimodal envelopes. If the host exposes tool_search, tool_describe and tool_call, find the tools and use one invocation per call.
 
+Bemtevi RC14 shows the native BT · Hermes pointer during observations and actions even when the floating bar is closed. Use the local profile to opt a disposable Microsoft Paint window into secondary-touch drawing. See [the workspace transport setup](background.md#bind-a-secondary-monitor-window). The published installer continues to use native plugin registration while the [catalog SDK integration](https://github.com/NousResearch/hermes-agent/pull/177602) and [SDK multimodal support](https://github.com/NousResearch/hermes-agent/pull/177618) are under review.
+
 The backend serves `POST /api/plugins/bemtevi/open`, using the active profile and session directory to open the bar. The sidebar chip or command palette opens Bemtevi in Hermes mode. The bar launches `hermes chat -Q --format stream-json -s bemtevi -t bemtevi` and resumes with --resume. The isolated toolset excludes conflicting computer-use tools. The stdio process environment removes conflicting Python variables.
 
 ```powershell

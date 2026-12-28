@@ -185,7 +185,7 @@ class _Bridge:
                     "initialize",
                     {
                         "protocolVersion": "2025-06-18", "capabilities": {},
-                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.13"},
+                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.14"},
                     },
                     _INITIALIZE_TIMEOUT_S,
                 )
@@ -301,7 +301,8 @@ TOOLS: list[tuple[str, dict, str]] = [
             "predictable commands, using waits of 200–500 ms (900–1200 ms for actual loading). For computer-use "
             "web navigation use press ctrl+t, press ctrl+l, type search terms, press enter and observe results. "
             "Use current #N references. Commands include click, double, right, move, drag, scroll, type, press, "
-            "focus, open, wait, say, callout, point, circle, highlight, done and fail. Explain outcomes simply (ELI5).",
+            "focus, open, wait, say, callout, point, circle, highlight, done and fail. In an operator-configured "
+            "Paint touch workspace, stroke X1 Y1 X2 Y2 ... draws a continuous path. Explain outcomes simply (ELI5).",
             {
                 "commands": {**_STR, "description": "One desktop command per line"},
                 "mode": {**_STR, "description": "dry-run | review | auto | guide (empty means current mode)"},

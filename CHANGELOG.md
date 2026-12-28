@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.0rc14 · Windows cursor and Paint preview
+
+- Show the native agent pointer during MCP observations for all clients, including Hermes, with a 30-second idle visibility period.
+- Enable secondary-touch drawing in an exact Microsoft Paint window selected in the local profile. Keep message-based input as the default and monitor focus and synthetic mouse promotion during contacts.
+- Keep native Hermes registration compatible with the released Hermes hosts while the catalog SDK integration and multimodal support are under review.
+
 ## 0.24.0rc13 · Windows visual preview
 
 - Refine the shared desktop themes, focus and interaction states, floating panel, settings and activity views.

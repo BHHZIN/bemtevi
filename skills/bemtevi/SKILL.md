@@ -33,6 +33,7 @@ For requested desktop browser operation use visible browser controls: `press ctr
 
 - Use pixels from the latest returned image, and prefer the provided `#N` references. If a request already includes a verified current bound frame, use it only when its target is clear and its references are current.
 - Windows sessions use Bemtevi's own pointer. If an action fails, inspect its effect. Do not switch to physical mouse, touch or another controller to bypass a denial.
+- If the operator has already configured a Paint touch workspace, use `stroke X1 Y1 X2 Y2 ...` for continuous paths, and verify ink in the next observation. Stay on the bound window and stop on interference or an uncertain result.
 - In a plain text editor, `type_html "<h1>Notes</h1><ul><li>Review</li></ul>"` enters passive HTML using a JSON-quoted string. Save and preview are separate actions.
 - In a Calc window bound with messages, use `grid CELL X Y [["Item","Value"],["Total","12"]]` alone. Give the initial address and visible cell center. It accepts up to 12 alphanumeric text values and no formulas. Verify the result.
 - Use `keys N up left down right` for repeated arrows in one act. Choose directions and repetitions. Limit the expansion to 24 keys. Reobserve after window changes or denial.

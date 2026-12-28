@@ -13,7 +13,7 @@ from bemtevi.core import consent, workspace
 from bemtevi.core.desktop import WindowsDesktop
 from bemtevi.core.fake import FakeDesktop
 from bemtevi.core.types import Mode
-from bemtevi.mcp_server import build_server
+from bemtevi.mcp_server import _configured_touch_workspace, build_server
 from bemtevi.runtime import Runtime
 
 
@@ -66,7 +66,7 @@ def test_marker_independent_of_popup_and_synthetic_touch(monkeypatch):
     desk = object.__new__(WindowsDesktop)
     rt = Runtime(Config({"hud": {"enabled": False}}), desktop=desk, headless=True, no_hooks=True)
     try:
-        assert desk.mcp_pointer and desk.mcp_pointer.ttl >= 12
+        assert desk.mcp_pointer and desk.mcp_pointer.ttl >= 30
         desk.mcp_pointer.show = Mock()
         rt.executor._emit_cursor(650, 220)
         desk.mcp_pointer.show.assert_called_once_with((650, 220))
@@ -74,6 +74,39 @@ def test_marker_independent_of_popup_and_synthetic_touch(monkeypatch):
         assert not workspace.WorkspaceDesktop._uses_touch(SimpleNamespace(transport="messages"))
     finally:
         rt.stop()
+
+
+def test_mcp_observation_shows_native_marker_without_client_environment(monkeypatch):
+    monkeypatch.delenv("BEMTEVI_AGENT_CURSOR", raising=False)
+    desk = FakeDesktop()
+    desk.mcp_pointer = Mock()
+    runtime = Runtime(Config(), desktop=desk, headless=True, no_hooks=True)
+    try:
+        server = build_server(runtime, client_mode=Mode.REVIEW)
+        asyncio.run(server.call_tool("bemtevi_observe", {"include_image": False}))
+        desk.mcp_pointer.show.assert_called_once()
+        point = desk.mcp_pointer.show.call_args.args[0]
+        assert workspace.contains(desk.foreground().rect, point)
+        runtime.config.set("overlay.cursor", "off")
+        desk.mcp_pointer.show.reset_mock()
+        asyncio.run(server.call_tool("bemtevi_observe", {"include_image": False}))
+        desk.mcp_pointer.show.assert_not_called()
+    finally:
+        runtime.stop()
+
+
+@pytest.mark.parametrize("requested,stored,expected", [
+    ("hwnd:123:pid:456", "hwnd:123:pid:456", True),
+    ("hwnd:123", "hwnd:123", False),
+    ("mspaint.exe", "mspaint.exe", False),
+    ("hwnd:123:pid:457", "hwnd:123:pid:456", False),
+])
+def test_mcp_touch_requires_exact_locally_stored_workspace(requested, stored, expected):
+    profile = Config({"desktop": {"workspace": stored, "workspace_input": "touch"}})
+    request = Config({"desktop": {"workspace": requested, "workspace_input": "touch"}})
+    assert _configured_touch_workspace(request, profile) is expected
+    profile.set("desktop.workspace_input", "messages")
+    assert not _configured_touch_workspace(request, profile)
 
 
 def test_codex_initial_frame_requires_consent_and_workspace(monkeypatch):
