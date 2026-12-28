@@ -81,6 +81,10 @@ def run(task, trials, out, scratch, reverse=False):
         HERMES_NO_AUTO_UPDATE="1",
         CUA_DRIVER_RS_TELEMETRY_ENABLED="0",
     )
+    if task.startswith("hermes-live-"):
+        # Pass only the explicitly selected provider credential to the isolated
+        # worker. It removes this variable before starting any test app.
+        env["BENCH_DEEPSEEK_KEY"] = os.environ["OPENCODE_API_KEY"]
     worker = Path(__file__).resolve().parent / "fixtures" / (
         {"agents": "team_worker.py", "ui": "ui_worker.py"}.get(task, "daily_worker.py")
     )
@@ -103,7 +107,7 @@ def run(task, trials, out, scratch, reverse=False):
             win32api.TerminateProcess(ph, 1)
             raise
         wp.ResumeThread(th)
-        deadline = time.monotonic() + 240 + trials * (1200 if task.startswith("terra-") else 90)
+        deadline = time.monotonic() + 240 + trials * (1200 if task.startswith(("terra-", "hermes-live-")) else 90)
         while we.WaitForSingleObject(ph, 400) != 0:
             if current().casefold() != "default" or time.monotonic() >= deadline:
                 raise RuntimeError("Desktop changed or benchmark timeout")
@@ -119,21 +123,27 @@ def run(task, trials, out, scratch, reverse=False):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("task", choices=("agents", "ui", "office", "workbooks", "documents", "edge", "dialog", "relayout", "read",
-                                     "terra-edge", "terra-office", "vision-check", "pending", "pointer"))
+                                     "terra-edge", "terra-office", "hermes-live-edge", "hermes-live-office",
+                                     "vision-check", "pending", "pointer"))
     ap.add_argument("--trials", type=int, choices=range(1, 11))
     ap.add_argument("--reverse", action="store_true", help="Reverse the initial order of the two executors.")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     if args.trials is None:
-        args.trials = 1 if args.task.startswith("terra-") else 5
+        args.trials = 1 if args.task.startswith(("terra-", "hermes-live-")) else 5
     if sys.platform != "win32" or not __debug__:
         ap.error("Use Python for Windows without -O.")
-    if args.task not in ("agents", "ui", "dialog", "relayout", "read", "pending", "pointer") and not (
+    if not args.task.startswith("hermes-live-") and args.task not in ("agents", "ui", "dialog", "relayout", "read", "pending", "pointer") and not (
         os.getenv("BENCH_HERMES") and shutil.which("cua-driver")
     ):
         ap.error("Set BENCH_HERMES to the installed Hermes Agent directory and install cua-driver")
     if args.task.startswith("terra-") and not shutil.which("codex"):
         ap.error("The autonomous benchmark requires the signed-in Codex CLI.")
+    if args.task.startswith("hermes-live-") and not (
+        os.getenv("OPENCODE_API_KEY") and os.getenv("BENCH_HERMES_RUNTIME")
+        and os.getenv("BENCH_HERMES_PYTHON") and shutil.which("cua-driver")
+    ):
+        ap.error("Set OPENCODE_API_KEY and the isolated Hermes runtime directory and interpreter paths; install cua-driver.")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     if (out / (args.task + ".log")).exists():

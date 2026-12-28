@@ -22,6 +22,17 @@ Use a new output folder, installed CLIs, signed-in Codex, .NET Framework C# comp
 
 [Fixed-command daily protocol](../docs/daily-windows.md) and [Terra autonomous protocol](../docs/terra-windows.md) use real test apps and separate Win32 desktops. The terra-edge and terra-office groups use the signed-in Codex model and consume quota. Reverse alternates starting order. vision-check, pointer, pending and documents use no model. The worker verifies actual document or page state. The [RC10 evaluations](../docs/rc10-evals.md) cover drawing fidelity and offline market replay.
 
+### Hermes Agent with DeepSeek
+
+`hermes-live-edge` and `hermes-live-office` compare the Bemtevi SDK tools against Hermes's own `computer_use` tool with the same DeepSeek V4.1 Flash model via OpenCode Go. They consume the configured OpenCode Go quota. The common Hermes Agent runtime is executed inside the temporary Win32 desktop and job. Set `BENCH_HERMES_RUNTIME` to a disposable runtime directory containing `hermes-agent/` and `site-packages/`, `BENCH_HERMES_PYTHON` to its compatible Python interpreter, and `OPENCODE_API_KEY` to an existing authorized key. The runtime must include the SDK native multimodal result support in [Hermes PR #177618](https://github.com/NousResearch/hermes-agent/pull/177618). Install `cua-driver` and the required test applications.
+
+```powershell
+uv run --no-sync python evals/daily_windows.py hermes-live-edge --trials 1 --out dist/hermes-edge-01
+uv run --no-sync python evals/daily_windows.py hermes-live-office --trials 1 --out dist/hermes-office-01
+```
+
+The fixture admits only background input on the disposable target. The native route may use explicit actions and grouped steps. General notebook programs, other windows, shell tools and foreground input are outside the experiment. The temporary profile preauthorizes the native background action scopes. The independent application verifier determines success, including when the agent reaches its iteration cap after applying the requested change. Report the configuration and all attempted trials, including calibration failures, alongside elapsed time, recorded tool completions, model API calls and token counts. These small matched samples are exploratory.
+
 ## MCP transport and native integrations
 
 ```powershell

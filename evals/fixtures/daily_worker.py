@@ -29,6 +29,8 @@ if not __debug__ or not os.environ.get("BENCH_DESK", "").startswith("Bemtevi-QA-
 assets = Path(__file__).parent.resolve()
 root = Path(sys.argv[3]).resolve()
 scratch = Path(sys.argv[4]).resolve()
+hermes_live = sys.argv[1].startswith("hermes-live-")
+deepseek_key = os.environ.pop("BENCH_DEEPSEEK_KEY", "")
 log = (root / (sys.argv[1] + ".log")).open("w", encoding="utf8", buffering=1)
 sys.stdout = sys.stderr = log
 
@@ -309,6 +311,12 @@ def execute(h, engine, commands):
 
 
 def autonomous(h, task, engine, i):
+    if hermes_live:
+        from daily_hermes import run_trial
+
+        outcome = run_trial(h, task, engine, i, scratch, deepseek_key, check_target)
+        print("Hermes DeepSeek", task, engine, outcome)
+        return outcome
     from daily_terra import Trial
 
     trial = Trial(engine, h, clients[h], b, check_target)
@@ -343,11 +351,11 @@ def finish_scratch_trial(hwnd):
 
 def off_trial(task, engine, i):
     kind = "sheet" if task == "accept" else task
-    terra = sys.argv[1] == "terra-office"
+    terra = sys.argv[1] in ("terra-office", "hermes-live-office")
     if terra and task == "sheet":
         kind = "cell"  # Start on A1. Terra must find the destination.
     if kind in ("cell","sheet"):
-        if sys.argv[1] in ("workbooks", "documents", "terra-office"):
+        if sys.argv[1] in ("workbooks", "documents", "terra-office", "hermes-live-office"):
             o.ask("new-"+kind)
         else:
             # Cancel a previous incomplete edit on our own scratch sheet. No
@@ -422,7 +430,7 @@ def runs(names, fn):
                 guard_station()
                 results.append(fn(task, engine, i))
                 (root / (sys.argv[1] + ".json")).write_text(json.dumps(results, indent=2))
-                if sys.argv[1] in ("documents", "terra-office") and task in ("sheet", "accept"):
+                if sys.argv[1] in ("documents", "terra-office", "hermes-live-office") and task in ("sheet", "accept"):
                     finish_scratch_trial(getwin("Calc"))
 
 
@@ -433,7 +441,7 @@ def web_trial(task, engine, i):
     ok, _ = background.click_background(h, x + 972, y + 70, patterns=False)
     time.sleep(0.25)
     assert ok and wg.GetWindowText(h) == "Bemtevi QA"
-    terra = sys.argv[1] == "terra-edge"
+    terra = sys.argv[1] in ("terra-edge", "hermes-live-edge")
     day = 16 if terra else [18, 9, 26, 16, 23][(i - 1) % 5]
     actions, expected = {
         "contact": (
@@ -527,24 +535,25 @@ elif sys.argv[1] == "pending":
     for rt in clients.values():
         rt.stop()
     print("PENDING EDIT TEST PASSED")
-elif sys.argv[1] in ("office","workbooks","documents","terra-office"):
+elif sys.argv[1] in ("office","workbooks","documents","terra-office","hermes-live-office"):
     writer()
     o = Office()
     time.sleep(0.6)
     allowed = {wp.GetWindowThreadProcessId(getwin("Writer"))[1]}
     clients = {}
-    b = start_hermes()
+    b = None if hermes_live else start_hermes()
     try:
-        tasks = ["writer", "bold", "sheet"] if sys.argv[1] == "terra-office" else ["writer", "bold", "cell", "sheet", "accept"]
+        tasks = ["writer", "bold", "sheet"] if sys.argv[1] in ("terra-office", "hermes-live-office") else ["writer", "bold", "cell", "sheet", "accept"]
         runs(tasks, off_trial)
     finally:
-        b.stop()
-elif sys.argv[1] in ("edge", "terra-edge", "vision-check"):
+        if b is not None:
+            b.stop()
+elif sys.argv[1] in ("edge", "terra-edge", "vision-check", "hermes-live-edge"):
     h = edge()
     place(h)
     allowed = {wp.GetWindowThreadProcessId(h)[1]}
     clients = {h: new_session(h)}
-    b = start_hermes()
+    b = None if hermes_live else start_hermes()
     try:
         if sys.argv[1] == "vision-check":
             import base64
@@ -557,9 +566,10 @@ elif sys.argv[1] in ("edge", "terra-edge", "vision-check"):
                 print(engine, img["text"], img["mime"])
                 (root / f"{engine}-vision.png").write_bytes(base64.b64decode(img["image"]))
         else:
-            runs(["orders", "contact", "calendar"] if sys.argv[1] == "terra-edge" else ["contact", "orders", "calendar"], web_trial)
+            runs(["orders", "contact", "calendar"] if sys.argv[1] in ("terra-edge", "hermes-live-edge") else ["contact", "orders", "calendar"], web_trial)
     finally:
-        b.stop()
+        if b is not None:
+            b.stop()
         clients[h].stop()
 elif sys.argv[1] == "dialog":
     exe = scratch / "DialogProbe.exe"
