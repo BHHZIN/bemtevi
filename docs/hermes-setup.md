@@ -2,7 +2,7 @@
 
 Bemtevi installs a native Hermes plugin under `$HERMES_HOME/plugins/bemtevi/`. The plugin registers the bemtevi toolset and starts one stdio server on demand. Use the Hermes Desktop button to open the floating app. The direct MCP configuration is available as a legacy option.
 
-The catalog SDK integration requires Hermes Agent 1.1.0 or later. It delivers native screenshots with Python SDK 0.1.1-beta multimodal tool-result support ([Hermes PR #177618](https://github.com/NousResearch/hermes-agent/pull/177618)). SDK 0.1.0-beta returns text and accessibility data. The published RC13 installer includes the legacy native registration entry point.
+The catalog SDK integration requires Hermes Agent 1.1.0 or later. It delivers native screenshots with Python SDK 0.1.1-beta multimodal tool-result support ([Hermes PR #177618](https://github.com/NousResearch/hermes-agent/pull/177618)). SDK 0.1.0-beta returns text and accessibility data. The [published RC14 Windows installer](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc14) contains the compatible Bemtevi runtime and retains the legacy native registration entry point.
 
 ## Install and update
 
@@ -13,6 +13,8 @@ hermes plugins list
 ```
 
 From a Windows installer use the Integrations step or the executable at `%LOCALAPPDATA%\Programs\bemtevi\app\bemtevi.exe`. Setup installs the skill, Python plugin, dashboard backend and desktop button, choosing the active profile. It backs up config and removes duplicate legacy plugin and MCP entries while preserving unrelated integrations. The setup checks plugin activation in a temporary profile first.
+
+When using the catalog SDK plugin with the public installer, install the runtime first and select the catalog plugin in Hermes. Use the installed executable through `PATH` or `BEMTEVI_BIN`. The public installer's integration setup installs its bundled legacy plugin, so run it before installing the catalog SDK plugin if you use that setup workflow.
 
 Fully quit Hermes Desktop and restart it, including its gateway. The RC12 installer primes MCP imports. The first connection allows up to 90 seconds for initialization. Subsequent tool timeouts are independent. A timed-out action triggers a stop request and must be checked in the application before retrying.
 
