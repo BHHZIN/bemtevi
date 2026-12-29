@@ -140,7 +140,12 @@ def test_partial_selection_never_reads_existing_contents(native, selection, qual
     assert native.contents_reads == []
 
 
-def test_native_select_all_is_verified_without_reading_or_typing(native):
+def test_native_select_all_is_verified_without_reading_or_typing(native, monkeypatch):
+    from bemtevi.core import act
+
+    # Keep the real shortcut parser, but supply the Windows keyboard mapping
+    # even when the synthetic edit control runs on Linux or macOS.
+    monkeypatch.setattr(act, "user32", SimpleNamespace(VkKeyScanW=lambda code: ord("A") if code == ord("a") else -1))
     native.selection = (2, 4)
     assert background.press_background(OWNER, "ctrl+a") == (True, "Verified native edit selection")
     assert native.selection == (0, len(native.value))
