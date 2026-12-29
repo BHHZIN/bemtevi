@@ -17,7 +17,7 @@ from bemtevi.runtime import Runtime
 
 
 @pytest.mark.parametrize("mode", [Mode.REVIEW, Mode.GUIDE, Mode.DRY_RUN])
-def test_signed_in_clients_cannot_raise_permissions_or_start_a_second_model(mode):
+def test_signed_in_clients_cannot_raise_permissions(mode):
     desktop = FakeDesktop()
     rt = Runtime(Config(), desktop=desktop, fake=True, headless=True, no_hooks=True)
     server = build_server(rt, client_mode=mode)
@@ -61,6 +61,8 @@ def test_codex_and_claude_mcp_commands_only_connect_bemtevi():
     assert json.loads(settings["mcp_servers.bemtevi.args"]) == server[1:]
     assert set(json.loads(settings["mcp_servers.bemtevi.enabled_tools"])) == set(mcp_clients.TOOLS)
     assert "BEMTEVI_HOME" in json.loads(settings["mcp_servers.bemtevi.env_vars"])
+    assert {"BEMTEVI_WORKSPACE", "BEMTEVI_SESSION_MODE"} <= set(json.loads(settings["mcp_servers.bemtevi.env_vars"]))
+    assert "BEMTEVI_MCP_TIMINGS" in json.loads(settings["mcp_servers.bemtevi.env_vars"])
     assert not any("API_KEY" in opt or "bypass" in opt for opt in codex)
     claude = mcp_clients.claude_command("claude", "sonnet", server)
     assert "--strict-mcp-config" in claude and "--no-session-persistence" in claude
@@ -70,11 +72,39 @@ def test_codex_and_claude_mcp_commands_only_connect_bemtevi():
     assert "--continue" not in claude
 
 
+@pytest.mark.parametrize("model", ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.3-astra", "another-model"])
+@pytest.mark.parametrize("effort", ["low", "medium"])
+def test_cold_desktop_contract_matches_prepared_threads(model, effort):
+    cmd = mcp_clients.codex_command("codex", model, mcp_clients.desktop_command(Mode.REVIEW), effort=effort)
+    settings = dict(cmd[i+1].split("=", 1) for i, arg in enumerate(cmd) if arg == "-c")
+    path = Path(json.loads(settings["model_instructions_file"]))
+    assert path.is_absolute() and path.read_text(encoding="utf-8").strip() == mcp_clients.DESKTOP_INSTRUCTIONS
+    assert json.loads(settings["model_reasoning_effort"]) == effort
+    assert cmd[cmd.index("--model") + 1] == model
+    assert json.loads(settings["model_reasoning_summary"]) == "none"
+    assert json.loads(settings["mcp_servers.bemtevi.required"]) is True
+    assert all(json.loads(settings[f"features.{feature}"]) is False for feature in mcp_clients.DESKTOP_DISABLED_FEATURES)
+    # Only the audited prepared thread can force eager startup across all configured MCP servers.
+    assert "features.mcp_lazy_stdio_startup" not in settings
+
+
+def test_synthetic_adapter_keeps_the_two_original_tools():
+    command = mcp_clients.codex_command("codex", "test", ["python", "fixture.py"],
+                                        tool_names=mcp_clients.DESKTOP_TOOLS)
+    assert command.settings["mcp_servers.bemtevi.enabled_tools"] == list(mcp_clients.DESKTOP_TOOLS)
+    assert "model_instructions_file" not in command.settings
+    assert "mcp_servers.bemtevi.tools.bemtevi_live.approval_mode" not in command.settings
+    with pytest.raises(ValueError):
+        mcp_clients.codex_command("codex", "test", ["python", "fixture.py"], tool_names=("shell",))
+
+
 def test_client_runner_uses_stdin_and_does_not_forward_api_keys(monkeypatch, tmp_path):
-    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CODEX_API_KEY", "OPENCODE_API_KEY"):
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CODEX_API_KEY", "OPENCODE_API_KEY",
+                "GEMINI_API_KEY", "GOOGLE_API_KEY", "DASHSCOPE_API_KEY"):
         monkeypatch.setenv(key, "not-for-clients")
     script = """import os, sys, json
-assert not any(os.environ.get(k) for k in ('OPENAI_API_KEY','ANTHROPIC_API_KEY','CODEX_API_KEY','OPENCODE_API_KEY'))
+assert not any(os.environ.get(k) for k in ('OPENAI_API_KEY','ANTHROPIC_API_KEY','CODEX_API_KEY','OPENCODE_API_KEY',
+                                          'GEMINI_API_KEY','GOOGLE_API_KEY','DASHSCOPE_API_KEY'))
 assert 'my task' not in sys.argv and sys.stdin.read()=='my task'
 print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':'done'}}))
 """
@@ -85,6 +115,24 @@ print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':
     assert run.wait(10)
     assert seen[0] == {"type": "text_delta", "text": "done"}
     assert seen[-1]["code"] == 0 and not seen[-1]["tail"]
+
+
+def test_cold_codex_records_first_tool_and_action_without_payloads(monkeypatch):
+    monkeypatch.setenv("BEMTEVI_CODEX_WARM", "0")
+    script = """import json, sys
+sys.stdin.read()
+for tool in ('bemtevi_observe', 'bemtevi_act'):
+    print(json.dumps({'type':'item.started','item':{'type':'mcp_tool_call','server':'bemtevi',
+          'tool':tool,'status':'in_progress','arguments':{'commands':'private'}}}), flush=True)
+"""
+    seen = []
+    run = EngineRun([sys.executable, "-c", script], mcp_clients.CodexStreamParser(),
+                    prompt_stdin="synthetic", on_event=seen.append)
+    run.start()
+    assert run.wait(10) and run.codex_transport == "cold"
+    times = run.codex_timings
+    assert 0 <= times["cold_process_s"] <= times["cold_prompt_s"] <= times["first_tool_s"] <= times["first_act_s"]
+    assert "private" not in str(seen) and "private" not in str(times)
 
 
 def test_codex_parser_does_not_echo_tool_payloads():
@@ -158,7 +206,7 @@ def test_drawing_harness_replays_only_model_actions(tmp_path, monkeypatch):
 
     async def flow():
         srv = server(tmp_path)
-        assert {t.name for t in await srv.list_tools()} == set(mcp_clients.TOOLS)
+        assert {t.name for t in await srv.list_tools()} == set(mcp_clients.DESKTOP_TOOLS)
         await srv.call_tool("bemtevi_act", {"commands": "click #2\ndrag 20 100 85 100\nclick 120 110"})
         image = Image.open(tmp_path / "drawing.png")
         assert image.getpixel((40, 40)) == (240, 139, 50)

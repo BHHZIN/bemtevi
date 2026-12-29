@@ -162,10 +162,13 @@ class _Bridge:
                 self._pending.pop(rid, None)
             # The client deadline does not stop a server-side gesture. Request
             # cancellation on this exact child; never reconnect or replay the input.
+            cancellation = None
             if method == "tools/call" and params.get("name") == "bemtevi_act":
+                cancellation = {"name": "bemtevi_stop", "arguments": {}}
+            if cancellation:
                 try:
                     self._write(proc, {"jsonrpc": "2.0", "id": f"stop-{rid}", "method": "tools/call",
-                                       "params": {"name": "bemtevi_stop", "arguments": {}}})
+                                       "params": cancellation})
                 except (OSError, RuntimeError, ValueError):
                     pass
             raise TimeoutError(f"bemtevi não respondeu {method} em {timeout_s:.0f}s")
@@ -185,7 +188,7 @@ class _Bridge:
                     "initialize",
                     {
                         "protocolVersion": "2025-06-18", "capabilities": {},
-                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.14"},
+                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.15.7"},
                     },
                     _INITIALIZE_TIMEOUT_S,
                 )
@@ -276,6 +279,38 @@ def _schema(name: str, description: str, properties: dict | None = None, require
 
 _BOOL = {"type": "boolean"}
 _STR = {"type": "string"}
+_RECT = {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}
+_VISUAL = {
+    "regions": {"type": "array", "items": _RECT, "maxItems": 4,
+                "description": "Optional native-frame detail crops [left,top,right,bottom]"},
+    "comparison": {"type": "object", "properties": {
+        "reference": _RECT, "target": _RECT,
+        "threshold": {"type": "number", "minimum": 0, "maximum": 1},
+        "tolerance": {"type": "integer", "minimum": 0, "maximum": 255},
+        "include_heatmap": _BOOL, "verify_on_done": _BOOL,
+    }, "required": ["reference", "target"], "description": "Compare same-frame regions; register a gate via observe before acting."},
+}
+_REFLEX = {"type": "object", "additionalProperties": False, "properties": {
+    "region": _RECT, "condition": {"type": "string", "enum": ["color", "change"]},
+    "color": {**_STR, "pattern": "^#[0-9a-fA-F]{6}$"},
+    "action": {**_STR, "description": "click_match, click X Y, press KEY, or observe"},
+    "tolerance": {"type": "integer", "minimum": 0, "maximum": 64},
+    "min_pixels": {"type": "integer", "minimum": 4, "maximum": 50000},
+    "max_pixels": {"type": "integer", "minimum": 4, "maximum": 250000},
+    "timeout_ms": {"type": "integer", "minimum": 100, "maximum": 30000},
+    "poll_ms": {"type": "integer", "minimum": 50, "maximum": 500},
+    "repeat": {"type": "integer", "minimum": 1, "maximum": 12},
+}, "required": ["region", "condition"], "description": "Local bounded visual reaction; use commands=\"\"."}
+_PROGRAM = {**_STR, "maxLength": 32768, "description": (
+    "Preferred for multi-step work in an independent bound window; omit commands or use commands=\"\". "
+    "Generator-body JS: click(x,y) or click('#N'), double/right, move, drag(x1,y1,x2,y2) or drag(points), "
+    "stroke(points), curve(points), scroll(x,y,dx,dy), type(text) or type('#N',text), key(keys), wait(ms). "
+    "Use ui() for current metadata, yield refresh() for an authorized checkpoint, center(rectOrElement), point(x,y). "
+    "Scroll by notches (+dy down, +dx right). Use yield checkpoint() between dependent groups, "
+    "return yield* selectThen(selection,destination) or yield* runPlan(groups) for exact {role,name} controls. "
+    "Inspect needs_observation and never replay uncertain input. "
+    "state and define(name, fn) persist locally. No shell, files, DOM, or network access. Use ordinary done after verification."
+)}
 
 TOOLS: list[tuple[str, dict, str]] = [
     (
@@ -283,12 +318,17 @@ TOOLS: list[tuple[str, dict, str]] = [
         _schema(
             "bemtevi_observe",
             "Observe the desktop or bound window, returning a screenshot and numbered UI Automation elements "
-            "(#N) in image coordinates. Observe before acting and after a target change.",
+            "(#N) in image coordinates. Observe when there is no current image or after a target change. Use the next observation returned by act. "
+            "In automatic sessions use target='list' to discover windows, target='apps' for installed apps, and target='<listed ID>' to select the requested window. "
+            "A fixed session remains restricted to its original window. Open a registered app using a standalone open command in bemtevi_act. "
+            "For visible reference reproduction register comparison with verify_on_done=true; regions provides detail crops.",
             {
                 "private": {**_BOOL, "description": "Capture only the target window"},
                 "include_image": {**_BOOL, "description": "Include screenshot (default true)"},
                 "rebind": {**_BOOL, "description": "Rebind only on explicit user request"},
+                "target": {**_STR, "description": "Automatic sessions: list, apps, or an exact window ID/name"},
                 "since": {**_STR, "description": "Use start then the snapshot token to omit unchanged images and elements for 30 seconds"},
+                **_VISUAL,
             },
         ),
         "bemtevi: observe screenshot and numbered elements",
@@ -297,22 +337,28 @@ TOOLS: list[tuple[str, dict, str]] = [
         "bemtevi_act",
         _schema(
             "bemtevi_act",
-            "Execute desktop commands through policy and physical confirmation. FAST REFLEXES: group 2–6 "
-            "predictable commands, using waits of 200–500 ms (900–1200 ms for actual loading). For computer-use "
+            "Execute desktop input through policy and physical confirmation. Prefer program for multi-step work, geometry and repeated actions in a bound window. Use ordinary commands for single actions and done. FAST REFLEXES: group 2–6 "
+            "predictable commands. Wait only for asynchronous UI changes (200–500 ms, or 900–1200 ms for actual loading). For computer-use "
             "web navigation use press ctrl+t, press ctrl+l, type search terms, press enter and observe results. "
             "Use current #N references. Commands include click, double, right, move, drag, scroll, type, press, "
             "focus, open, wait, say, callout, point, circle, highlight, done and fail. In an operator-configured "
-            "Paint touch workspace, stroke X1 Y1 X2 Y2 ... draws a continuous path. Explain outcomes simply (ELI5).",
+            "bound workspace, stroke X1 Y1 X2 Y2 ... or curve X0 Y0 C1X C1Y C2X C2Y X1 Y1 [more cubic segments] "
+            "draw a continuous path. Regions and comparison use the resulting frame; done requires a passing registered gate. "
+            "In a bound window, set commands=\"\" and reflex to react to a unique color or visual change locally. "
+            "For complex grouped interaction, use commands=\"\" and program to calculate geometry and queue UI primitives in a bounded JavaScript notebook. "
+            "Refine discrepancies in a pending gate until verified or the task budget ends. Explain outcomes simply (ELI5).",
             {
-                "commands": {**_STR, "description": "One desktop command per line"},
+                "commands": {**_STR, "default": "", "description": "One desktop command per line; omit when using the notebook."},
                 "mode": {**_STR, "description": "dry-run | review | auto | guide (empty means current mode)"},
                 "private": _BOOL,
                 "include_image": _BOOL,
                 "rebind": {**_BOOL, "description": "Rebind only on explicit user request"},
                 "since": {**_STR, "description": "Use start then the snapshot token to omit unchanged images and elements for 30 seconds"},
+                **_VISUAL,
+                "reflex": _REFLEX,
+                "program": _PROGRAM,
                 "background": {**_BOOL, "description": "Use supported background input without moving the physical pointer"},
             },
-            ["commands"],
         ),
         "bemtevi: execute commands through safety policy",
     ),

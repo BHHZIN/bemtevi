@@ -7,6 +7,7 @@ import time
 import unicodedata
 from typing import Any
 
+from .curves import MAX_CURVE_SEGMENTS
 from .types import Command, CommandParseError
 
 MAX_TYPE_CHARS = 2000
@@ -153,6 +154,20 @@ def parse_line(line: str) -> Command:
         return Command("drag", {
             "x1": points[0][0], "y1": points[0][1], "x2": points[-1][0], "y2": points[-1][1],
             "via": points[1:-1],
+        }, cleaned)
+
+    if head == "curve":
+        # Start followed by one or more cubic control1, control2, end triples.
+        if not 8 <= len(args) <= 2 + 6 * MAX_CURVE_SEGMENTS or (len(args) - 2) % 6:
+            raise CommandParseError("curve exige X0 Y0 e de 1 a 64 trios C1X C1Y C2X C2Y X Y")
+        points = [(_int(x, "x"), _int(y, "y")) for x, y in zip(args[::2], args[1::2], strict=True)]
+        if any(abs(value) > 65535 for point in points for value in point):
+            raise CommandParseError("curve: coordenada fora do limite")
+        # Reuse drag policy, queue, cancellation and the path-only transport.
+        # `via` also lets existing batch guards recognise a continuous path.
+        return Command("drag", {
+            "x1": points[0][0], "y1": points[0][1], "x2": points[-1][0], "y2": points[-1][1],
+            "via": [], "curve": points[1:],
         }, cleaned)
 
     if head == "drag":

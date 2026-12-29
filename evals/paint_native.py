@@ -15,8 +15,8 @@ import json
 import math
 import threading
 import time
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -31,9 +31,11 @@ from bemtevi.runtime import Runtime
 
 if __package__:
     from .paint_cat_task import read_paint_ui, window_matches_document
+    from .paint_regions import bounds, bucket_targets, changes_within_shapes, group_gestures, shape_coverage
     from .paint_studio import Surface, parse, path_points
 else:
     from paint_cat_task import read_paint_ui, window_matches_document
+    from paint_regions import bounds, bucket_targets, changes_within_shapes, group_gestures, shape_coverage
     from paint_studio import Surface, parse, path_points
 
 CANVAS = Surface(343, 400, 2)
@@ -101,95 +103,6 @@ def delta(a, b):
     return max(abs(x - y) for x, y in zip(a, b, strict=True))
 
 
-def bounds(points):
-    xs, ys = zip(*points, strict=True)
-    return min(xs), min(ys), max(xs), max(ys)
-
-
-def inside_spans(points):
-    """Interior scanlines used to check which bounded regions can be bucket-filled."""
-    x0, y0, x1, y1 = bounds(points)
-    spans = {}
-    for y in range(y0 + 1, y1):
-        cuts = []
-        for (a, b), (c, d) in zip(points, points[1:], strict=False):
-            if min(b, d) <= y < max(b, d):
-                cuts.append(a + (y - b) * (c - a) / (d - b))
-        cuts.sort()
-        for left, right in zip(cuts[::2], cuts[1::2], strict=True):
-            lo, hi = math.floor(left) + 1, math.ceil(right) - 1
-            if lo <= hi:
-                spans.setdefault(y, []).append((lo, hi))
-    return spans
-
-
-def bucket_targets(image, points, paint):
-    """Choose taps by reading actual pencil edges. A connected component
-    touching the outside of the contour is unsafe, even if its seed was inside.
-    """
-    spans = inside_spans(points)
-    x0, y0, x1, y1 = bounds(points)
-    w, h = image.size
-    pix = image.load()
-    seen = bytearray(w * h)
-    components = []
-    for y, row in spans.items():
-        for l, r in row:
-            for x in range(l, r + 1):
-                index = y * w + x
-                if seen[index] or pix[x, y] == paint:
-                    continue
-                old = pix[x, y]
-                todo = [(x, y)]
-                seen[index] = 1
-                size = 0
-                boundary = deque()
-                escaped = False
-                while todo:
-                    a, b = todo.pop()
-                    size += 1
-                    runs = spans.get(b, ())
-                    if not any(lo - 2 <= a <= hi + 2 for lo, hi in runs):
-                        if (
-                            b <= 0
-                            or b >= h - 1
-                            or not any(
-                                lo - 2 <= a <= hi + 2
-                                for dy in (-2, -1, 1, 2)
-                                for lo, hi in spans.get(b + dy, ())
-                            )
-                        ):
-                            escaped = True
-                    score = 0
-                    for u, v in ((a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)):
-                        if not max(0, x0 - 3) <= u <= min(w - 1, x1 + 3) or not max(0, y0 - 3) <= v <= min(
-                            h - 1, y1 + 3
-                        ):
-                            escaped = True
-                            continue
-                        if pix[u, v] != old:
-                            continue
-                        score += 1
-                        i = v * w + u
-                        if not seen[i]:
-                            seen[i] = 1
-                            todo.append((u, v))
-                    if score < 4:
-                        boundary.append((a, b))
-                if not escaped and size >= 3:
-                    # The first surrounded pixel is often only one pixel from a
-                    # contour. Peel the region inwards and tap the innermost point.
-                    core = set(boundary)
-                    while boundary:
-                        a, b = boundary.popleft()
-                        for u, v in ((a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)):
-                            if (u, v) not in core and 0 <= u < w and 0 <= v < h and pix[u, v] == old:
-                                core.add((u, v))
-                                boundary.append((u, v))
-                    components.append((size, (a, b)))
-    return sorted(components, reverse=True)
-
-
 def outline(vertices):
     """Interpolate long segments and dwell at corners on the actual touch path."""
     path = []
@@ -210,6 +123,13 @@ def outline(vertices):
     if len(path) > 1024:
         raise ValueError("Split the stroke into shorter curves")
     return path
+
+
+@dataclass(frozen=True)
+class PaintOutcome:
+    box: tuple[int, int, int, int] | None
+    coverage_ratio: float | None = None
+    complete: bool = True
 
 
 class PaintSession:
@@ -548,8 +468,9 @@ class PaintSession:
             item = self.control(x, y, "ListItemControl")
             if item.Name and "empty" not in item.Name.lower():
                 self.tap(x, y)
-                if delta(selected(self.frame()), color) <= 4:
-                    return selected(self.frame())
+                got = selected(self.frame())
+                if delta(got, color) <= 4:
+                    return got
         self.button(1056, 116, "Edit colors", 0.35)
         offset = self.offset
         edit = self.control(919, 290 + offset, "EditControl", "HexTextBox")
@@ -584,55 +505,80 @@ class PaintSession:
         raise RuntimeError("The selected paint color did not change")
 
     def paint(self, gesture):
-        line, op, wanted, width, vertices = gesture
+        """Single-gesture entry point retained for scripted evaluations."""
+        result = self.paint_group([gesture])[0]
+        if not result.complete:
+            raise RuntimeError(f"Shape fill is incomplete ({result.coverage_ratio:.1%}). Observe before continuing.")
+        return result.box
+
+    def paint_group(self, gestures):
+        """Execute one ordered, verified group of compatible native gestures."""
+        if not gestures:
+            return []
+        if len(list(group_gestures(gestures))) != 1:
+            raise ValueError("Expected one compatible gesture group")
+        _, op, wanted, width, _ = gestures[0]
         if op == "save":
-            return
+            return [PaintOutcome(None)]
         before = self.canvas()
         start = time.monotonic()
         self.select(width)
         rgb = self.choose(wanted)
-        self.on_canvas(outline(vertices))
-        after = self.canvas()
-        taps = 0
+        shapes = [g[4] for g in gestures]
+        for vertices in shapes:
+            self.on_canvas(outline(vertices))
+        outlined = self.canvas()
+        after = outlined
+        taps = [0] * len(gestures)
         if op == "shape":
-            components = bucket_targets(after, vertices, rgb)
-            if components:
+            if not changes_within_shapes(before, outlined, shapes):
+                raise RuntimeError("Pencil crossed a planned shape boundary. Inspect the canvas.")
+            components = [bucket_targets(outlined, vertices, rgb)[:18] for vertices in shapes]
+            if any(components):
                 self.select(0)
-                for _size, seed in components[:18]:
-                    if self.canvas().getpixel(seed) == rgb:
-                        continue
-                    self.on_canvas([seed])
-                    taps += 1
-                    if _size >= 12:
-                        readback = self.canvas()
-                        if readback.getpixel(seed) != rgb:
-                            self.log("fill_missed", seed=seed, area=_size)
-                result = self.canvas()
-                change = ImageChops.difference(after, result).getbbox()
-                x0, y0, x1, y1 = bounds(vertices)
-                if change and (
-                    change[0] < x0 - 3 or change[1] < y0 - 3 or change[2] > x1 + 4 or change[3] > y1 + 4
-                ):
-                    for _ in range(taps):
-                        if not ImageChops.difference(after, self.canvas()).getbbox():
+                # Every seed comes from a different verified component. The
+                # actual canvas is checked after the group instead of before
+                # and after every tap. All taps remain individually guarded.
+                for i, targets in enumerate(components):
+                    for _, seed in targets:
+                        self.on_canvas([seed])
+                        taps[i] += 1
+                after = self.canvas()
+                if not changes_within_shapes(outlined, after, shapes):
+                    for _ in range(sum(taps)):
+                        if not ImageChops.difference(outlined, self.canvas()).getbbox():
                             break
                         self.button(282, 51, "Undo", 0.1)
                     raise RuntimeError("Fill crossed the contour. Check the canvas before continuing")
-                after = result
-        box = ImageChops.difference(before, after).getbbox()
-        self.count += 1
-        if box:
-            self.completed += 1
+        outcomes = []
+        for i, (line, _, _, _, vertices) in enumerate(gestures):
+            if op == "shape":
+                x0, y0, x1, y1 = bounds(vertices)
+                # The groups are disjoint, including this margin.
+                crop = (max(0, x0 - 3), max(0, y0 - 3), min(after.width, x1 + 4), min(after.height, y1 + 4))
+                local = ImageChops.difference(before.crop(crop), after.crop(crop)).getbbox()
+                box = None if local is None else (local[0] + crop[0], local[1] + crop[1], local[2] + crop[0], local[3] + crop[1])
+                coverage = shape_coverage(after, vertices, rgb)
+                complete = coverage.complete
+                ratio = coverage.ratio
+                if not complete:
+                    self.log("fill_incomplete", line=line, interior=coverage.expected, matched=coverage.matched)
+            else:
+                box = ImageChops.difference(before, after).getbbox()
+                complete, ratio = True, None
+            self.count += 1
+            if box and complete:
+                self.completed += 1
+            outcomes.append(PaintOutcome(box, ratio, complete))
+            self.log(
+                "gesture", line=line, box=box, actual=rgb, bucket_taps=taps[i], coverage=ratio,
+                complete=complete, contacts=self.desktop.touch.contacts,
+            )
         self.log(
-            "gesture",
-            line=line,
-            box=box,
-            actual=rgb,
-            bucket_taps=taps,
-            elapsed=round(time.monotonic() - start, 3),
-            contacts=self.desktop.touch.contacts,
+            "gesture_group", gestures=len(gestures), bucket_taps=sum(taps),
+            elapsed=round(time.monotonic() - start, 3), verified=sum(outcome.complete for outcome in outcomes),
         )
-        return box
+        return outcomes
 
     def save(self):
         expected = self.canvas()
@@ -668,27 +614,36 @@ class PaintSession:
                         outline(pts)
             except ValueError as exc:
                 return [_text(f"Nothing executed. {exc}")]
-        completed = 0
+        completed = processed = 0
         no_diff = []
         try:
             self.start_batch()
             if todo:
                 self.log("request", commands=commands)
                 try:
-                    for g in todo:
-                        if not self.paint(g) and g[1] != "save":
-                            no_diff.append(completed + 1)
-                        completed += 1
-                    msg = f"{completed} commands complete."
+                    for group in group_gestures(todo):
+                        outcomes = self.paint_group(group)
+                        incomplete = []
+                        for g, result in zip(group, outcomes, strict=True):
+                            processed += 1
+                            if not result.box and g[1] != "save":
+                                no_diff.append(processed)
+                            if result.complete:
+                                completed += 1
+                            else:
+                                incomplete.append(f"line {processed} ({result.coverage_ratio:.1%} coverage)")
+                        if incomplete:
+                            raise RuntimeError(f"Incomplete shape fill: {', '.join(incomplete)}")
+                    msg = f"{completed} commands verified."
                     if no_diff:
                         msg += f" No visible change for lines {no_diff}."
                 except RuntimeError as exc:
                     self.log("pause", completed=completed, reason=str(exc))
-                    msg = f"Stopped after {completed} commands. {exc}. Review this canvas before continuing."
+                    msg = f"Stopped after {completed} verified commands. {exc}. Review this canvas before continuing."
                 self.verify_canvas()
-                if completed or self.completed:
+                if processed or self.completed:
                     sha = self.save()
-                    msg += " Verified saved PNG."
+                    msg += " Saved PNG matches the current canvas."
                     self.log("save", sha256=sha)
             self.check()
             im = self.frame()
@@ -742,7 +697,9 @@ def server(folder):
         pen RRGGBB WIDTH M... draws one open curve. dot RRGGBB DIAMETER x y. oval RRGGBB cx cy rx ry.
         WIDTH 0.5..10.5. One M per command. Absolute paths. 'save' verifies Paint's PNG.
         Logical x=1..341, y=1..398. Keep all brush edges inside the canvas. Do not attempt UI operations.
-        Shapes are traced with Pencil then filled with the native bucket. Inspect after each layer."""
+        Shapes are traced with Pencil then filled with the native bucket. Put adjacent disjoint shapes of
+        the same RGB in one batch to share tool changes and observations. Overlapping layers retain order.
+        Incomplete interior coverage stops the batch and requires a fresh review. Inspect after each layer."""
         return pool.submit(use, commands).result()
 
     try:

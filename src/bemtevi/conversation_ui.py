@@ -42,6 +42,7 @@ class ConversationView:
         self.idle = True
         self._hint_before = None
         self.detail = False
+        self._follow_details = True
         self.steps = deque(maxlen=64)
         self.goal = self.reply = ""
         self.start = self.elapsed = 0.0
@@ -51,6 +52,7 @@ class ConversationView:
         self._draw_key = None
         self._timer_item = None
         self._timer_text = None
+        self._stream_item = self._stream_text = None
         self._shown_panel = None
 
         rail = tk.Frame(a._composer, bg=p["BAR_INPUT"])
@@ -97,6 +99,8 @@ class ConversationView:
                          state="disabled", highlightthickness=0, selectbackground=p["USER_BG"],
                          selectforeground=p["FG"])
         a.text.bind("<MouseWheel>", a._on_text_wheel)
+        a.text.bind("<Map>", self._restore_follow)
+        a.text.bind("<Unmap>", self._remember_follow)
         self.canvas = tk.Canvas(self.body, bd=0, highlightthickness=0, bg=p["BAR_INPUT"])
         self.canvas.bind("<Configure>", lambda _: self._queue_draw())
         self.welcome = tk.Frame(self.body, bg=bg)
@@ -252,6 +256,14 @@ class ConversationView:
         a._set_status(a._idle_hint())
         self.sync()
 
+    def _remember_follow(self, _event):
+        if not self.idle:
+            self._follow_details = self.app.text.yview()[1] >= 0.9999
+
+    def _restore_follow(self, _event):
+        if self.detail and self._follow_details:
+            self.app.text.see("end")
+
     def _toggle_detail(self):
         if self.idle:
             return
@@ -286,13 +298,12 @@ class ConversationView:
             current.place(x=0, y=0, relwidth=1, relheight=1)
             if current is not self.canvas:
                 current.lift()
-        if self.detail:
-            self.app.text.see("end")
         self._queue_draw()
 
     def set_idle(self, idle):
         self.idle = idle
         if idle:
+            self._follow_details = True
             self.detail = False
             self.goal = self.reply = ""
             self.steps.clear()
@@ -301,17 +312,22 @@ class ConversationView:
 
     def append(self, text, tag):
         clean = " ".join(text.split())
-        if not clean:
+        if not clean and (tag != "assistant" or self.idle):
             return
+        already_active = not self.idle
         if self.idle:
             self.set_idle(False)
         if tag == "user":
             self.goal, self.reply, self.start, self.elapsed = clean, "", time.monotonic(), 0.
             self.steps.clear()
+            self._follow_details = True
             self.detail = False
             self._show_body()
         elif tag == "assistant":
             self.reply = (self.reply + text)[-3000:]
+            if already_active:
+                self._queue_draw()
+                return
         else:
             if not self.start:
                 self.start = time.monotonic()
@@ -340,7 +356,7 @@ class ConversationView:
             return
         from tkinter.font import Font
 
-        def fit(text, face, width):
+        def fit(text, face, width, *, tail=False):
             t = " ".join(text.split())
             f = self._font_cache.get(face)
             if f is None:
@@ -350,11 +366,12 @@ class ConversationView:
             lo, hi = 0, len(t)
             while lo < hi:
                 mid = (lo + hi + 1)//2
-                if f.measure(t[:mid] + "…") <= width:
+                candidate = "…" + t[-mid:] if tail else t[:mid] + "…"
+                if f.measure(candidate) <= width:
                     lo = mid
                 else:
                     hi = mid-1
-            return t[:lo] + "…"
+            return "…" + t[len(t)-lo:] if tail else t[:lo] + "…"
 
         phase = self.app._panel_phase()
         if not self.start:
@@ -370,9 +387,15 @@ class ConversationView:
         step = round(29*size)
         rows = list(self.steps)
         latest = self.app._status_text
+        stream = ""
         if phase in ("paused", "confirming", "failed", "stopping"):
             rows.append(("chip_err" if phase=="failed" else "chip_warn", latest or self.phase_label(), None))
         elif running:
+            if phase == "running" and self.reply.strip():
+                # Reserve a stable row for live text. Its contents change
+                # independently of the activity markers and current status.
+                stream = self.reply.rstrip()[-256:]
+                rows.append(("stream", "", None))
             rows.append(("active", latest or self.phase_label(), None))
         if self.reply.strip() and not running:
             rows.append(("reply", self.reply.strip(), None))
@@ -383,7 +406,11 @@ class ConversationView:
         rows = rows[-limit:]
         key = (w, h, head, tuple(rows), self.scale)
         timer = f"{seconds // 60}:{seconds % 60:02d}"
+        stream_width = w - round(22*size) - round(7*size) - 25
         if self._draw_key == key and self._timer_item is not None:
+            if self._stream_item is not None and stream != self._stream_text:
+                c.itemconfigure(self._stream_item, text=fit(stream, self.font(13), stream_width, tail=True))
+                self._stream_text = stream
             if timer != self._timer_text:
                 c.itemconfigure(self._timer_item, text=timer)
                 self._timer_text = timer
@@ -391,6 +418,8 @@ class ConversationView:
                 self._clock_job = self.app.root.after(1000, self._tick)
             return
         c.delete("all")
+        self._stream_item = None
+        self._stream_text = stream
         self._draw_key = key
         c.create_text(15, y0, text=fit(head, title_font, w-100), anchor="w", fill=p["FG"], font=title_font)
         self._timer_item = c.create_text(w-14, y0, text=timer, anchor="e",
@@ -414,8 +443,13 @@ class ConversationView:
             elif tag=="active":
                 c.create_oval(x-2,y-2,x+2,y+2,fill=color,outline="")
             face = self.font(13, "bold" if tag=="active" else "normal")
-            c.create_text(x+r+10,y,anchor="w",text=fit(text,face,w-x-r-(83 if elapsed is not None else 25)),
-                          fill=color if tag in ("chip_warn","chip_err","error") else p["FG"],font=face)
+            caption = fit(stream, face, stream_width, tail=True) if tag == "stream" else fit(
+                text, face, w-x-r-(83 if elapsed is not None else 25)
+            )
+            item = c.create_text(x+r+10,y,anchor="w",text=caption,
+                                 fill=color if tag in ("chip_warn","chip_err","error") else p["FG"],font=face)
+            if tag == "stream":
+                self._stream_item = item
             if elapsed is not None:
                 c.create_text(w-14,y,text=f"{elapsed:.1f} s",font=self.font(11),fill=p["DIM"],anchor="e")
             y += step
@@ -477,7 +511,7 @@ class ConversationView:
             )
         )
         key = (
-            phase, active, self.idle, self.detail, bool(rt and (a._active_runner or a._live)),
+            phase, active, self.idle, self.detail, bool(rt and a._active_runner),
             a._voice_unavailable, bool(a.continuous and a.listen_enabled), a.speak_enabled,
             a.mode, target, physical_warning, language(),
             a._status_seq if self._hint_before else None,
@@ -497,7 +531,7 @@ class ConversationView:
         elif self.idle and self.toggle.winfo_manager():
             self.toggle.pack_forget()
         self._configure(self.toggle, text=" " + (T("Etapas","Steps","Pasos") if self.detail else T("Detalhes","Details","Detalles")))
-        if rt and (phase=="paused" or (phase=="running" and (a._active_runner or a._live))):
+        if rt and (phase=="paused" or (phase=="running" and a._active_runner)):
             self._configure(self.pause, image=self.icon("play" if phase=="paused" else "pause", p["ACCENT"]))
             self.pause._hint = T("Continuar","Resume","Continuar") if phase=="paused" else T("Pausar","Pause","Pausar")
             if not self.pause.winfo_manager():

@@ -75,16 +75,18 @@ def _workspace_args(cfg: Config, args: argparse.Namespace) -> None:
         selector = inherited
     if selector is not None:
         if not selector.strip():
-            raise ValueError("Escolha o processo, título ou hwnd da janela na tela secundária.")
+            raise ValueError("Escolha o processo, título ou hwnd da janela do agente.")
         cfg.set("desktop.workspace", selector.strip())
     transport = getattr(args, "workspace_input", None) or (
         os.environ.get("BEMTEVI_WORKSPACE_INPUT") if selector else None
     )
     if transport:
         cfg.set("desktop.workspace_input", transport)
+    elif selector is not None:
+        cfg.set("desktop.workspace_input", "auto")
     if cfg.get("desktop.workspace"):
         if getattr(args, "background", None) is False or getattr(args, "fake", False):
-            raise ValueError("A segunda tela é incompatível com --foreground e --fake.")
+            raise ValueError("A janela vinculada é incompatível com --foreground e --fake.")
         cfg.set("safety.private", True)
     elif transport:
         raise ValueError("--workspace-input exige uma janela em --workspace.")
@@ -220,13 +222,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         add("OK" if ok else "WARN", "microfone", detail)
     except Exception as exc:
         add("WARN", "microfone", str(exc))
-    for mod, what in (("sounddevice", "áudio do popup/Live"), ("websockets", "motor Live (WebSocket)")):
+    for mod, what in (("sounddevice", "áudio do popup"),):
         try:
             importlib.import_module(mod)
             add("OK", f"opcional {mod}", what)
         except Exception as exc:
             add("WARN", f"opcional {mod}", f"ausente ({str(exc)[:40]}) — instale o extra [voice] para {what}")
-    add("OK", "motor Live (modelo)", str(cfg.get("realtime.model", "")) + " · `bemtevi popup --engine live`")
     native_info: dict[str, Any] = {}
     try:
         from .core.native import native_status
@@ -292,6 +293,13 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "mouse e teclado",
         "uso físico habilitado na configuração" if physical else "entrada física automática desativada",
     )
+    if sys.platform == "win32":
+        from .core.monitor_pen import monitor_pen_capability
+
+        pen = monitor_pen_capability()
+        add("OK", "caneta por monitor",
+            "API experimental disponível; entrada independente ainda não qualificada"
+            if pen.available else "API experimental indisponível")
     add("OK", "pasta de configuração", str(config_dir()))
     add("OK", "config.toml", str(config_path()) if config_path().exists() else "não existe ainda (usando padrões)")
 
@@ -415,6 +423,8 @@ def cmd_models(args: argparse.Namespace) -> int:
 
     cfg = Config.load()
     pids = [args.provider] if args.provider else configured_catalogs(cfg)
+    if not args.provider:
+        pids.extend(pid for pid, (exe, _, _) in CLIENT_MODELS.items() if shutil.which(exe))
     return _print_models(cfg, pids, bool(args.refresh), bool(args.vision_only))
 
 
@@ -472,7 +482,10 @@ def cmd_choose(args: argparse.Namespace) -> int:
     if role == "planner":
         for client, (exe, _, default) in CLIENT_MODELS.items():
             if shutil.which(exe):
-                options.append((f"{client}:{default}  [MCP · login da CLI]", f"{client}:{default}"))
+                catalog = list_all_models(cfg, [client]).get(client, {})
+                models = [card.id for card in catalog.get("models", []) if card.vision]
+                for model in models or [default]:
+                    options.append((f"{client}:{model}  [MCP · login da CLI]", f"{client}:{model}"))
         options.append(("fake:demo  [offline, sem chave]", "fake:demo"))
     elif role == "decider":
         options.insert(0, ("local  [heurísticas offline, padrão]", "local"))
@@ -509,7 +522,12 @@ def cmd_choose(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 def cmd_consent(args: argparse.Namespace) -> int:
-    from .core.consent import client_consent, ensure_consent, load_consents, revoke_consents
+    from .core.consent import (
+        client_consent,
+        ensure_consent,
+        load_consents,
+        revoke_consents,
+    )
 
     cfg = Config.load()
     if args.revoke:
@@ -566,10 +584,53 @@ def cmd_workspaces(args: argparse.Namespace) -> int:
     if args.json:
         _out(json.dumps([w.to_dict() for w in found], ensure_ascii=False))
     elif not found:
-        _out("Nenhuma janela acessível na tela secundária.")
+        _out("Nenhuma janela acessível.")
     else:
         for w in found:
             _out(f"hwnd:{w.hwnd}   {w.process}   {w.title}")
+    return 0
+
+
+def cmd_browser(args: argparse.Namespace) -> int:
+    """Open and bind a disposable, locally controlled browser profile."""
+    from .config import data_dir
+    from .core.browser_cdp import launch_managed_browser
+    from .workspace_setup_ui import apply_workspace_setup, preferred_managed_rect
+
+    if os.name != "nt":
+        _err("Managed browser workspace setup currently requires Windows.")
+        return 2
+    try:
+        binding = launch_managed_browser(data_dir() / "managed-browsers", args.url, window_rect=preferred_managed_rect())
+        selector = f"hwnd:{binding.hwnd}:pid:{binding.pid}"
+        apply_workspace_setup(selector, authorized=True)
+    except (RuntimeError, OSError, ValueError) as exc:
+        _err(str(exc))
+        return 1
+    _out(f"Navegador do agente vinculado ({selector}); transporte automático. Reconecte o cliente MCP.")
+    return 0
+
+
+def cmd_blender(args: argparse.Namespace) -> int:
+    """Open and bind a locally approved Blender application instance."""
+    from .config import data_dir
+    from .core.blender_events import find_blender, launch_managed_blender
+    from .workspace_setup_ui import apply_workspace_setup, preferred_managed_rect
+
+    if os.name != "nt":
+        _err("Managed Blender workspace setup currently requires Windows.")
+        return 2
+    try:
+        configured = args.executable or Config.load().get("desktop.blender_executable")
+        exe = find_blender(Path(configured) if configured else None)
+        binding = launch_managed_blender(data_dir() / "managed-blenders", blender=exe,
+                                         project=args.project, window_rect=preferred_managed_rect())
+        selector = f"hwnd:{binding.hwnd}:pid:{binding.pid}"
+        apply_workspace_setup(selector, authorized=True, blender_executable=exe)
+    except (RuntimeError, OSError, ValueError) as exc:
+        _err(str(exc))
+        return 1
+    _out(f"Blender vinculado ({selector}); transporte automático. Reconecte o cliente MCP.")
     return 0
 
 
@@ -657,8 +718,15 @@ def cmd_act(args: argparse.Namespace) -> int:
 
 def _run_mcp_client(args, cfg: Config, spec: str, goal: str) -> int:
     from .core.consent import client_consent
+    from .core.refinement import RefinementBudget, refinement_prompt
     from .engines import ClaudeCodeStreamParser, EngineRun, bemtevi_mode_prompt, find_exe
-    from .mcp_clients import CodexStreamParser, claude_command, codex_command, desktop_command
+    from .mcp_clients import (
+        CodexStreamParser,
+        claude_command,
+        codex_command,
+        codex_desktop_prompt,
+        desktop_command,
+    )
 
     client, _, model = spec.partition(":")
     name, _, default = CLIENT_MODELS[client]
@@ -670,8 +738,8 @@ def _run_mcp_client(args, cfg: Config, spec: str, goal: str) -> int:
         _err(f"Autorize o envio do pedido e das observações ao {client} com bemtevi consent --spec {spec} --yes.")
         return 2
     mode = mode_from_str(args.mode or cfg.get("safety.mode"), Mode.REVIEW)
-    server = desktop_command(mode, fake=args.fake)
     _workspace_args(cfg, args)
+    server = desktop_command(mode, fake=args.fake, private=bool(cfg.get("safety.private", False)))
     if cfg.get("desktop.workspace"):
         server.extend(["--workspace", cfg.get("desktop.workspace"), "--workspace-input", cfg.get("desktop.workspace_input")])
     for attr, flag in (("private", "--private"), ("no_hud", "--headless"), ("no_hooks", "--no-hooks")):
@@ -679,19 +747,49 @@ def _run_mcp_client(args, cfg: Config, spec: str, goal: str) -> int:
             server.append(flag)
     if args.background is not None:
         server.append("--background" if args.background else "--foreground")
-    build, parser = (codex_command, CodexStreamParser()) if client == "codex" else (claude_command, ClaudeCodeStreamParser())
-    events = []
-    run = EngineRun(build(exe, model or default, server), parser, on_event=events.append,
-                    prompt_stdin=bemtevi_mode_prompt(goal) + f" Modo {mode.value}. Use apenas o MCP bemtevi.")
-    run.start()
-    try:
-        run.wait()
-    except KeyboardInterrupt:
-        run.stop()
-        raise
-    errors = [e["text"] for e in events if e["type"] == "error"]
-    text = "".join(e["text"] for e in events if e["type"] == "text_delta")
-    ok = bool(events and events[-1].get("code") == 0 and not errors and text)
+    build, parser_type = (codex_command, CodexStreamParser) if client == "codex" else (claude_command, ClaudeCodeStreamParser)
+    preset = cfg.get("safety.visual_verification")
+    binding = cfg.get("desktop.workspace") or cfg.get("desktop.isolated_session_target")
+    verify = (client == "codex" and isinstance(preset, dict) and bool(binding)
+              and cfg.get("safety.require_visual_verification", False) and mode in (Mode.REVIEW, Mode.AUTO))
+    budget = RefinementBudget(max_seconds=min(600.0, max(1.0, float(cfg.get("safety.max_runtime_s", 600))))) if verify else None
+    started = time.monotonic()
+    current_goal = goal
+    while True:
+        parser = parser_type()
+        events = []
+        prompt = (codex_desktop_prompt(current_goal, mode) if client == "codex" else
+                  bemtevi_mode_prompt(current_goal) + f" Modo {mode.value}. Use apenas o MCP bemtevi.")
+        run = EngineRun(build(exe, model or default, server), parser, on_event=events.append,
+                        require_client_consent=not (args.fake or args.yes), prompt_stdin=prompt)
+        run.start()
+        try:
+            timeout = max(0, budget.max_seconds - (time.monotonic() - started)) if budget else None
+            if not run.wait(timeout):
+                run.stop()
+                run.wait(10)
+        except KeyboardInterrupt:
+            run.stop()
+            raise
+        errors = [e["text"] for e in events if e["type"] == "error"]
+        text = "".join(e["text"] for e in events if e["type"] == "text_delta")
+        ok = bool(events and events[-1].get("code") == 0 and not events[-1].get("cancelled") and not errors and text)
+        if not budget:
+            break
+        stored = Config.load()
+        receipt = parser.visual_receipt
+        current_binding = stored.get("desktop.workspace") or stored.get("desktop.isolated_session_target")
+        safe = (ok and receipt.safe and current_binding == binding
+                and stored.get("safety.visual_verification") == preset
+                and stored.get("safety.require_visual_verification", False))
+        state = budget.next(receipt.metrics, elapsed=time.monotonic() - started, safe=safe)
+        if state == "continue":
+            current_goal = refinement_prompt(goal)
+            continue
+        if state != "passed":
+            ok = False
+            errors.append(f"Verificação visual inconclusiva ({state}). Confira o resultado na janela vinculada.")
+        break
     result = {"status": "done" if ok else "failed", "provider": spec,
               "summary": text if ok else next(iter(errors), f"Confira o login de {name}.")}
     _out(json.dumps(result, ensure_ascii=False) if args.json else result["summary"])
@@ -1410,6 +1508,13 @@ def cmd_trace(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_workspace_setup(args: argparse.Namespace) -> int:
+    from .workspace_setup_ui import open_workspace_setup_window
+
+    open_workspace_setup_window()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="bemtevi",
@@ -1419,9 +1524,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def add_workspace(sp: argparse.ArgumentParser) -> None:
-        sp.add_argument("--workspace", metavar="WINDOW", help="Bind a secondary-screen window by process, exact title or hwnd:N")
-        sp.add_argument("--workspace-input", choices=("auto", "touch", "messages"),
-                        help="Bound-window transport (auto, touch or messages)")
+        sp.add_argument("--workspace", metavar="WINDOW", help="Bind a window by process, exact title or hwnd:N")
+        sp.add_argument("--workspace-input", choices=("auto", "touch", "messages", "cdp", "blender"),
+                        help="Bound-window input (auto by default; CDP and Blender require a managed window)")
 
     def add_common_run(sp: argparse.ArgumentParser) -> None:
         add_workspace(sp)
@@ -1450,7 +1555,7 @@ def build_parser() -> argparse.ArgumentParser:
     d.set_defaults(func=cmd_doctor)
 
     m = sub.add_parser("models", help="List models from OpenAI, Anthropic, OpenCode Go, Ollama and others")
-    m.add_argument("--provider", help="openai | anthropic (claude) | opencode-go | ollama | fake | ...")
+    m.add_argument("--provider", help="codex | claude-code | openai | anthropic | opencode-go | ollama | openrouter | deepseek | lmstudio | vllm | openai-compatible | fake")
     m.add_argument("--refresh", action="store_true", help="Refresh the model catalog")
     m.add_argument("--vision-only", action="store_true", help="List vision-enabled models only")
     m.set_defaults(func=cmd_models)
@@ -1474,9 +1579,16 @@ def build_parser() -> argparse.ArgumentParser:
     cf.add_argument("value", nargs="?")
     cf.set_defaults(func=cmd_config)
 
-    ws = sub.add_parser("workspaces", help="List available secondary-monitor windows on Windows")
+    ws = sub.add_parser("workspaces", help="List available agent windows on Windows")
     ws.add_argument("--json", action="store_true")
     ws.set_defaults(func=cmd_workspaces)
+    browser = sub.add_parser("browser", help="Open and authorize a managed browser window with independent CDP input")
+    browser.add_argument("url", help="Initial HTTP(S) page for the managed browser")
+    browser.set_defaults(func=cmd_browser)
+    blender = sub.add_parser("blender", help="Open and authorize a managed Blender window with independent app events")
+    blender.add_argument("--project", type=Path, help="Existing local .blend project (default: new project)")
+    blender.add_argument("--executable", type=Path, help="Local Blender executable (default: automatic discovery)")
+    blender.set_defaults(func=cmd_blender)
     parallel = sub.add_parser("parallel", help="Execute concurrent batches in secondary-monitor windows (Windows)")
     parallel.add_argument("--hwnd", type=int, action="append", required=True, help="Repeat for each window")
     parallel.add_argument("--file", required=True, help="JSON containing one command list per window, in order")
@@ -1544,6 +1656,9 @@ def build_parser() -> argparse.ArgumentParser:
     trace_mode.add_argument("--mcp", action="store_true", help="Dedicated stdio MCP server for the chosen PNG and output")
     tr.set_defaults(func=cmd_trace)
 
+    workspace_setup = sub.add_parser("workspace-setup", help="Choose the local independent agent window")
+    workspace_setup.set_defaults(func=cmd_workspace_setup)
+
     mc = sub.add_parser("mcp", help="Start the stdio MCP server for desktop clients")
     add_workspace(mc)
     mc.add_argument("--private", action="store_true", help="Restrict observation to the target window")
@@ -1609,9 +1724,9 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--input", action="store_true")
     st.set_defaults(func=cmd_selftest)
 
-    pp = sub.add_parser("popup", aliases=["chat"], help="Floating bar with Dive, Hermes, OpenCode, Codex, Claude Code and Live")
-    pp.add_argument("--engine", choices=["dive", "opencode", "hermes", "codex", "claude-code", "live"], help="Floating-bar engine (default: config popup.engine)")
-    pp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVIDER:MODEL", help="Dive planner or realtime provider:model for Live")
+    pp = sub.add_parser("popup", aliases=["chat"], help="Floating bar with Dive, Hermes, OpenCode, Codex and Claude Code")
+    pp.add_argument("--engine", choices=["dive", "opencode", "hermes", "codex", "claude-code"], help="Floating-bar engine (default: config popup.engine)")
+    pp.add_argument("--model", "-m", "--provider", dest="model", metavar="PROVIDER:MODEL", help="Dive planner or client model")
     pp.add_argument("--decider", metavar="SPEC", help="Fast Dive decider")
     pp.add_argument("--mode", choices=[m.value for m in Mode], help="Dive safety mode")
     pp.add_argument("--cwd", "--dir", dest="cwd", help="Working directory for Hermes/OpenCode")

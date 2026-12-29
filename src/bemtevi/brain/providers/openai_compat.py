@@ -21,9 +21,14 @@ def scrub(text: str, key: str | None) -> str:
 
 
 def _parse_card(pid: str, m: dict[str, Any]) -> ModelCard:
-    mods = ((m.get("modalities") or {}).get("input")) or []
+    modalities = m.get("modalities")
+    architecture = m.get("architecture")
+    mods = modalities.get("input") if isinstance(modalities, dict) else None
+    if not mods and isinstance(architecture, dict):
+        mods = architecture.get("input_modalities")
+    mods = mods if isinstance(mods, list) else []
     vision_known = bool(mods)
-    vision = any(str(x).startswith("image/") for x in mods)
+    vision = any(x == "image" or str(x).startswith("image/") for x in mods)
     caps = m.get("capabilities") or {}
     tools_raw = caps.get("tools")
     tools = bool(tools_raw.get("supported")) if isinstance(tools_raw, dict) else bool(tools_raw)

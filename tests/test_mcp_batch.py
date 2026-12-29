@@ -154,6 +154,58 @@ def test_mcp_history_is_metadata_only_and_cannot_resume(runtime):
     assert "sample private value" not in json.dumps(run)
 
 
+def test_scoped_journal_reuses_one_handle_but_exposes_every_redacted_event(tmp_path, monkeypatch):
+    from contextlib import ExitStack
+    from pathlib import Path
+
+    from bemtevi.core.journal import load_events
+
+    opened = []
+    original = Path.open
+
+    def track(path, *args, **kwargs):
+        stream = original(path, *args, **kwargs)
+        if path.name == "events.jsonl" and args == ("a",):
+            opened.append(stream)
+        return stream
+
+    monkeypatch.setattr(Path, "open", track)
+    with ExitStack() as stack:
+        journal = new_run(tmp_path, "MCP", event_scope=stack)
+        assert [x["type"] for x in load_events(journal.run_dir)] == ["run_start"]
+        journal.add("command", kind="type", raw="private sample", args={"text": "private sample"})
+        events = load_events(journal.run_dir)
+        assert len(events) == 2 and "private sample" not in str(events)
+        assert len(opened) == 1 and not opened[0].closed
+        journal.finish("done")
+        assert opened[0].closed and len(opened) == 1
+        assert load_events(journal.run_dir)[-1]["status"] == "done"
+    with ExitStack() as stack:
+        new_run(tmp_path, "MCP", event_scope=stack)
+        assert len(opened) == 2 and not opened[1].closed
+    assert opened[1].closed
+
+
+def test_scoped_journal_flush_failure_stops_next_action(runtime, monkeypatch):
+    from bemtevi.core.journal import RunJournal
+
+    original = RunJournal.keep_open
+    streams = []
+
+    def fail_after_start(journal, stack):
+        original(journal, stack)
+        streams.append(journal._stream)
+        wrapped = Mock(wraps=journal._stream)
+        wrapped.flush.side_effect = [None, OSError("write failed"), None]
+        journal._stream = wrapped
+
+    monkeypatch.setattr(RunJournal, "keep_open", fail_after_start)
+    report = act(runtime, "click 220 250\nclick 240 265")
+    assert "FAILED" in report
+    assert len([event for event in runtime.desktop.calls if event[0] == "bg_click"]) == 1
+    assert len(streams) == 1 and streams[0].closed
+
+
 def test_type_journal_drops_raw_text_excerpts_and_nested_target(tmp_path):
     journal = new_run(tmp_path, "example")
     original = {"ok": True, "detail": "secret", "target": {"text": "secret", "x": 20, "y": 22}}

@@ -1,6 +1,6 @@
-"""Live screen stream helpers: RAM frame ring, change-gated capture source, motion strip composer.
+"""Local screen stream helpers: RAM frame ring, change-gated capture source, motion strip composer.
 
-Used by the Live engine (adaptive frame pacing) and by the Dive loop (motion strip / settle waits).
+Used for local motion analysis, frame capture and Dive motion strips.
 Frames live only in memory: the ring drops anything older than `stream.ring_s` seconds and `stop()`
 clears it. Nothing here writes screenshots to disk.
 
@@ -212,7 +212,7 @@ def compose_strip(
     return buf.getvalue()
 
 
-class LiveFrameSource:
+class LocalFrameSource:
     """Background capture feeding `ring` and calling `on_frame(ring, frame)`.
 
     Native path: `bemtevi-core stream_start` (change-gated, per-frame diff computed in Rust).
@@ -368,6 +368,6 @@ class LiveFrameSource:
 
 
 __all__ = [
-    "Frame", "FrameRing", "LiveFrameSource", "THUMB_W", "THUMB_H", "compose_strip", "ease_out_cubic",
+    "Frame", "FrameRing", "LocalFrameSource", "THUMB_W", "THUMB_H", "compose_strip", "ease_out_cubic",
     "ease_in_out_cubic", "glide_positions", "glide_curve",
 ]

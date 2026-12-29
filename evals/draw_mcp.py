@@ -26,7 +26,7 @@ from bemtevi.core.fake import FakeDesktop
 from bemtevi.core.grammar import parse_line
 from bemtevi.core.types import ElementInfo
 from bemtevi.engines import EngineRun, find_exe
-from bemtevi.mcp_clients import CodexStreamParser, codex_command
+from bemtevi.mcp_clients import DESKTOP_TOOLS, CodexStreamParser, codex_command
 from bemtevi.mcp_server import build_server
 from bemtevi.runtime import Runtime
 
@@ -211,7 +211,8 @@ def draw_with_codex(out: Path, model: str, subject: str):
     out.mkdir(exist_ok=True, parents=True)
     if any(out.iterdir()):
         raise SystemExit("Escolha uma nova pasta de saída para preservar a tentativa anterior.")
-    command = codex_command(cli, model, [sys.executable, str(Path(__file__).resolve()), "--out", str(out)])
+    command = codex_command(cli, model, [sys.executable, str(Path(__file__).resolve()), "--out", str(out)],
+                            tool_names=DESKTOP_TOOLS)
     prompt = (
         f"Desenhe {subject} com bastante capricho na tela do bemtevi. Escolha a composição, cores e todos "
         "os traços. Use apenas as ferramentas MCP bemtevi_observe e bemtevi_act, sem código, terminal, "

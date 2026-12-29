@@ -1,6 +1,6 @@
 # Interface guide
 
-The bar and orb menu open the [Agent center](agent-center.md), [Demonstrations](demonstrations.md), [Trace](trace.md) and [Live with window video](realtime.md). Press Ctrl+1 or Ctrl+2 in the center to switch between agents and demonstrations. Tab reaches controls, Enter activates buttons.
+The bar and orb menu open the [Agent center](agent-center.md), [Demonstrations](demonstrations.md), [Trace](trace.md) and the agent-window setup. Press Ctrl+1 or Ctrl+2 in the center to switch between agents and demonstrations. Tab reaches controls, Enter activates buttons.
 
 Screenshots show real application windows or a test MCP card with synthetic data. The RC13 preview uses a shared theme and stable activity layout. Device discovery and large preview generation run in the background so navigation stays responsive.
 
@@ -8,7 +8,7 @@ Screenshots show real application windows or a test MCP card with synthetic data
 
 ## Task panel
 
-On Windows with two monitors, choose **Second screen** or Alt+2 to select a window. The process name and selection indicator identify the target. The selector is unavailable during tasks or confirmations.
+On Windows, choose **Agent window** or Alt+2 to select a window. The process name and selection indicator identify the target. The selector is unavailable during tasks or confirmations. In the saved window setup, choose **New browser** to start a managed web window with automatic independent input.
 
 ![Task panel](media/popup.png)
 
@@ -43,6 +43,8 @@ Review the action and target. Hover over the confirmation to pause the visual co
 ![Task history](media/history.png)
 
 Open history from the clock icon. Select a task and step. **Prepare resume** creates a local draft. Sending it starts a new conversation with fresh context. The schematic preview shows where a command was directed.
+
+Follow-ups in the same Codex or Claude Code popup conversation retain recent user requests, assistant replies, visible progress and delivery outcomes in memory, including when the previous turn stopped or failed. The client obtains a fresh window observation before taking more action. Private mode keeps this conversation context in RAM without retaining tool screenshots, raw tool arguments or UI control references. **New chat** clears the conversation context.
 
 ## MCP panel
 

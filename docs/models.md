@@ -4,6 +4,8 @@
 
 Open Settings → Model. The Codex and Claude Code MCP options use the installed CLI's login. Direct API options use independent keys and billing. Select a vision model for desktop planning.
 
+Open the model dropdown to see the options reported by the selected CLI. **Refresh models** asks that client or the selected provider for its current list. You can also type a model ID. A catalog request sends no screenshots or prompts. Direct providers can list text-only models, and account permissions can vary. The dropdown preserves a typed or saved ID when a refresh finishes. OpenRouter variants such as `vendor/model:free` and local model tags retain their suffixes.
+
 ![Model selection](media/providers.png)
 
 | Option | Setup | Example |
@@ -13,7 +15,7 @@ Open Settings → Model. The Codex and Claude Code MCP options use the installed
 | OpenAI API | Masked key field or OPENAI_API_KEY | `openai:gpt-6.1-terra` |
 | Claude API · Anthropic | Masked key field or ANTHROPIC_API_KEY | `anthropic:claude-sonnet-5-6` |
 
-Model names depend on your account. The installer does not include external CLIs. The MCP engines use a temporary turn directory and restricted server with observe and act. The operator controls the safety mode. A new conversation clears the engine's retained context. Direct API key tests list models without sending screen content. Keys entered in the Windows wizard use DPAPI. Environment variables or a local .env file are alternatives.
+Model names depend on your account. The installer does not include external CLIs. The MCP engines use a temporary turn directory and a restricted desktop server. The operator controls the safety mode. A new conversation clears the engine's retained context. Direct API key tests list models without sending screen content. Keys entered in the Windows wizard use DPAPI. Environment variables or a local .env file are alternatives.
 
 ```powershell
 codex login status
@@ -22,6 +24,8 @@ bemtevi popup --engine codex --expanded
 bemtevi popup --engine claude-code --expanded
 bemtevi models --provider openai --refresh
 bemtevi models --provider anthropic --refresh
+bemtevi models --provider codex
+bemtevi models --provider claude-code
 bemtevi setup mcp
 bemtevi run --model codex:gpt-6.1-terra --mode guide "Explain the screen"
 ```
@@ -76,4 +80,4 @@ bemtevi doctor --ping --spec opencode-go:qwen3.8-flash
 bemtevi models --provider opencode-go --vision-only --refresh
 ```
 
-See [client setup](clients.md) and [Live providers](realtime.md).
+See [client setup](clients.md).

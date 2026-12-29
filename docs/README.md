@@ -17,7 +17,7 @@
 | Connect a client | [Hermes](hermes-setup.md), [OpenCode](opencode-setup.md), [Codex and MCP](clients.md) |
 | Edit documents | [Desktop actions](desktop-actions.md), [Target changes](window-watch.md), [Scroll verification](action-effect.md) |
 | Teach a sequence | [Demonstrations](demonstrations.md) |
-| Work with images and audio | [Live](realtime.md), [PNG tracing](trace.md), [Video seeking](video-seek.md) |
+| Work with images and audio | [Fast window observations](clients.md#fast-window-observations), [PNG tracing](trace.md), [Video seeking](video-seek.md) |
 | Review permissions | [Capture privacy](capture-privacy.md), [Safety](safety.md) |
 
 ## Development and evaluation

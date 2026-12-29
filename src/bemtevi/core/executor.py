@@ -17,6 +17,7 @@ from ..ui import tr3 as T
 from . import speed
 from .act import glide_duration_ms
 from .annotations import clip_rect, fitts_duration_ms, merge_overlapping_rects
+from .curves import cubic_path
 from .desktop import BaseDesktop
 from .hooks import NullMonitor
 from .overlay import BaseHUD, NullHUD
@@ -593,6 +594,9 @@ class Executor:
         def _abort() -> bool:
             if self.batch_stop is not None and self.batch_stop.is_set():
                 return True
+            session_safe = getattr(self.desktop, "session_input_still_safe", None)
+            if session_safe is not None and not session_safe():
+                return True
             if self.monitor.physical_activity_since(started):
                 return True
             if getattr(self, "_physical_actions", 0) > 0:
@@ -933,6 +937,16 @@ class Executor:
         request: str | None = None,
         continuing_arrows: bool = False,
     ) -> tuple[PolicyDecision, ActionResult]:
+        session_guard = getattr(self.desktop, "session_input_guard", None)
+        if session_guard is not None and cmd.kind not in {"say", "done", "fail", "point", "circle", "highlight", "clear", "callout"}:
+            try:
+                session_guard()
+                target = getattr(self.desktop, "session_target", None)
+                if target and (not obs or not obs.pinned or not obs.foreground or obs.foreground.hwnd != target[0]
+                               or cmd.kind in {"open", "focus"}):
+                    raise PermissionError("The isolated input session is bound to one exact window.")
+            except Exception as exc:
+                return PolicyDecision(Verdict.DENY, str(exc), "high"), ActionResult(False, cmd.kind, str(exc), denied=True)
         options = dict(allow_confirm=allow_confirm, background=background, request=request,
                        continuing_arrows=continuing_arrows)
         send = identify_send(cmd, obs) if mode not in (Mode.GUIDE, Mode.DRY_RUN) else None
@@ -1180,6 +1194,11 @@ class Executor:
                         detail = T("cursor próprio movido", "own cursor moved", "cursor propio movido")
                     else:
                         detail = T("background: cursor não movido", "background: cursor not moved", "background: cursor no movido")
+                    move_background = getattr(self.desktop, "move_background", None)
+                    if callable(move_background):
+                        delivered = move_background(fg_hwnd, sx, sy, abort_check=abort)
+                        if delivered is not None:
+                            ok, detail = delivered
                 else:
                     if self._own_cursor() or self._overlay_cursor_mode() == "always":
                         self._emit_cursor(sx, sy, ms=self._move_ms_for(sx, sy))
@@ -1234,11 +1253,30 @@ class Executor:
                 x1, y1 = self._resolve(obs, a, "x1", "y1")
                 x2, y2 = self._resolve(obs, a, "x2", "y2")
                 path = [(x1, y1)]
-                if "via" in a:
-                    if not getattr(self.desktop, "isolated", False) or len(a["via"]) > 1022:
-                        raise RuntimeError("stroke requer a segunda tela e até 1024 pontos")
-                    path.extend(obs.map_to_screen(x, y) for x, y in a["via"])
-                path.append((x2, y2))
+                continuous = "via" in a or "curve" in a
+                if continuous:
+                    child_path = bool(getattr(self.desktop, "session_target", None) and not bg
+                                      and getattr(self.desktop, "session_input_guard", None))
+                    if not (getattr(self.desktop, "isolated", False) or child_path) or len(a.get("via", ())) > 1022:
+                        raise RuntimeError("stroke requer janela vinculada ou sessão isolada autorizada e até 1024 pontos")
+                    if "curve" in a:
+                        controls = a["curve"]
+                        start = (a["x1"], a["y1"])
+                        iw, ih = obs.image_size
+                        if (not controls or tuple(controls[-1]) != (a["x2"], a["y2"])
+                                or any(not (0 <= x < iw and 0 <= y < ih) for x, y in (start, *controls))):
+                            raise ValueError("Curva fora da imagem observada")
+                        # Flatten in physical coordinates, after scaling the model's image.
+                        # The transport checks the entire sampled path before delivery.
+                        cl, ct, cw, ch = obs.capture
+                        def to_screen(point):
+                            return cl + point[0] * cw / iw, ct + point[1] * ch / ih
+
+                        path = cubic_path(to_screen(start), [to_screen(point) for point in controls])
+                    else:
+                        path.extend(obs.map_to_screen(x, y) for x, y in a["via"])
+                if "curve" not in a:
+                    path.append((x2, y2))
                 target = {
                     "kind": "path", "x": x1, "y": y1, "x2": x2, "y2": y2,
                     "rect": [min(p[0] for p in path), min(p[1] for p in path),
@@ -1260,7 +1298,7 @@ class Executor:
                     else:
                         self._remember_cursor(float(x2), float(y2))
 
-                if "via" in a:
+                if continuous:
                     _path()
                     ok, detail = self.desktop.stroke(fg_hwnd, path, abort_check=abort)
                 elif bg:

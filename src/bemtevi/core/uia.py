@@ -297,11 +297,19 @@ def enumerate_window_elements(
     return out
 
 
+class _CachedControls(list[ElementInfo]):
+    """Only a fully traversed UIA snapshot can establish selector uniqueness."""
+
+    complete = False
+
+
 def _cached_elements(array, role_names, limit, *, location_only=False):
     """Project one UIA snapshot only. Never request Value or Text patterns."""
-    out = []
+    out = _CachedControls()
     seen = set()
-    for i in range(min(array.Length, max(128, limit * 12))):
+    length = array.Length
+    scan_limit = max(128, limit * 12)
+    for i in range(min(length, scan_limit)):
         if len(out) >= limit:
             break
         get = array.GetElement(i).GetCachedPropertyValue
@@ -343,6 +351,8 @@ def _cached_elements(array, role_names, limit, *, location_only=False):
                 depth=0 if i == 0 else 1,
             )
         )
+    else:
+        out.complete = length <= scan_limit
     return out
 
 
@@ -351,8 +361,10 @@ def _calc_elements(snapshot, roles, limit):
     from .documents import calc_location
 
     elements = _cached_elements(snapshot, roles, max(limit, 320))
+    if len(elements) <= limit:
+        return elements
     head = elements[:limit]
-    if len(elements) <= limit or calc_location(head) is not None:
+    if calc_location(head) is not None:
         return head
     bars = [e for e in elements if e.role == "ToolBarControl"]
     for box in elements:
@@ -389,8 +401,31 @@ def enumerate_bound_elements(hwnd: int, *, max_elements: int = 120, calc_retry=F
             for prop in (30000, 30001, 30003, 30005, 30008, 30010, 30011, 30019, 30022):
                 request.AddProperty(prop)
             element = auto.ControlFromHandle(hwnd).Element
-            snapshot = element.FindAllBuildCache(7, uia.CreateTrueCondition(), request)
+            condition = uia.CreateTrueCondition()
             project = _calc_elements if calc_retry else _cached_elements
+
+            # Observations consume only cached properties; there is no need
+            # for a live cross-process automation reference per returned node.
+            # Some providers don't support this mode. Preserve the original
+            # Full request as the fallback before using the legacy traversal.
+            try:
+                request.AutomationElementMode = 0  # AutomationElementMode_None
+            except InterruptedError:
+                raise
+            except Exception:
+                pass
+            else:
+                try:
+                    elements = project(element.FindAllBuildCache(7, condition, request),
+                                       auto.ControlTypeNames, max_elements)
+                    if elements:
+                        return elements
+                except InterruptedError:
+                    raise
+                except Exception:
+                    pass
+                request.AutomationElementMode = 1  # AutomationElementMode_Full
+            snapshot = element.FindAllBuildCache(7, condition, request)
             elements = project(snapshot, auto.ControlTypeNames, max_elements)
             if elements:
                 return elements
@@ -499,6 +534,47 @@ def same_target(previous: ElementInfo, live: ElementInfo) -> bool:
         and t <= y < b
         and max(abs(a - b) for a, b in zip(previous.rect, live.rect, strict=True)) <= 2
     )
+
+
+def scoped_control(hwnd: int, el: ElementInfo, *, allow_provider_child=False):
+    """Resolve and verify an exact element from the approved window tree.
+
+    This is intentionally independent of screen hit testing. It permits
+    accessibility patterns on a covered control without addressing a covering
+    window. Cross-process providers qualify only for verified browser content.
+    """
+    if not IS_WINDOWS or not hwnd or not el.enabled or not el.runtime_id:
+        return None
+    try:
+        from .background import _uia_find
+        from .winapi import window_pid
+
+        owner = window_pid(hwnd)
+        control = _uia_find(hwnd, el.runtime_id)
+        if control is None or not owner or (not allow_provider_child and int(control.ProcessId) != owner):
+            return None
+        rect = _rect_tuple(control)
+        if not rect:
+            return None
+        live = ElementInfo(
+            id=el.id,
+            name=(control.Name or "").strip().replace("\r", " ").replace("\n", " ")[:120],
+            role=control.ControlTypeName,
+            rect=rect,
+            enabled=bool(control.IsEnabled),
+            password=bool(control.IsPassword),
+            runtime_id=runtime_key(control.GetRuntimeId()),
+            automation_id=(control.AutomationId or "")[:60],
+        )
+        return control if same_target(el, live) and window_pid(hwnd) == owner else None
+    except InterruptedError:
+        raise
+    except Exception:
+        return None
+
+
+def validate_scoped_element(hwnd: int, el: ElementInfo, *, allow_provider_child=False) -> bool:
+    return scoped_control(hwnd, el, allow_provider_child=allow_provider_child) is not None
 
 
 def validate_bound_element(hwnd: int, el: ElementInfo) -> bool:

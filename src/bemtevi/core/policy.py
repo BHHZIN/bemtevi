@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from ..config import Config
 from ..ui import tr3 as T
+from .curves import cubic_path, path_crosses_rect
 from .send_guard import SEND_KEYS, identify_send
 from .types import Command, Mode, Observation, PolicyDecision, Verdict, WindowInfo
 
@@ -272,6 +273,29 @@ class PolicyEngine:
                         return self._confirm(
                             ctx, T(f"arrastar item de risco ({src_hit or src_danger}): {start_name}", f"drag risky item ({src_hit or src_danger}): {start_name}", f"arrastrar elemento de riesgo ({src_hit or src_danger}): {start_name}"), "high"
                         )
+                    if "via" in a:
+                        # An interrupted continuous path may release the held
+                        # button before the final endpoint. Check risky drop
+                        # targets along the path as well as its endpoints.
+                        candidates = [el for el in obs.elements if el.enabled and el.area
+                                      and el.role != "WindowControl" and (
+                                          self.risky_text(el.name) or any(w in el.name.lower() for w in DRAG_DESTROY_WORDS)
+                                      )]
+                        if candidates and ctx.mode != Mode.AUTO:
+                            start = obs.map_to_screen(a["x1"], a["y1"])
+                            if "curve" in a:
+                                path = cubic_path(start, [obs.map_to_screen(x, y) for x, y in a["curve"]])
+                            else:
+                                path = [start, *(obs.map_to_screen(x, y) for x, y in a["via"]),
+                                        obs.map_to_screen(a["x2"], a["y2"])]
+                            for el in candidates:
+                                l, t, r, b = el.rect
+                                if path_crosses_rect(path, (l - 1, t - 1, r + 1, b + 1)):
+                                    return self._confirm(ctx, T(
+                                        f"trajetória cruza alvo de risco: {el.name}",
+                                        f"path crosses risky target: {el.name}",
+                                        f"trayectoria cruza objetivo de riesgo: {el.name}",
+                                    ), "high")
                 except Exception:
                     pass
             return PolicyDecision(Verdict.ALLOW)

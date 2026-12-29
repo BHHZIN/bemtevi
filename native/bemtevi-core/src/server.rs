@@ -161,6 +161,43 @@ pub fn serve() {
                     Err(e) => out.json(json!({"id": id, "ok": false, "error": e})),
                 }
             }
+            "capture_window" => {
+                let target = (|| -> Option<(isize, u32, [i32; 4])> {
+                    let hwnd = isize::try_from(req.get("hwnd")?.as_u64()?).ok()?;
+                    let pid = u32::try_from(req.get("pid")?.as_u64()?).ok()?;
+                    let values = req.get("rect")?.as_array()?;
+                    if values.len() != 4 { return None; }
+                    let mut rect = [0i32; 4];
+                    for (dest, value) in rect.iter_mut().zip(values) {
+                        *dest = i32::try_from(value.as_i64()?).ok()?;
+                    }
+                    Some((hwnd, pid, rect))
+                })();
+                if let Some((hwnd, pid, rect)) = target {
+                    let started = Instant::now();
+                    match crate::wgc::grab_window_bgra(hwnd, pid, rect) {
+                        Ok(pixels) => out.blob(json!({
+                            "id": id, "ok": true, "backend": "wgc_window", "format": "bgra8",
+                            "hwnd": hwnd, "pid": pid, "rect": rect,
+                            "image_w": rect[2] - rect[0], "image_h": rect[3] - rect[1],
+                            "capture_ms": round1(started.elapsed().as_secs_f64() * 1000.0),
+                        }), &pixels),
+                        Err(e) => out.json(json!({"id": id, "ok": false, "error": e})),
+                    }
+                } else {
+                    out.json(json!({"id": id, "ok": false, "error": "wgc window requires exact hwnd, pid and rect"}));
+                }
+            }
+            "release_window_capture" => {
+                let hwnd = req.get("hwnd").and_then(Value::as_u64).and_then(|v| isize::try_from(v).ok());
+                let pid = req.get("pid").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
+                if let (Some(hwnd), Some(pid)) = (hwnd, pid) {
+                    crate::wgc::release_window(hwnd, pid);
+                    out.json(json!({"id": id, "ok": true}));
+                } else {
+                    out.json(json!({"id": id, "ok": false, "error": "wgc window release requires exact hwnd and pid"}));
+                }
+            }
             "input_move" => {
                 let x = req.get("x").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
                 let y = req.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32;

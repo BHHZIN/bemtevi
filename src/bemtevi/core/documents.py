@@ -38,9 +38,16 @@ def check_location(expected: str | None, live: str | None) -> None:
         raise RuntimeError("A seleção do Calc mudou. Observe novamente antes de agir.")
 
 
-def document_context(obs):
+def document_title(window: WindowInfo, *, managed_blender=False) -> str:
+    """Normalize only Blender's dirty-file marker on a verified managed route."""
+    if managed_blender and window.class_name == "GHOST_WindowClass":
+        return window.title.removeprefix("* ")
+    return window.title
+
+
+def document_context(obs, *, managed_blender=False):
     window = obs.foreground
     if not window:
         return None
     location = calc_location(obs.elements) if is_calc(window) else None
-    return window.hwnd, window.process, window.class_name, window.title, window.rect, location
+    return window.hwnd, window.process, window.class_name, document_title(window, managed_blender=managed_blender), window.rect, location

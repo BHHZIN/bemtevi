@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import re
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 
 def _slug(text: str, n: int = 28) -> str:
@@ -33,13 +34,26 @@ class RunJournal:
     run_dir: Path
     meta: dict[str, Any] = field(default_factory=dict)
     events: list[dict[str, Any]] = field(default_factory=list)
-    _written: bool = False
+    _stream: TextIO | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.run_dir = Path(self.run_dir)
-        self.run_dir.mkdir(parents=True, exist_ok=True)
+        if not self.run_dir.is_dir():
+            self.run_dir.mkdir(parents=True, exist_ok=True)
         self.events_path = self.run_dir / "events.jsonl"
         self.meta_path = self.run_dir / "run.json"
+
+    def keep_open(self, stack: ExitStack) -> None:
+        """Use a single file handle for one synchronous, bounded MCP batch."""
+        if self._stream is not None:
+            raise RuntimeError("Journal already open")
+        self._stream = self.events_path.open("a", encoding="utf-8")
+        stack.callback(self._close_events)
+
+    def _close_events(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            stream.close()
 
     def add(self, event_type: str, **fields: Any) -> dict[str, Any]:
         if event_type == "command" and fields.get("kind") == "type":
@@ -65,19 +79,30 @@ class RunJournal:
         ev = {"ts": round(time.time(), 3), "wall": datetime.now().isoformat(timespec="milliseconds"), "type": event_type}
         ev.update(fields)
         self.events.append(ev)
-        with self.events_path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(ev, ensure_ascii=False, default=str) + "\n")
+        line = json.dumps(ev, ensure_ascii=False, default=str) + "\n"
+        if self._stream is not None:
+            self._stream.write(line)
+            # Preserve immediate visibility and fail before any next action
+            # if the audit trail can no longer be written.
+            self._stream.flush()
+        else:
+            with self.events_path.open("a", encoding="utf-8") as f:
+                f.write(line)
         return ev
 
     def finish(self, status: str, **fields: Any) -> None:
-        self.add("run_end", status=status, **fields)
+        try:
+            self.add("run_end", status=status, **fields)
+        finally:
+            self._close_events()
         meta = dict(self.meta)
         meta.update({"status": status, "finished_at": datetime.now().isoformat(timespec="seconds")})
         meta.update(fields)
         self.meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
 
-def new_run(base_dir: Path, label: str, meta: dict[str, Any] | None = None) -> RunJournal:
+def new_run(base_dir: Path, label: str, meta: dict[str, Any] | None = None, *,
+            event_scope: ExitStack | None = None) -> RunJournal:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     n = 1
     while True:
@@ -92,6 +117,8 @@ def new_run(base_dir: Path, label: str, meta: dict[str, Any] | None = None) -> R
     meta.setdefault("label", label)
     meta.setdefault("started_at", datetime.now().isoformat(timespec="seconds"))
     j = RunJournal(run_dir, meta)
+    if event_scope is not None:
+        j.keep_open(event_scope)
     j.add("run_start", **{k: v for k, v in meta.items() if k != "started_at"})
     return j
 

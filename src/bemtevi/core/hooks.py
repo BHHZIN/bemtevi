@@ -47,6 +47,9 @@ WM_MOUSEHWHEEL = 0x020E
 LLKHF_INJECTED = 0x10
 LLKHF_LOWER_IL_INJECTED = 0x02
 LLMHF_INJECTED = 0x01
+# Windows tags promoted pen/touch mouse messages with this extra-info signature.
+_TABLET_SIGNATURE = 0xFF515700
+_TABLET_SIGNATURE_MASK = 0xFFFFFF00
 LLMHF_LOWER_IL_INJECTED = 0x02
 
 VK_ESCAPE = 0x1B
@@ -156,6 +159,7 @@ class InputMonitor:
         # tracked in scope so they can pause/abort the agent and never conflict with human clicks.
         self.mouse_takeover = bool(mouse_takeover)
         self._last_mouse_xy: tuple[int, int] | None = None
+        self._physical_mouse_xy: tuple[int, int] | None = None
         self._move_accum = 0.0
         self._combo_mods, self._combo_main = _parse_combo(combo)
         self._toggle_mods, self._toggle_main = _parse_combo(toggle_combo) if toggle_combo else (frozenset(), "")
@@ -221,6 +225,10 @@ class InputMonitor:
         # Same clock as Executor (time.perf_counter): mixing time.time() with perf_counter made
         # every abortable action fail after any earlier physical input.
         return self.last_activity_ts > ts
+
+    def physical_mouse_position(self) -> tuple[int, int] | None:
+        """Last real mouse position, excluding injected and promoted tablet input."""
+        return self._physical_mouse_xy
 
     def mouse_moved_since(self, ts: float) -> bool:
         """True if the human moved the physical mouse after ``ts`` (guards borrowed-pointer actions)."""
@@ -407,12 +415,13 @@ class InputMonitor:
             if n_code >= 0:
                 info = ctypes.cast(l_param, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
                 injected = bool(info.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED))
-                self._on_mouse(w_param, int(info.pt.x), int(info.pt.y), injected, time.perf_counter())
+                tablet = int(info.dwExtraInfo) & _TABLET_SIGNATURE_MASK == _TABLET_SIGNATURE
+                self._on_mouse(w_param, int(info.pt.x), int(info.pt.y), injected, time.perf_counter(), tablet=tablet)
         except Exception:
             pass
         return user32.CallNextHookEx(None, n_code, w_param, l_param)
 
-    def _on_mouse(self, w_param: int, x: int, y: int, injected: bool, now: float | None = None) -> None:
+    def _on_mouse(self, w_param: int, x: int, y: int, injected: bool, now: float | None = None, *, tablet: bool = False) -> None:
         """Handle one low-level mouse event (pure entry point for tests)."""
         if injected:
             self.last_injected_mouse_ts = time.perf_counter() if now is None else float(now)
@@ -423,6 +432,15 @@ class InputMonitor:
         ):
             return
         now = time.perf_counter() if now is None else float(now)
+        # Tablet input still participates in the existing takeover policy, but
+        # must never redirect the physical-mouse witness to a touch contact.
+        if tablet:
+            # Windows can promote a tablet contact without setting the
+            # LLMHF_INJECTED flag. A legacy touch gesture must stop on either
+            # indication, while real tablet activity remains in the takeover path.
+            self.last_injected_mouse_ts = now
+        else:
+            self._physical_mouse_xy = (int(x), int(y))
         if w_param == WM_MOUSEMOVE:
             # Always timestamp physical movement: borrowed-pointer actions abort if the human moves.
             self.last_mouse_move_ts = now

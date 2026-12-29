@@ -131,4 +131,5 @@ def client_consent(client: str, *, grant: bool = False) -> bool:
     return False
 
 
-__all__ = ["ensure_consent", "revoke_consents", "load_consents", "provider_host", "normalize_provider_id"]
+__all__ = ["ensure_consent", "revoke_consents",
+           "load_consents", "provider_host", "normalize_provider_id"]

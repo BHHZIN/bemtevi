@@ -126,6 +126,8 @@ def test_popup_tool_action_show_hide_ask_and_status(monkeypatch):
 
 
 def test_mcp_popup_autostart_flags_and_spawn(monkeypatch):
+    monkeypatch.delenv("BEMTEVI_MCP_UI", raising=False)
+    monkeypatch.delenv("BEMTEVI_REMOTE_HUD", raising=False)
     monkeypatch.delenv("BEMTEVI_NO_POPUP", raising=False)
     monkeypatch.delenv("BEMTEVI_NO_AUTOSTART", raising=False)
     cfg = Config()
@@ -143,6 +145,8 @@ def test_mcp_popup_autostart_flags_and_spawn(monkeypatch):
     monkeypatch.setattr("bemtevi.mcp_server.threading.Thread", ImmediateThread)
     monkeypatch.setattr("bemtevi.popup.ensure_popup", lambda **kw: spawned.append(kw) or (True, "bemtevi: popup aberto"))
     monkeypatch.setattr("bemtevi.popup.popup_control", lambda *a, **k: (False, "não está rodando"))
+    assert _maybe_autostart_popup(cfg) is False and not spawned
+    cfg.set("hud.mcp_visible", True)
     assert _maybe_autostart_popup(cfg) is True
     assert spawned and spawned[0]["show"] is True
     # already running: do not respawn

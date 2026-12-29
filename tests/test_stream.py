@@ -9,12 +9,11 @@ from bemtevi.core.overlay import NullHUD
 from bemtevi.core.stream import (
     Frame,
     FrameRing,
-    LiveFrameSource,
+    LocalFrameSource,
     compose_strip,
     ease_out_cubic,
     glide_positions,
 )
-from bemtevi.realtime import RealtimeSession
 from bemtevi.runtime import Runtime
 
 
@@ -85,10 +84,10 @@ def test_glide_positions_are_monotonic_and_end_exactly_at_target():
     assert glide_positions((5, 5), (9, 9), duration_ms=0) == [(9, 9)]
 
 
-def test_live_frame_source_python_fallback_captures_and_stops():
+def test_local_frame_source_python_fallback_captures_and_stops():
     cfg = Config()
     rt = Runtime(cfg, desktop=FakeDesktop(), hud=NullHUD(), headless=True, no_hooks=True, fake=True)
-    src = LiveFrameSource(rt, cfg, max_width=480, fps=8.0)
+    src = LocalFrameSource(rt, cfg, max_width=480, fps=8.0)
     got: list[Frame] = []
     src.on_frame = got.append
     assert src.start() == "python"
@@ -102,163 +101,18 @@ def test_live_frame_source_python_fallback_captures_and_stops():
     rt.stop()
 
 
-class ScriptedBackend:
-    uses_audio = False
-    input_rate = 16000
-    output_rate = 24000
-
-    def __init__(self, supports_video: bool = True, max_video_fps: float = 10.0):
-        self.supports_video = supports_video
-        self.max_video_fps = max_video_fps
-        self.video: list[bytes] = []
-        self.results: list[tuple[str, str, dict]] = []
-        self.texts: list[str] = []
-        self.cancels = 0
-        self.session = None
-
-    def start(self, session) -> None:
-        self.session = session
-        session.on_ready()
-
-    def close(self) -> None:
-        pass
-
-    def send_video(self, jpeg: bytes) -> None:
-        self.video.append(bytes(jpeg))
-
-    def send_audio(self, pcm: bytes) -> None:
-        pass
-
-    def send_text(self, text: str) -> None:
-        self.texts.append(text)
-
-    def send_cancel(self) -> None:
-        self.cancels += 1
-
-    def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
-        self.results.append((call_id, name, result))
 
 
-class ManualSource:
-    """Test frame source: ring is filled by the test while the session paces sends."""
-
-    mode = "test"
-
-    def __init__(self, ring_s: float = 5.0):
-        self.ring = FrameRing(ring_s=ring_s)
-        self.started = False
-        self.stopped = False
-        self._seq = 0
-
-    def start(self) -> str:
-        self.started = True
-        return "test"
-
-    def stop(self) -> None:
-        self.stopped = True
-
-    def push(self, diff: float = 0.0) -> None:
-        self._seq += 1
-        self.ring.push(Frame(self._seq, time.monotonic(), _jpeg(), diff=diff), motion_threshold=0.01)
 
 
-def _session(monkeypatch, **cfg_overrides):
-    cfg = Config()
-    for k, v in cfg_overrides.items():
-        cfg.set(k, v)
-    rt = Runtime(cfg, desktop=FakeDesktop(), hud=NullHUD(), headless=True, no_hooks=True, fake=True)
-    backend = ScriptedBackend()
-    src = ManualSource()
-    events: list[dict] = []
-    sess = RealtimeSession(
-        rt, "fake:demo", backend=backend, enable_audio=False, on_event=events.append,
-        frame_source=src, config=cfg,
-    )
-    return rt, cfg, backend, src, sess, events
 
 
-def test_live_adaptive_idle_then_burst_on_motion(monkeypatch):
-    rt, cfg, backend, src, sess, events = _session(
-        monkeypatch, **{"realtime.screen_mode": "adaptive", "realtime.screen_fps": 1.0,
-                        "realtime.screen_active_fps": 5.0, "realtime.screen_keyframe_s": 5.0,
-                        "stream.quiet_s": 0.35}
-    )
-    src.push(diff=1.0)
-    sess.start()
-    time.sleep(0.45)
-    idle_count = len(backend.video)
-    assert idle_count == 1  # one frame sent immediately; nothing else changes and no keyframe is due
-    # Now the screen is actively changing: bursts at up to active_fps
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < 1.0:
-        src.push(diff=0.25)
-        time.sleep(0.05)
-    burst = len(backend.video) - idle_count
-    assert 2 <= burst <= 7, f"burst={burst}"  # 5 fps * ~1 s, capped by provider max_video_fps=10
-    assert backend.video[0][:2] == b"\xff\xd8"
-    # stop pushing: motion decays (quiet_s=0.35) and sends go back to idle pacing
-    time.sleep(0.6)
-    after_quiet = len(backend.video)
-    time.sleep(0.5)
-    assert len(backend.video) - after_quiet <= 1
-    # stream_stats is emitted every ~2s; allow either but assert frames counting works
-    assert sess.frames_sent == len(backend.video)
-    sess.stop()
-    assert src.stopped and not sess._started
-    rt.stop()
 
 
-def test_live_adaptive_respects_provider_cap_and_fixed_mode(monkeypatch):
-    rt, cfg, backend, src, sess, _events = _session(
-        monkeypatch, **{"realtime.screen_mode": "fixed", "realtime.screen_fps": 5.0, "realtime.screen_keyframe_s": 5.0}
-    )
-    backend.max_video_fps = 2.0
-    src.push(diff=1.0)
-    sess.start()
-    time.sleep(0.65)
-    # fixed mode re-sends the latest frame at a constant 5 fps (no motion needed)
-    assert len(backend.video) >= 2
-    sess.stop()
-    rt.stop()
 
 
-def test_live_motion_state_in_observe_tool_result(monkeypatch):
-    rt, cfg, backend, src, sess, _events = _session(monkeypatch)
-    src.push(diff=1.0)
-    sess.start()
-    time.sleep(0.1)
-    sess.on_tool_call("c1", "observe_screen", {})
-    t0 = time.time()
-    while not backend.results and time.time() - t0 < 3.0:
-        time.sleep(0.02)
-    res = backend.results[0][2]
-    assert res["status"] == "ok"
-    assert "motion" in res and "sent_frames" in res["motion"]
-    assert res["motion"]["source"] == "test"
-    sess.stop()
-    rt.stop()
 
 
-def test_fake_realtime_backend_records_streamed_video_and_cancel():
-    from bemtevi.realtime.backends import FakeRealtimeBackend
-
-    cfg = Config()
-    cfg.set("realtime.screen_keyframe_s", 0.5)
-    rt = Runtime(cfg, desktop=FakeDesktop(), hud=NullHUD(), headless=True, no_hooks=True, fake=True)
-    fake = FakeRealtimeBackend()
-    assert fake.supports_video and fake.max_video_fps >= 10
-    sess = RealtimeSession(rt, "fake:demo", backend=fake, enable_audio=False, config=cfg)
-    sess.start()
-    t0 = time.time()
-    while not fake.video and time.time() - t0 < 3.0:
-        time.sleep(0.02)
-    assert fake.video and fake.video[0][:2] == b"\xff\xd8"
-    assert fake.video_stats()["frames"] == len(fake.video)
-    assert sess.pause_for_human("physical_input") is True
-    assert fake.cancels == 1
-    sess.resume()
-    sess.stop()
-    rt.stop()
 
 
 def test_glide_curve_is_eased_curved_and_ends_exactly_at_target():

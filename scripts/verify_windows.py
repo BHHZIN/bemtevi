@@ -47,7 +47,6 @@ def check_installer(setup: Path, *, hermes=False, slow_start=False):
         subprocess.run(
             [app / "python.exe", "-B", "-c",
              "import tkinter, win32api, uiautomation, bemtevi; "
-             "from websockets.sync.client import connect; "
              "from sounddevice import RawInputStream, RawOutputStream; "
              "from bemtevi import agents_ui, demonstrations, agent_hub; "
              "from bemtevi.integrations import bundled_launcher; "
@@ -80,7 +79,7 @@ def check_installer(setup: Path, *, hermes=False, slow_start=False):
         check(marker.read_text("ascii") == "preserve", "removed an unrelated file")
         leftovers = [f for f in app.rglob("*") if f.is_file() and f != marker]
         check(not leftovers, f"unexpected files after uninstall: {leftovers[:3]}")
-    print("Windows installer OK | portable | busy | launcher | Tcl | Live imports | native | uninstall | reinstall")
+    print("Windows installer OK | portable | busy | launcher | Tcl | audio imports | native | uninstall | reinstall")
 
 
 if __name__ == "__main__":

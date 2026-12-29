@@ -29,7 +29,9 @@ def main():
     if not bundled_launcher(gui=True) or not sys.flags.isolated or not os.environ.get("BEMTEVI_HOME"):
         raise RuntimeError("only run from verify_windows.py in a temporary installation")
     assert Path(sys.executable).parent == bundled_launcher().parent
-    with patch.object(tk, "Tk", HiddenRoot):
+    # A UI-only smoke test must not start a signed-in CLI or leave a
+    # background model catalog process holding the temporary profile open.
+    with patch.object(tk, "Tk", HiddenRoot), patch("bemtevi.onboard.catalog_ids", return_value=[]):
         setup = SetupApp(config=Config())
         try:
             for index, _ in enumerate(setup.steps):

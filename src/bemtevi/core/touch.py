@@ -1,8 +1,10 @@
-"""Two-contact Windows touch input for one explicitly selected secondary window.
+"""Legacy global Windows touch input for one explicitly selected secondary window.
 
 The primary touch starts on a small, non-activating Bemtevi window that consumes
 WM_POINTER itself. The target receives only a secondary contact. Never substitute
-SendInput, SetCursorPos or foreground activation. Not an OS security boundary.
+SendInput, SetCursorPos or foreground activation. Windows nevertheless shares
+touch, pen and mouse state on the input desktop; this transport cannot promise
+physical cursor independence and is disabled in protected co-work sessions.
 """
 
 from __future__ import annotations
@@ -26,7 +28,9 @@ PRIMARY = 0x2000
 WM_POINTERUPDATE, WM_POINTERDOWN, WM_POINTERUP = 0x245, 0x246, 0x247
 WM_POINTERACTIVATE, WM_POINTERCAPTURECHANGED = 0x24B, 0x24C
 PA_NOACTIVATE = 3
+CURSOR_SHOWING = 1
 CURSOR_SUPPRESSED = 2
+_WITNESS_GRACE_S = 0.20
 
 
 class Contact(NamedTuple):
@@ -46,14 +50,16 @@ def send_gesture(
     emit: Callable[..., None],
     acquired: threading.Event,
     check: Callable[[Point], None],
+    preflight: Callable[[Point], None] | None = None,
     pause: Callable[[float], None] = time.sleep,
     delay: float = 0.009,
 ) -> None:
     """Acknowledge contact zero before allowing any other touch, including taps."""
     if not points or len(points) > 4096:
         raise ValueError("Traço vazio ou longo demais")
+    preview_check = preflight if preflight is not None else check
     for point in points:
-        check(point)
+        preview_check(point)
 
     def first(flags):
         return Contact(0, anchor, flags)
@@ -192,13 +198,17 @@ class _Indicator:
     """Message pump for the primary contact and a click-through cursor witness.
 
     Windows can temporarily hide the otherwise stationary system cursor on touch.
-    In that case show its current icon at its real position, without changing
-    any system cursors or moving the mouse. Hide it as soon as the OS resumes.
+    Prime its click-through witness before touch input. Keep the same icon at
+    its real position through a burst of contacts and the short recovery period,
+    without changing any system cursors or moving the mouse.
     """
 
-    def __init__(self, rect, api):
+    def __init__(self, rect, api, *, visible: bool = True, physical_position=None, initial_position=None):
         self.rect = rect
         self.api = api
+        self.visible = visible
+        self.physical_position = physical_position
+        self._last_physical = initial_position
         self.hwnd = 0
         self.acquired = threading.Event()
         self.released = threading.Event()
@@ -210,6 +220,11 @@ class _Indicator:
         self._cursor = None
         self._icon_pos = None
         self._last_icon = None
+        self._hotspot = None
+        self._witness_ready = threading.Event()
+        self._cursor_restored = threading.Event()
+        self._cursor_restored.set()
+        self._witness_until = 0.0
         self.primary_count = 0
         self.unexpected_mouse = False
         self.mirror_count = 0
@@ -225,6 +240,28 @@ class _Indicator:
     def center(self):
         l, t, r, b = self.rect
         return (l + r) // 2, (t + b) // 2
+
+    def activate(self) -> None:
+        self.in_use.set()
+        import win32con as con
+        import win32gui as gui
+
+        if not gui.IsWindowVisible(self.hwnd):
+            gui.ShowWindow(self.hwnd, con.SW_SHOWNOACTIVATE)
+        # Paint the witness before Windows may suppress the real cursor.
+        if not self._witness_ready.wait(0.15):
+            raise TouchInterrupted("Não foi possível preservar a visibilidade do mouse")
+
+    def deactivate(self) -> None:
+        try:
+            if not self.visible:
+                import win32con as con
+                import win32gui as gui
+
+                if self.hwnd and gui.IsWindow(self.hwnd):
+                    gui.ShowWindow(self.hwnd, con.SW_HIDE)
+        finally:
+            self.in_use.clear()
 
     def _wndproc(self, hwnd, msg, wp, lp):
         import win32api
@@ -274,15 +311,16 @@ class _Indicator:
                         gui.DrawIconEx(dc, 0, 0, icon, 0, 0, 0, None, con.DI_NORMAL)
                 else:
                     gui.FillRect(dc, rect, self.brush)
-                    gui.SetTextColor(dc, win32api.RGB(249, 216, 105))
-                    gui.SetBkMode(dc, con.TRANSPARENT)
-                    gui.DrawText(
-                        dc,
-                        "bemtevi   ·   toque",
-                        -1,
-                        rect,
-                        con.DT_CENTER | con.DT_VCENTER | con.DT_SINGLELINE,
-                    )
+                    if self.visible:
+                        gui.SetTextColor(dc, win32api.RGB(249, 216, 105))
+                        gui.SetBkMode(dc, con.TRANSPARENT)
+                        gui.DrawText(
+                            dc,
+                            "bemtevi   ·   toque",
+                            -1,
+                            rect,
+                            con.DT_CENTER | con.DT_VCENTER | con.DT_SINGLELINE,
+                        )
             finally:
                 gui.EndPaint(hwnd, ps)
             return 0
@@ -292,37 +330,70 @@ class _Indicator:
         import win32con as con
         import win32gui as gui
 
-        flags, icon, point = gui.GetCursorInfo()
-        if not flags & CURSOR_SUPPRESSED:
-            if icon:
-                self._last_icon = icon
+        flags, reported_icon, _reported_point = gui.GetCursorInfo()
+        now = time.monotonic()
+        active = self.in_use.is_set()
+        suppressed = bool(flags & CURSOR_SUPPRESSED)
+        showing = bool(flags & CURSOR_SHOWING)
+        if suppressed:
+            self._cursor_restored.clear()
+        else:
+            self._cursor_restored.set()
+        if active:
+            self._witness_until = now + _WITNESS_GRACE_S
+        if showing and not suppressed and reported_icon:
+            self._last_icon = reported_icon
+        physical = self.physical_position() if self.physical_position else None
+        if physical is not None:
+            self._last_physical = physical
+        elif self._last_physical is None or (not suppressed and self.physical_position is None):
+            self._last_physical = gui.GetCursorPos()
+        # GetCursorInfo may describe the injected primary touch while the
+        # system cursor is suppressed. Only use a real mouse position.
+        point = self._last_physical
+        # The witness overlaps the real cursor before suppression and across
+        # short gaps between contacts. A cursor intentionally hidden by the OS
+        # (rather than suppressed by touch) remains hidden.
+        if not (suppressed or (showing and (active or now < self._witness_until))):
             if self._icon_pos:
                 gui.ShowWindow(self._cursor, con.SW_HIDE)
                 self._icon_pos = None
+            if active:
+                self._witness_ready.set()
+            else:
+                self._witness_ready.clear()
             return
-        # Windows can report a null HCURSOR while touch suppresses the pointer.
-        icon = icon or self._last_icon or gui.LoadCursor(0, con.IDC_ARROW)
+        icon = self._last_icon or gui.LoadCursor(0, con.IDC_ARROW)
         if self._icon_pos == (icon, point):
+            self._witness_ready.set()
             return
-        _, xhot, yhot, mask, color = gui.GetIconInfo(icon)
-        try:
-            self._icon_pos = (icon, point)
-            gui.SetWindowPos(
-                self._cursor,
-                con.HWND_TOPMOST,
-                point[0] - xhot,
-                point[1] - yhot,
-                96,
-                96,
-                con.SWP_NOACTIVATE | con.SWP_SHOWWINDOW,
-            )
+        if self._hotspot is None or self._hotspot[0] != icon:
+            _, xhot, yhot, mask, color = gui.GetIconInfo(icon)
+            try:
+                self._hotspot = (icon, xhot, yhot)
+            finally:
+                for bitmap in (mask, color):
+                    if bitmap:
+                        gui.DeleteObject(bitmap)
+        _, xhot, yhot = self._hotspot
+        previous = self._icon_pos
+        self._icon_pos = (icon, point)
+        gui.SetWindowPos(
+            self._cursor,
+            con.HWND_TOPMOST,
+            point[0] - xhot,
+            point[1] - yhot,
+            96,
+            96,
+            con.SWP_NOACTIVATE | (con.SWP_SHOWWINDOW if previous is None else 0),
+        )
+        # A move reuses the same painted icon. Repaint only when the icon
+        # changes or the witness is first shown.
+        if previous is None or previous[0] != icon:
             gui.InvalidateRect(self._cursor, None, False)
             gui.UpdateWindow(self._cursor)
-            self.mirror_count += 1
-        finally:
-            for bitmap in (mask, color):
-                if bitmap:
-                    gui.DeleteObject(bitmap)
+        self.mirror_count += 1
+        self._witness_ready.set()
 
     def _pump(self):
         import win32api
@@ -343,9 +414,15 @@ class _Indicator:
             gui.RegisterClass(cl)
             x, y, r, b = self.rect
             flags = con.WS_EX_NOACTIVATE | con.WS_EX_TOOLWINDOW | con.WS_EX_TOPMOST
+            anchor_flags = flags if self.visible else flags | con.WS_EX_LAYERED
             self.hwnd = gui.CreateWindowEx(
-                flags, cl.lpszClassName, "bemtevi", con.WS_POPUP, x, y, r - x, b - y, 0, 0, cl.hInstance, None
+                anchor_flags, cl.lpszClassName, "bemtevi" if self.visible else "", con.WS_POPUP,
+                x, y, r - x, b - y, 0, 0, cl.hInstance, None
             )
+            if not self.visible:
+                # A single alpha level keeps the guarded primary-contact pad
+                # hit-testable while active and visually imperceptible.
+                gui.SetLayeredWindowAttributes(self.hwnd, 0, 1, con.LWA_ALPHA)
             self._cursor = gui.CreateWindowEx(
                 flags | con.WS_EX_LAYERED | con.WS_EX_TRANSPARENT,
                 cl.lpszClassName,
@@ -361,8 +438,9 @@ class _Indicator:
                 None,
             )
             gui.SetLayeredWindowAttributes(self._cursor, key, 255, con.LWA_COLORKEY)
-            gui.ShowWindow(self.hwnd, con.SW_SHOWNOACTIVATE)
-            gui.UpdateWindow(self.hwnd)
+            if self.visible:
+                gui.ShowWindow(self.hwnd, con.SW_SHOWNOACTIVATE)
+                gui.UpdateWindow(self.hwnd)
             self.ready.set()
             while not self.shutdown.is_set():
                 gui.PumpWaitingMessages()
@@ -372,27 +450,34 @@ class _Indicator:
                     and self.released.is_set()
                     and time.monotonic() - self.last_frame > 2.5
                 ):
-                    gui.ShowWindow(self.hwnd, con.SW_HIDE)
-                    # No hover/click interception while the agent is idle. A
-                    # new gesture creates its own indicator on demand.
-                    while not self.shutdown.wait(0.04) and self._icon_pos:
-                        gui.PumpWaitingMessages()
-                        self._mirror()
-                    break
+                    # The pad must not intercept the idle user's input. Keep
+                    # pumping the witness while Windows still suppresses the
+                    # mouse, and allow a new gesture to reactivate this pad.
+                    if gui.IsWindowVisible(self.hwnd):
+                        gui.ShowWindow(self.hwnd, con.SW_HIDE)
+                    if self._icon_pos is None:
+                        break
                 self.shutdown.wait(0.008)
         except Exception as exc:
             self.error = exc
         finally:
             self.acquired.clear()
             self.ready.set()
+            self._witness_ready.clear()
             for window in (self._cursor, self.hwnd):
                 if window and gui.IsWindow(window):
                     gui.DestroyWindow(window)
+            self.hwnd = 0
+            self._cursor = None
             gui.DeleteObject(self.brush)
             gui.DeleteObject(self.key_brush)
             gui.UnregisterClass(cl.lpszClassName, cl.hInstance)
 
     def close(self):
+        # Give a suppressed physical cursor time to recover naturally at the
+        # end of a session. No synthetic movement or system cursor changes.
+        if self._icon_pos is not None and not self.in_use.is_set():
+            self._cursor_restored.wait(0.35)
         self.shutdown.set()
         self.thread.join(2)
 
@@ -404,8 +489,11 @@ _device = None
 class WindowsTouch:
     """Single producer. Call only after the executor has approved a gesture."""
 
-    def __init__(self):
+    def __init__(self, *, allow_global_touch=False):
         self.pad = None
+        self.allow_global_touch = allow_global_touch is True
+        self.show_indicator = True
+        self.physical_position = None
         self._closed = threading.Event()
         self.contacts = 0
         self.points = 0
@@ -417,9 +505,12 @@ class WindowsTouch:
         work: Rect,
         target: Rect,
         check: Callable[[Point], None],
+        preflight: Callable[[Point], None] | None = None,
         delay=0.009,
         on_sample=None,
     ):
+        if not self.allow_global_touch:
+            raise TouchInterrupted("Global touch is disabled in independent input sessions.")
         import win32event
         import win32gui
 
@@ -442,18 +533,18 @@ class WindowsTouch:
             if _device is None:
                 _device = _Device()
             place = anchor_rect(work, target, points)
-            if self.pad and (self.pad.rect != place or not win32gui.IsWindowVisible(self.pad.hwnd)):
+            if self.pad and (self.pad.rect != place or self.pad.visible != self.show_indicator
+                             or not (win32gui.IsWindowVisible(self.pad.hwnd) if self.pad.visible
+                                     else win32gui.IsWindow(self.pad.hwnd))):
                 self.pad.close()
                 self.pad = None
             if self.pad is None:
-                self.pad = _Indicator(place, _device.api)
+                physical = self.physical_position() if self.physical_position else None
+                self.pad = _Indicator(place, _device.api, visible=self.show_indicator,
+                                      physical_position=self.physical_position,
+                                      initial_position=physical or win32gui.GetCursorPos())
             pad = self.pad
             pad.last_frame = time.monotonic()
-            pad.in_use.set()
-            if not pad.released.wait(0.3):
-                pad.close()
-                self.pad = None
-                raise TouchInterrupted("O gesto anterior ainda não terminou")
 
             def validate(point):
                 if (
@@ -474,19 +565,24 @@ class WindowsTouch:
                 _device.emit(*contacts)
 
             try:
-                send_gesture(
-                    points, pad.center, emit=emit, acquired=pad.acquired, check=validate, delay=delay
-                )
-                if not pad.released.wait(0.3):
-                    raise TouchInterrupted("Fim do contato não confirmado")
-                self.contacts += 1
-                self.points += len(points)
+                try:
+                    pad.activate()
+                    if not pad.released.wait(0.3):
+                        raise TouchInterrupted("O gesto anterior ainda não terminou")
+                    send_gesture(
+                        points, pad.center, emit=emit, acquired=pad.acquired, check=validate,
+                        preflight=preflight, delay=delay,
+                    )
+                    if not pad.released.wait(0.3):
+                        raise TouchInterrupted("Fim do contato não confirmado")
+                    self.contacts += 1
+                    self.points += len(points)
+                finally:
+                    pad.deactivate()
             except BaseException:
                 pad.close()
                 self.pad = None
                 raise
-            finally:
-                pad.in_use.clear()
         finally:
             try:
                 if owned:

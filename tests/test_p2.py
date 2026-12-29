@@ -201,7 +201,7 @@ def test_apply_onboarding_saves_config_and_integrates(monkeypatch, tmp_path):
     res = apply_onboarding(
         cfg, planner_spec="fake:demo", safety_mode="dry-run", theme="aurora", language="en",
         compact_style="orb", background=True, listen=False, consent=False,
-        realtime_spec="fake:demo", env_key_name="BEMTEVI_TEST_OPENAI", env_key_value="sk-onboard",
+        env_key_name="BEMTEVI_TEST_OPENAI", env_key_value="sk-onboard",
         integrations=["opencode"],
     )
     assert res["planner"] == "fake:demo" and res["safety_mode"] == "dry-run"
@@ -213,7 +213,6 @@ def test_apply_onboarding_saves_config_and_integrates(monkeypatch, tmp_path):
     assert reloaded.get("ui.theme") == "aurora" and reloaded.get("ui.language") == "en"
     assert reloaded.get("popup.compact_style") == "orb"
     assert reloaded.get("desktop.background") is True and reloaded.get("voice.always_listen") is False
-    assert reloaded.get("realtime.model") == "fake:demo"
     assert load_secrets().get("BEMTEVI_TEST_OPENAI") == "sk-onboard"
     assert res["installed"]["opencode"]["native"] is True
     plugin_dir = tmp_path / "xdg" / "opencode" / "plugins" / "bemtevi"

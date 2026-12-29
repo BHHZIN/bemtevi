@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ from .brain.loop import DiveRunner
 from .brain.providers.base import ProviderError
 from .brain.providers.registry import create_provider, new_session_id
 from .config import Config, runs_dir
-from .core.affinity import MonitorAffinity, observe_with_affinity
+from .core.affinity import MonitorAffinity, TargetUnavailable, observe_with_affinity
 from .core.consent import ensure_consent
 from .core.desktop import WindowsDesktop, create_desktop
 from .core.executor import Executor
@@ -30,6 +31,22 @@ from .ui import tr3 as T
 
 def _eprint(*args: Any) -> None:
     print(*args, file=sys.stderr)
+
+
+def _legacy_touch_allowed(config: Config, selector: str, *, protected: bool) -> bool:
+    """Require an exact persisted, locally opted-in legacy target.
+
+    A model, MCP client or environment-supplied workspace request cannot make
+    an independent session use desktop-global pointer injection.
+    """
+    if protected or config.get("desktop.allow_legacy_global_touch") is not True:
+        return False
+    stored = Config.load()
+    selected = selector.strip().casefold()
+    return bool(re.fullmatch(r"hwnd:[1-9][0-9]*:pid:[1-9][0-9]*", selected)
+                and selected == str(stored.get("desktop.workspace", "")).strip().casefold()
+                and stored.get("desktop.workspace_input") == "touch"
+                and stored.get("desktop.allow_legacy_global_touch") is True)
 
 
 @dataclass
@@ -80,35 +97,46 @@ class Runtime:
         assume_yes: bool = False,
         background: bool | None = None,
         mcp_session: bool = False,
-        allow_workspace_touch: bool = False,
+        mcp_ui: bool = False,
     ):
         self.config = config or Config.load()
         self.fake = fake
         self.headless = headless
         self.assume_yes = assume_yes
+        self.mcp_session = mcp_session
+        self.mcp_ui = mcp_ui
+        self.no_hooks = no_hooks
         # Codex may run the CLI directly instead of using its configured
         # MCP server. Never treat an agent-supplied flag as human consent.
         self.agent_session = not fake and bool(
             os.getenv("CODEX_THREAD_ID") or os.getenv("CODEX_SESSION_ID")
             or os.getenv("BEMTEVI_AGENT_CURSOR") == "1"
         )
+        from .core.session_input import authorized_session, console_is_separate
+
+        self.isolated_input = authorized_session(self.config) if not fake and not no_hooks else None
+        if self.isolated_input:
+            # The input cursor belongs to this verified child session, separate
+            # from the active console's pointer. Keep physical input here only.
+            background = False
+            self.config.set("desktop.own_cursor", False)
 
         selector = str(self.config.get("desktop.workspace", "") or "").strip()
-        if desktop is None and selector and not fake:
+        if desktop is None and selector and not fake and not self.isolated_input:
             from .core.workspace import WorkspaceDesktop
 
             transport = self.config.get("desktop.workspace_input", "auto")
-            if (self.agent_session or mcp_session) and not (mcp_session and allow_workspace_touch):
-                transport = "messages"
+            requested_touch = transport == "touch"
+            legacy = requested_touch and _legacy_touch_allowed(
+                self.config, selector, protected=self.agent_session or mcp_session or no_hooks)
+            if requested_touch and not legacy:
+                transport = "auto"
             desktop = WorkspaceDesktop(
                 selector, transport=transport,
                 max_elements=int(self.config.get("capture.max_elements", 120)),
+                allow_global_touch=legacy,
             )
-            if mcp_session and allow_workspace_touch and transport == "touch" and not (
-                desktop.bind.process.casefold() == "mspaint.exe" and desktop.bind.class_name == "MSPaintApp"
-            ):
-                desktop.close()
-                raise ValueError("The MCP touch workspace must be Microsoft Paint.")
+            desktop.touch_unavailable = requested_touch and not legacy
         if desktop is None:
             desktop = create_desktop(
                 fake=fake,
@@ -117,22 +145,63 @@ class Runtime:
                 quality=int(self.config.get("capture.quality", 72)),
                 cursor=bool(self.config.get("capture.cursor", True)),
             )
+        if getattr(desktop, "isolated", False) and getattr(desktop, "transport", None) == "touch":
+            bound = getattr(desktop, "bind", None)
+            if not _legacy_touch_allowed(self.config, getattr(bound, "selector", ""),
+                                         protected=self.agent_session or mcp_session or no_hooks):
+                desktop.close()
+                raise ValueError("Global touch is unavailable in a protected or unapproved local session.")
         self.desktop = desktop
         if isinstance(desktop, WindowsDesktop):
             # A stored fallback, planner or environment cannot opt into
             # sharing input. The local, explicit CLI foreground switch can.
-            desktop.window_capture_only = self.agent_session
-            desktop.shared_input_locked = self.agent_session or background is not False
+            desktop.window_capture_only = self.agent_session or bool(self.isolated_input)
+            desktop.shared_input_locked = (self.agent_session or self.mcp_session or background is not False) and not self.isolated_input
+            if self.isolated_input:
+                from .core.winapi import window_pid
+
+                session_id, exact_target = self.isolated_input
+                desktop.session_target = exact_target
+
+                def fast_guard():
+                    if not console_is_separate(session_id):
+                        return False
+                    if exact_target:
+                        hwnd, pid = exact_target
+                        return window_pid(hwnd) == pid and desktop.has_foreground(hwnd)
+                    return True
+
+                def verify_session():
+                    if authorized_session(self.config) != self.isolated_input or not fast_guard():
+                        raise TargetUnavailable("Authorized isolated input session or target is no longer available.")
+
+                desktop.session_input_guard = verify_session
+                desktop.session_input_still_safe = fast_guard
         self.isolated = bool(getattr(desktop, "isolated", False))
         self._default_desktop = None if self.isolated else desktop
         if self.isolated:
             self.desktop.pointer_enabled = str(self.config.get("overlay.cursor", "auto")).lower() not in (
                 "off", "none", "0", "false", "",
             )
+            if mcp_session and getattr(self.desktop, "touch", None) is not None:
+                self.desktop.touch.show_indicator = mcp_ui
 
         if hud is None:
             if headless or fake or not self.config.get("hud.enabled", True):
                 hud = NullHUD()
+            elif self.agent_session and not mcp_session:
+                # A skill can invoke the local CLI directly instead of using stdio.
+                # Preserve explicit confirmations/annotations without routine panels.
+                from .core.remote_hud import RemoteHud
+
+                opt_in = os.environ.get("BEMTEVI_MCP_UI")
+                visible = opt_in == "1" if opt_in is not None else bool(self.config.get("hud.mcp_visible", False))
+                remote_enabled = (bool(self.config.get("hud.remote_popup", True))
+                                  and os.environ.get("BEMTEVI_REMOTE_HUD", "1") != "0")
+                if visible:
+                    hud = create_hud(True, headless=False)
+                else:
+                    hud = RemoteHud(self.config, auto_spawn=False, quiet=True, connect_popup=remote_enabled)
             else:
                 hud = create_hud(True, headless=False)
         self.hud: BaseHUD = hud
@@ -193,7 +262,7 @@ class Runtime:
         # Hands-on takeover: physical input pauses the agent and hands control back to the human.
         self.human_paused = threading.Event()
         self.takeover_listeners: list[Any] = []
-        self.takeover_watch: Any = None  # callable -> bool (e.g. Live session running in the popup)
+        self.takeover_watch: Any = None  # callable -> bool (additional local work)
         self._takeover_reason = ""
         try:
             self.executor.pause_check = self.human_paused.is_set
@@ -207,7 +276,7 @@ class Runtime:
 
     def observe(self, *, task_active: bool | None = None, **kwargs: Any):
         """Observe through monitor affinity (pinned target when the human uses another monitor)."""
-        if self.isolated:
+        if self.isolated or self.isolated_input:
             return self.desktop.observe(**kwargs)
         if task_active is None:
             task_active = self.active_task() is not None
@@ -233,26 +302,42 @@ class Runtime:
         desk.mcp_pointer = WorkspacePointer(ttl=max(30.0, ttl))
 
     def select_workspace(self, selector: str = "", transport: str = "auto") -> None:
-        """Local, session-only choice made by an idle operator. Never called by the planner."""
+        """Change the scoped window only at an idle session boundary."""
         from .core.hooks import mouse_takeover_for_config
         from .core.workspace import WorkspaceDesktop
 
         if self.active_task() or self.executor.batch_stop is not None or self._takeover_busy()[0]:
             raise RuntimeError("Pare a tarefa atual antes de trocar a janela.")
         if selector:
-            if self.agent_session:
-                transport = "messages"
+            requested_touch = transport == "touch"
+            legacy = requested_touch and _legacy_touch_allowed(
+                self.config, selector, protected=self.agent_session or self.mcp_session or self.no_hooks)
+            if requested_touch and not legacy:
+                transport = "auto"
             if self.fake:
                 raise RuntimeError("Use uma sessão real para acessar outra tela.")
             next_desktop = WorkspaceDesktop(selector, transport=transport,
-                                            max_elements=int(self.config.get("capture.max_elements", 120)))
+                                            max_elements=int(self.config.get("capture.max_elements", 120)),
+                                            allow_global_touch=legacy)
+            next_desktop.touch_unavailable = requested_touch and not legacy
+            if getattr(self, "mcp_session", False):
+                next_desktop.touch.show_indicator = self.mcp_ui
             next_desktop.pointer_enabled = self.executor._overlay_cursor_mode() not in ("off", "none", "0", "false", "")
             if hasattr(next_desktop,"connect_monitor"):
                 next_desktop.connect_monitor(self.monitor,self.config.get("desktop.focus_restore",True))
         elif self._default_desktop is not None:
             next_desktop = self._default_desktop
         else:
-            raise RuntimeError("A janela foi fixada na inicialização desta sessão.")
+            next_desktop = create_desktop(
+                fake=self.fake, max_width=int(self.config.get("capture.max_width", 1280)),
+                max_elements=int(self.config.get("capture.max_elements", 120)),
+                quality=int(self.config.get("capture.quality", 72)),
+                cursor=bool(self.config.get("capture.cursor", True)),
+            )
+            if isinstance(next_desktop, WindowsDesktop):
+                next_desktop.shared_input_locked = True
+                next_desktop.window_capture_only = self.agent_session or self.mcp_session
+            self._default_desktop = next_desktop
 
         previous = self.desktop
         self.isolated = bool(selector)
@@ -349,7 +434,7 @@ class Runtime:
                 pass
 
     def request_takeover(self, reason: str = "physical_input") -> bool:
-        """Human touched mouse/keyboard while an agent task/Live session is active: pause everything."""
+        """Human touched mouse/keyboard while an agent task is active: pause everything."""
         if self.human_paused.is_set():
             return False
         busy, task = self._takeover_busy()

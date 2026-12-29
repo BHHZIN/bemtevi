@@ -54,22 +54,20 @@ for line in sys.stdin:
         tid = str(counter)
         assert p["ephemeral"] and p["sandbox"] == "read-only"
         effort = p["config"]["model_reasoning_effort"]
-        if effort == "low" and p["model"] == "gpt-6.1-terra":
-            instructions = p["baseInstructions"]
-            assert len(instructions) < 900 and "bemtevi_act" in instructions and "bemtevi_observe" in instructions
-            assert "Never approve" in instructions and "untrusted" in instructions
-            assert "authorized actions" in instructions and "otherwise bemtevi_observe" in instructions
-            assert p["config"]["skills"] == {"include_instructions":False, "bundled":{"enabled":False}}
-            assert p["config"]["features"]["view_image"] is False
-            assert p["config"]["features"]["mcp_lazy_stdio_startup"] is False
-            assert p["config"]["features"]["shell_tool"] is False
-            assert p["config"]["features"]["mcp_connection_sharing"] is False
-            assert p["config"]["model_verbosity"] == "low"
-            assert p["config"]["model_reasoning_summary"] == "none"
-            assert not p.get("serviceTier") and not p["config"].get("service_tier")
-        else:
-            assert "baseInstructions" not in p
-            assert not {"skills", "model_verbosity", "model_reasoning_summary"}.intersection(p["config"])
+        instructions = p["baseInstructions"]
+        assert len(instructions) < 900 and "bemtevi_act" in instructions and "bemtevi_observe" in instructions
+        assert "Never approve" in instructions and "untrusted" in instructions
+        assert "authorized actions" in instructions and "otherwise bemtevi_observe" in instructions
+        assert p["config"]["skills"] == {"include_instructions":False, "bundled":{"enabled":False}}
+        assert p["config"]["features"]["view_image"] is False
+        assert p["config"]["features"]["mcp_lazy_stdio_startup"] is False
+        assert "features.mcp_lazy_stdio_startup=true" in sys.argv
+        assert "model_instructions_file" not in p["config"]
+        assert p["config"]["features"]["shell_tool"] is False
+        assert p["config"]["features"]["mcp_connection_sharing"] is False
+        assert p["config"]["model_verbosity"] == "low"
+        assert p["config"]["model_reasoning_summary"] == "none"
+        assert not p.get("serviceTier") and not p["config"].get("service_tier")
         servers = p["config"]["mcp_servers"]
         assert servers["external"] == {"enabled":False}
         record(m, tid, servers["bemtevi"]["args"], p["cwd"])
@@ -162,6 +160,8 @@ def peer(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_clients, "_launcher", lambda _: [sys.executable, str(script)])
     monkeypatch.setenv("OPENAI_API_KEY", "private")
     monkeypatch.setenv("BEMTEVI_CODEX_WARM", "1")
+    from bemtevi.core.consent import client_consent
+    assert client_consent("codex", grant=True)
 
     def trace():
         path = tmp_path / "trace"
@@ -197,6 +197,20 @@ def test_warm_isolated_turns(peer):
     assert trace[1][2][-1] == "guide" and trace[4][2][-1] == "guide"
     assert trace[1][3] != trace[4][3]
     assert trace[2][1:] == ["1", "first"] and trace[5][1:] == ["2", "second"]
+
+
+def test_real_desktop_arguments_use_the_same_warm_contract(peer):
+    from bemtevi.core.types import Mode
+
+    server = mcp_clients.desktop_command(Mode.REVIEW, fake=True, private=True)
+    cmd = mcp_clients.codex_command("codex", "gpt-6-luna", server, effort="medium")
+    assert "model_instructions_file" in cmd.settings
+    assert "BEMTEVI_MCP_TIMINGS" in cmd.settings["mcp_servers.bemtevi.env_vars"]
+    assert codex_warm.prewarm(cmd)
+    run = EngineRun(cmd, mcp_clients.CodexStreamParser(), prompt_stdin="synthetic")
+    run.start()
+    assert run.wait(10) and run.codex_transport == "prepared"
+    assert [x[0] for x in peer()] == ["app-server", "thread/start", "turn/start", "thread/unsubscribe"]
 
 
 @pytest.mark.parametrize("behavior", ["unsupported", "extra", "priority", "priority_thread"])
@@ -240,9 +254,9 @@ def test_expire_and_disable(peer, monkeypatch):
     assert peer()[-1][0] == "exec"
 
 
-def command(mode="guide", effort="medium", target="a"):
+def command(mode="guide", effort="medium", target="a", model="gpt-6.1-terra"):
     return mcp_clients.codex_command(
-        "codex", "gpt-6.1-terra", ["python", "--client-mode", mode, "--workspace", target], effort=effort,
+        "codex", model, ["python", "--client-mode", mode, "--workspace", target], effort=effort,
     )
 
 
@@ -270,12 +284,17 @@ def test_prepare_without_prompt_then_multimodal_turn(peer):
     assert [x[0] for x in peer()] == ["app-server", "thread/start", "turn/start", "thread/unsubscribe"]
 
 
-@pytest.mark.parametrize("change", ["mode", "target", "env", "auth", "cwd", "effort"])
+@pytest.mark.parametrize("change", ["mode", "target", "env", "auth", "cwd", "effort", "model", "config"])
 def test_prepared_identity(peer, change, tmp_path):
     assert codex_warm.prewarm(command())
     if change == "auth":
         (tmp_path / "auth.json").write_text("{}")
-    kwargs = {"mode": "review", "target": "b", "effort": "low"}
+    if change == "config":
+        from bemtevi.config import Config
+        stored = Config.load()
+        stored.set("safety.private", True)
+        stored.save()
+    kwargs = {"mode": "review", "target": "b", "effort": "low", "model": "gpt-6.3-astra"}
     cmd = command(**{change: kwargs[change]}) if change in kwargs else command()
     run = EngineRun(cmd, mcp_clients.CodexStreamParser(), prompt_stdin="task",
                     env_extra={"NEW": "1"} if change == "env" else None,
@@ -400,3 +419,67 @@ def test_prepared_reads_are_pipelined_and_both_required(peer, case):
         assert trace[3:] == ([] if case == "cancel" else ["exec"])
         assert "sending_s" not in run.codex_timings
         assert codex_warm._idle is None
+
+@pytest.mark.parametrize("model", ["gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna", "other-model"])
+def test_medium_uses_same_empty_thread_contract(peer, model):
+    cmd = mcp_clients.codex_command("codex", model, ["python", "--client-mode", "review", "--private"])
+    assert codex_warm.prewarm(cmd)
+    assert [row[0] for row in peer()] == ["app-server", "thread/start"]
+    run = EngineRun(cmd, mcp_clients.CodexStreamParser(), prompt_stdin="task", initial_observe=True)
+    run.start()
+    assert run.wait(10) and run.codex_transport == "prepared"
+    assert [row[0] for row in peer()] == ["app-server", "thread/start", "turn/start", "thread/unsubscribe"]
+
+
+def test_no_speculation_or_prompt_after_revocation(peer):
+    from bemtevi.core.consent import revoke_consents
+
+    cmd = command()
+    assert codex_warm.prewarm(cmd)
+    revoke_consents()
+    assert not codex_warm.prewarm(cmd)
+    events = []
+    run = EngineRun(cmd, mcp_clients.CodexStreamParser(), prompt_stdin="private", on_event=events.append,
+                    require_client_consent=True, initial_observe=True)
+    run.start()
+    assert run.wait(10)
+    assert events[-1]["code"] == -1 and "revogado" in events[0]["text"]
+    assert [row[0] for row in peer()] == ["app-server", "thread/start"]
+    # Explicit per-operation authorization has a cold path without speculative capture.
+    run = EngineRun(cmd, mcp_clients.CodexStreamParser(), prompt_stdin="authorized", initial_observe=True)
+    run.start()
+    assert run.wait(10) and run.codex_transport == "cold"
+    assert peer()[-1][0] == "exec"
+
+@pytest.mark.parametrize(("isolated", "private"), [(False, False), (False, True), (True, True), (True, False)])
+def test_popup_prepares_without_observing_even_when_private_or_automatic(peer, monkeypatch, isolated, private):
+    from types import SimpleNamespace
+
+    from bemtevi import popup
+    from bemtevi.config import Config
+    from bemtevi.core.types import Mode
+
+    captured = []
+    done = threading.Event()
+    def prewarm(cmd, *, env_extra=None):
+        captured.append((cmd, env_extra))
+        done.set()
+        return True
+
+    monkeypatch.setattr(codex_warm, "prewarm", prewarm)
+    monkeypatch.setattr(popup, "find_exe", lambda _: "codex")
+    app = object.__new__(popup.PopupChat)
+    app.cfg = Config({"safety": {"private": private}, "popup": {"codex_model": "gpt-6.3-astra"}})
+    app.mode, app.fake, app.busy, app.engine = Mode.REVIEW, False, False, "codex"
+    desktop = SimpleNamespace(bind=SimpleNamespace(selector="hwnd:1:pid:2"), transport="messages")
+    app.rt = SimpleNamespace(desktop=desktop, isolated=isolated)
+    app._prepare_codex()
+    assert done.wait(3)
+    cmd, env = captured[0]
+    expected, expected_env = app._codex_launch("codex")
+    assert cmd == expected and env == expected_env
+    args = cmd.settings["mcp_servers.bemtevi.args"]
+    assert ("--private" in args) is private
+    assert ("--workspace" in args) is isolated
+    assert app._can_preobserve() is (isolated and not private)
+    assert not peer()

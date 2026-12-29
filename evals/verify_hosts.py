@@ -187,6 +187,10 @@ def probe_opencode(workdir: Path, engine: str, server) -> dict:
 def probe_hermes(workdir: Path, engine: str, server) -> dict:
     server.expected = ("bemtevi_observe", "bemtevi_act")
     profile_dir = workdir / "hermes"
+    # This probe verifies offline routing. Enabling a plugin through the Hermes
+    # package manager can trigger a network install even on a managed CLI.
+    profile_dir.mkdir()
+    (profile_dir / "config.yaml").write_text("plugins:\n  enabled: [bemtevi]\n", encoding="utf-8")
     env = environment(workdir)
     env.update(HERMES_HOME=str(profile_dir), HERMES_DISABLE_LAZY_INSTALLS="1", HERMES_NO_AUTO_UPDATE="1")
     subprocess.run(

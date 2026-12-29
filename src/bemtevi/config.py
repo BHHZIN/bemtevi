@@ -99,6 +99,9 @@ DEFAULTS: dict[str, Any] = {
         "ring_s": 2.0,
         "motion_threshold": 0.01,
         "quiet_s": 0.8,
+        # A local, exact window binding must also opt into MCP prefetch.
+        "mcp_continuous": True,
+        "mcp_fps": 8.0,
     },
     "overlay": {
         "cursor": "auto",
@@ -129,19 +132,9 @@ DEFAULTS: dict[str, Any] = {
         "gemini": {"base_url": "https://generativelanguage.googleapis.com", "api_key_env": "GEMINI_API_KEY"},
         "qwen": {"base_url": "https://dashscope-intl.aliyuncs.com", "api_key_env": "DASHSCOPE_API_KEY"},
     },
-    "realtime": {
-        "model": "gemini:gemini-live-2.5-flash-native-audio",
-        "voice": "",
-        "send_screen": True,
-        "screen_fps": 1.0,
-        "screen_width": 768,
-        "screen_mode": "adaptive",
-        "screen_active_fps": 2.0,
-        "screen_quality": 68,
-        "screen_keyframe_s": 2.0,
-    },
     "safety": {
         "mode": "review",
+        "require_visual_verification": False,
         "private": False,
         "confirm_timeout_s": 45,
         "smooth_mouse_ms": 190,
@@ -186,10 +179,14 @@ DEFAULTS: dict[str, Any] = {
         "barge_in_rms": 0.035,
         "early_start": True,
     },
-    "hud": {"enabled": True, "remote_popup": True},
+    "hud": {"enabled": True, "remote_popup": True, "mcp_visible": False},
     "desktop": {
         "workspace": "",
-        "workspace_input": "messages",
+        "workspace_input": "auto",
+        "blender_executable": "",
+        "allow_legacy_global_touch": False,
+        "isolated_input_session": 0,
+        "isolated_session_target": "",
         "own_cursor": True,
         "background": False,
         "background_fallback": False,
@@ -428,6 +425,10 @@ class Config:
     def __init__(self, data: dict[str, Any] | None = None, path: Path | None = None):
         self.path = path or config_path()
         self.data = _deep_merge(DEFAULTS, data or {})
+        # Migrate the retired engine without changing other provider or window settings.
+        self.data.pop("realtime", None)
+        if self.get("popup.engine") == "live":
+            self.set("popup.engine", "dive")
 
     @classmethod
     def load(cls) -> Config:

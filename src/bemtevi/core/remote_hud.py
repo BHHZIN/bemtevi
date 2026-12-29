@@ -1,9 +1,8 @@
 """RemoteHud: forwards status / annotations / confirmations from an MCP server process to the bemtevi app.
 
-When OpenCode, Hermes, Claude Code or another MCP client calls `bemtevi_*` tools, the visual layer is the
-floating bemtevi app (popup). If it is not running, RemoteHud lazily opens it (`ensure_popup`), so the harness
-keeps the brain (and the chosen model) while bemtevi is the on-screen companion. If the app cannot be reached,
-RemoteHud uses the platform HUD fallback. Unavailable confirmations are denied.
+An operator can opt into the floating app for visual agent feedback. Quiet external MCP sessions suppress
+routine status, log and speech banners while preserving explicit annotations, confirmations and Stop. If
+the floating app cannot be reached, the platform HUD is created lazily. Unavailable confirmations are denied.
 """
 
 from __future__ import annotations
@@ -33,9 +32,12 @@ def _dec(token: str) -> Any:
 
 
 class RemoteHud(BaseHUD):
-    def __init__(self, config: Any = None, *, auto_spawn: bool = True):
+    def __init__(self, config: Any = None, *, auto_spawn: bool = True, quiet: bool = False,
+                 connect_popup: bool = True):
         self.cfg = config
-        self.auto_spawn = auto_spawn
+        self.quiet = quiet
+        self.connect_popup = connect_popup
+        self.auto_spawn = auto_spawn and not quiet and connect_popup
         self._fallback: BaseHUD | None = None
         self._spawn_failed_at = 0.0
         self.remote_ok = False
@@ -154,6 +156,8 @@ class RemoteHud(BaseHUD):
         return None
 
     def _ensure_remote(self) -> bool:
+        if not self.connect_popup:
+            return False
         # Fast path: a successful HUD call in the last few seconds means the popup is alive;
         # skip the extra status round-trip (halves connections/disks reads per tool call).
         if self.remote_ok and (time.monotonic() - self._last_ok) < 4.0:
@@ -167,7 +171,8 @@ class RemoteHud(BaseHUD):
                     except Exception:
                         pass
             return True
-        if not self.auto_spawn or os.environ.get("BEMTEVI_NO_POPUP"):
+        if (not self.auto_spawn or os.environ.get("BEMTEVI_NO_POPUP") == "1"
+                or os.environ.get("BEMTEVI_NO_AUTOSTART") == "1"):
             return False
         now = time.time()
         if now - self._spawn_failed_at < 4.0:
@@ -195,6 +200,9 @@ class RemoteHud(BaseHUD):
     @contextmanager
     def watch_stop(self, batch_stop: threading.Event):
         """Follow the local Stop button while an external MCP batch owns execution."""
+        if not self.connect_popup:
+            yield
+            return
         initial = self._call("stop_epoch", timeout=.3)
         if not initial or not initial.startswith("ok epoch="):
             yield
@@ -220,7 +228,7 @@ class RemoteHud(BaseHUD):
     def _fb(self) -> BaseHUD:
         if self._fallback is None:
             # Cocoa aborts the process if Tk creates a window on a worker thread.
-            self._fallback = NullHUD() if sys.platform == "darwin" else TkHUD()
+            self._fallback = NullHUD() if sys.platform == "darwin" else TkHUD(status_visible=not self.quiet)
             self._fallback.start()
         return self._fallback
 
@@ -246,24 +254,37 @@ class RemoteHud(BaseHUD):
                 pass
 
     def status(self, text: str, state: str = "info") -> None:
+        if self.quiet:
+            return
         if self._ensure_remote():
             if self._push("hud_status " + _enc({"text": str(text), "state": str(state)})):
                 return
         self._fb().status(text, state)
 
     def annotate(self, items: list[dict[str, Any]], ttl_s: float = 2.5) -> None:
+        if self.quiet and not items:
+            # A clear must not create a new overlay solely to hide it.
+            if self._fallback is not None:
+                self._fallback.annotate(items, ttl_s)
+            if self.remote_ok:
+                self._push("hud_annotate " + _enc({"items": items, "ttl_s": float(ttl_s)}))
+            return
         if self._ensure_remote():
             if self._push("hud_annotate " + _enc({"items": items, "ttl_s": float(ttl_s)})):
                 return
         self._fb().annotate(items, ttl_s)
 
     def log(self, text: str, kind: str = "chip") -> None:
+        if self.quiet:
+            return
         if self._ensure_remote():
             if self._push("hud_log " + _enc({"text": str(text), "kind": str(kind)})):
                 return
         self._fb().log(text, kind)
 
     def say(self, text: str, ttl_s: float = 6.0) -> None:
+        if self.quiet:
+            return
         if self._ensure_remote():
             if self._push("hud_say " + _enc({"text": str(text), "ttl_s": float(ttl_s)})):
                 return

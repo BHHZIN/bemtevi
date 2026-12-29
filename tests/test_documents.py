@@ -23,6 +23,17 @@ BAR = ElementInfo(1, "ToolBarControl", "Formula Tool Bar", (-1700, 128, -590, 16
 BOX = ElementInfo(2, "ComboBoxControl", "C2", (-1690, 134, -1500, 158), depth=1)
 
 
+def test_managed_blender_dirty_marker_preserves_only_the_same_project():
+    from bemtevi.core.documents import document_title
+
+    window = WindowInfo(700, "Chair.blend - Blender", "blender.exe", "GHOST_WindowClass", (0, 0, 800, 600))
+    dirty = replace(window, title="* Chair.blend - Blender")
+    other = replace(window, title="* Other.blend - Blender")
+    assert document_title(window, managed_blender=True) == document_title(dirty, managed_blender=True)
+    assert document_title(window, managed_blender=True) != document_title(other, managed_blender=True)
+    assert document_title(window) != document_title(dirty)
+
+
 def test_only_address_inside_formula_toolbar_is_used():
     outside = replace(BOX, rect=(-92, 1, 0, 20), name="A1")
     assert calc_location([outside, BAR, BOX]) == "C2"

@@ -1,4 +1,4 @@
-"""A window-scoped workspace for co-working on a secondary Windows monitor.
+"""A window-scoped workspace for independent co-working on Windows.
 
 The operator selects the target window. Neither affinity expiry, current focus,
 nor a planner request can redirect the session to a different app.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import math
 import os
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -104,7 +105,7 @@ def select_window(selector: str, candidates: list[WindowInfo]) -> WindowInfo:
     candidates = [w for w in candidates if not protected(w.process)]
     key = selector.strip().casefold()
     if not key:
-        raise TargetUnavailable("Escolha a janela na tela secundária")
+        raise TargetUnavailable("Escolha a janela do agente")
     if key.startswith("hwnd:"):
         # A binding passed to another process must still have the same owner.
         handle, _, expected = key[5:].partition(":pid:")
@@ -125,7 +126,7 @@ def select_window(selector: str, candidates: list[WindowInfo]) -> WindowInfo:
     if len(matches) > 1:
         raise TargetUnavailable("Há mais de uma janela com esse nome. Escolha uma pelo número HWND.")
     if not matches:
-        raise TargetUnavailable("Abra o app na tela secundária e confira o nome ou HWND da janela.")
+        raise TargetUnavailable("Abra o app e confira o nome ou HWND da janela.")
     return matches[0]
 
 
@@ -159,9 +160,15 @@ def _monitor(hwnd):
     if not handle:
         raise TargetUnavailable("Janela sem monitor")
     info = win32api.GetMonitorInfo(handle)
-    if info["Flags"] & 1:
-        raise TargetUnavailable("Mova a janela do agente para uma tela secundária")
     return tuple(info["Monitor"]), tuple(info["Work"])
+
+
+def _require_secondary_monitor(hwnd):
+    import win32api
+
+    handle = win32api.MonitorFromWindow(hwnd, 0)
+    if not handle or win32api.GetMonitorInfo(handle)["Flags"] & 1:
+        raise TargetUnavailable("O toque global legado exige uma janela no monitor secundário.")
 
 
 def workspace_windows() -> list[WindowInfo]:
@@ -177,6 +184,22 @@ def workspace_windows() -> list[WindowInfo]:
         except (TargetUnavailable, OSError):
             continue
         available.append(win)
+    # Taskbars are excluded from the ordinary top-level application listing.
+    # Include only actual Explorer-owned shell windows as independent targets.
+    import win32gui
+
+    def add_taskbar(hwnd, _):
+        try:
+            if win32gui.GetClassName(hwnd) in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+                window = windows.window_info(hwnd)
+                if window and window.process.casefold() == "explorer.exe" and not any(w.hwnd == hwnd for w in available):
+                    _monitor(hwnd)
+                    available.append(window)
+        except (TargetUnavailable, OSError):
+            pass
+        return True
+
+    win32gui.EnumWindows(add_taskbar, None)
     return available
 
 
@@ -196,6 +219,23 @@ def window_pixels(hwnd: int, rect: Rect):
         raise TargetUnavailable("Tamanho de janela inválido")
     if tuple(win32gui.GetWindowRect(hwnd)) != rect:
         raise TargetUnavailable("A janela foi movida")
+    from .native import NativeCaptureError, NativeUnavailable, capture_window
+
+    if not separate_desktop(hwnd):
+        try:
+            # WGC targets this HWND only. The inactive Win32 desktop uses the
+            # window-scoped PrintWindow path (WGC cannot create its frame pool there).
+            image = capture_window(hwnd, owner, rect)
+            if check_hwnd(hwnd) != owner or tuple(win32gui.GetWindowRect(hwnd)) != rect:
+                image.close()
+                raise TargetUnavailable("A janela foi movida ou substituída durante a captura.")
+            if image.size == (w, h) and image.getbbox():
+                return image
+            image.close()
+        except (NativeUnavailable, NativeCaptureError, OSError, ValueError):
+            pass
+    if check_hwnd(hwnd) != owner or tuple(win32gui.GetWindowRect(hwnd)) != rect:
+        raise TargetUnavailable("A janela foi movida ou substituída.")
     dc = win32gui.GetWindowDC(hwnd)
     src = dst = bitmap = None
     try:
@@ -206,8 +246,8 @@ def window_pixels(hwnd: int, rect: Rect):
         dst.SelectObject(bitmap)
         if not ctypes.windll.user32.PrintWindow(ctypes.c_void_p(hwnd), ctypes.c_void_p(dst.GetSafeHdc()), 2):
             raise TargetUnavailable("Este app não forneceu uma captura da janela")
-        if check_hwnd(hwnd) != owner:
-            raise TargetUnavailable("A janela foi substituída.")
+        if check_hwnd(hwnd) != owner or tuple(win32gui.GetWindowRect(hwnd)) != rect:
+            raise TargetUnavailable("A janela foi movida ou substituída.")
         pic = Image.frombytes("RGB", (w, h), bitmap.GetBitmapBits(True), "raw", "BGRX")
         if not pic.getbbox():
             raise TargetUnavailable("A janela devolveu uma imagem preta")
@@ -223,17 +263,21 @@ def window_pixels(hwnd: int, rect: Rect):
 
 
 class WorkspaceDesktop(BaseDesktop):
-    """Only window-bound controls and secondary touch. No physical desktop methods."""
+    """Only window-bound input. Automatic transport never borrows the physical pointer."""
 
     isolated = True
 
-    def __init__(self, selector: str, *, transport: str = "auto", max_elements=120):
+    def __init__(self, selector: str, *, transport: str = "auto", max_elements=120, allow_global_touch=False):
         if os.name != "nt":
             raise TargetUnavailable("A segunda tela requer Windows")
-        if transport not in ("auto", "touch", "messages"):
-            raise ValueError("Use auto, touch ou messages para o cursor da segunda tela")
+        if transport not in ("auto", "touch", "messages", "cdp", "blender"):
+            raise ValueError("Use auto, messages, cdp, blender ou touch para a janela do agente")
+        if transport == "touch" and allow_global_touch is not True:
+            raise ValueError("Global touch requires an explicit legacy local session; protected input uses messages.")
         enable_dpi_awareness()
         w = select_window(selector, workspace_windows())
+        if transport == "touch":
+            _require_secondary_monitor(w.hwnd)
         self.bind = Binding(w.hwnd, window_pid(w.hwnd), w.process, w.class_name, *_monitor(w.hwnd))
         if not self.bind.pid:
             raise TargetUnavailable("O processo da janela não pôde ser identificado")
@@ -241,28 +285,59 @@ class WorkspaceDesktop(BaseDesktop):
         self._closed = False
         self._rect = w.rect
         self.max_elements = max_elements
-        # Windows may promote injected touch to a system mouse event. Auto
-        # therefore uses messages. A caller must explicitly request touch.
-        self.transport = "messages" if transport == "auto" else transport
+        self.requested_transport = transport
+        self.browser = None
+        self.blender = None
+        self.browser_keyboard = None
+        self.capture_route = None
+        self._capture_route_lock = threading.Lock()
+        from ..config import data_dir
+        from .transport_capabilities import select_transport
+
+        try:
+            if transport in ("auto", "cdp"):
+                from .browser_cdp import try_connect
+
+                self.browser = try_connect(data_dir() / "managed-browsers", self.bind.hwnd, self.bind.pid)
+            if transport in ("auto", "blender"):
+                from .blender_events import try_connect as connect_blender
+
+                self.blender = connect_blender(data_dir() / "managed-blenders", self.bind.hwnd, self.bind.pid)
+            self.transport = select_transport(transport, cdp_verified=self.browser is not None,
+                                              blender_verified=self.blender is not None,
+                                              allow_global_touch=allow_global_touch)
+        except BaseException:
+            for backend in (self.browser, self.blender):
+                if backend is not None:
+                    backend.close()
+            raise
+        self.touch_unavailable = False
         self._office = w.class_name == "SALFRAME"
         self._calc = is_calc(w)
+        from .background import _winui_content_window
+
+        self._native_drag_limited = self.transport == "messages" and _winui_content_window(w.hwnd)
         self._location = None
-        self.touch = WindowsTouch()
+        self.touch = WindowsTouch(allow_global_touch=allow_global_touch)
         self.pointer = WorkspacePointer()
         self.pointer_enabled = True
-        self.detached = self.transport == "messages" and separate_desktop(w.hwnd)
+        self.detached = self.transport in ("messages", "cdp", "blender") and separate_desktop(w.hwnd)
         self.fence = None if self.detached else FocusFence(self.bind, None)
 
     def connect_monitor(self, monitor, restore):
         if self.fence is not None:
             self.fence.monitor = monitor
             self.fence.restore = restore
+        self.touch.physical_position = getattr(monitor, "physical_mouse_position", None)
 
     def show_cursor(self, point: Point):
         if not contains(self.bind.monitor, point) or not contains(self._rect, point):
             raise TouchInterrupted("Posição da seta fora da janela vinculada")
         self._cursor = point
-        if self.pointer_enabled:
+        if (self.pointer_enabled and getattr(self, "transport", None) in ("messages", "cdp", "blender")
+                and not WindowsDesktop.point_on_target(self.bind.hwnd, *point)):
+            self.pointer.hide()
+        elif self.pointer_enabled:
             self.pointer.show(point)
 
     def _window(self) -> WindowInfo:
@@ -273,6 +348,8 @@ class WorkspaceDesktop(BaseDesktop):
                 "Janela vinculada indisponível. A sessão continua restrita ao alvo original."
             )
         require_public(w.process)
+        if self._uses_touch():
+            _require_secondary_monitor(b.hwnd)
         return w
 
     def _grid_location(self, step, *, after, abort_check):
@@ -327,12 +404,65 @@ class WorkspaceDesktop(BaseDesktop):
         return self._cursor
 
     def matches_target(self, target):
+        from .documents import document_title
+
         current = self._window()
+        managed_blender = getattr(self, "blender", None) is not None
         return (
             current.hwnd == target.hwnd
             and self._rect == current.rect == target.rect
-            and target.title == current.title
+            and document_title(target, managed_blender=managed_blender) == document_title(current, managed_blender=managed_blender)
         )
+
+    def capture_pixels(self, hwnd: int, rect: Rect):
+        """Capture the same exact coordinate frame for observation and live guards."""
+        browser = getattr(self, "browser", None)
+        if browser is None:
+            image = window_pixels(hwnd, rect)
+            if getattr(self, "blender", None) is not None:
+                # An inactive GPU viewport can return a solid PrintWindow
+                # placeholder. Never treat an unrendered frame as editable UI.
+                from PIL import Image
+
+                with image.crop((image.width // 8, image.height // 8,
+                                 image.width * 7 // 8, image.height * 7 // 8)) as interior:
+                    with interior.resize((32, 32), Image.Resampling.BOX) as sample:
+                        if len(sample.getcolors(1024) or []) <= 2:
+                            image.close()
+                            raise TargetUnavailable("Managed application did not return a rendered window frame.")
+            return image
+        with self._capture_route_lock:
+            return self._capture_browser_pixels(hwnd, rect)
+
+    def _capture_browser_pixels(self, hwnd: int, rect: Rect):
+        from PIL import Image
+
+        if hwnd != self.bind.hwnd or self._window().rect != rect:
+            raise TargetUnavailable("A janela do navegador mudou.")
+        route = getattr(self, "capture_route", None)
+        if route != "cdp-page":
+            try:
+                # Window capture is independent of the CDP action connection;
+                # it is faster on WGC-capable desktops and includes browser chrome.
+                image = window_pixels(hwnd, rect)
+                self.capture_route = "window"
+                return image
+            except TargetUnavailable:
+                if route == "window" or self._window().rect != rect:
+                    raise
+                # Select content-only capture only before the first frame was
+                # exposed. Do not swap visual coordinate sources mid-session.
+        page, viewport = self.browser.capture_with_rect()
+        with page:
+            l, t, r, b = rect
+            x, y, right, bottom = viewport
+            if (not contains(rect, (x, y)) or not contains(rect, (right - 1, bottom - 1))
+                    or page.size != (right - x, bottom - y) or self._window().rect != rect):
+                raise TargetUnavailable("A imagem do navegador não corresponde à janela vinculada.")
+            frame = Image.new("RGB", (r - l, b - t), (24, 27, 31))
+            frame.paste(page, (x - l, y - t))
+        self.capture_route = "cdp-page"
+        return frame
 
     def observe(
         self,
@@ -358,10 +488,10 @@ class WorkspaceDesktop(BaseDesktop):
         t0 = time.perf_counter()
         blob = None
         if include_image:
-            pic = window_pixels(w.hwnd, w.rect)
-            buf = io.BytesIO()
-            pic.save(buf, format="PNG", compress_level=2)
-            blob = buf.getvalue()
+            with self.capture_pixels(w.hwnd, w.rect) as pic:
+                buf = io.BytesIO()
+                pic.save(buf, format="PNG", compress_level=2)
+                blob = buf.getvalue()
         t1 = time.perf_counter()
         if include_elements and window_pid(w.hwnd) != self.bind.pid:
             raise TargetUnavailable("A janela mudou antes da leitura.")
@@ -373,6 +503,7 @@ class WorkspaceDesktop(BaseDesktop):
             if include_elements
             else []
         )
+        t2 = time.perf_counter()
         if _navigation_from is not None:
             from .batches import counter_change, focused_document
 
@@ -426,9 +557,23 @@ class WorkspaceDesktop(BaseDesktop):
                 self._location = None
                 raise TargetUnavailable("A janela mudou durante a observação")
             return fresh
-        notes = [
-            "Segunda tela. Coordenadas da janela em pixels nativos. Não mude o foco nem abra outro aplicativo."
-        ]
+        notes = ["Janela vinculada. Coordenadas em pixels nativos. Mantenha o foco do usuário."]
+        if getattr(self, "read_only_elevated", False):
+            notes.append("Elevated window: read-only for this session. The Windows integrity boundary blocks input.")
+        caps = self.input_capabilities()
+        notes.append("INPUT CAPABILITIES: " + ", ".join(f"{key}={str(value).lower()}" for key, value in caps.items()))
+        if getattr(self, "transport", "messages") == "cdp":
+            notes.append("CDP: entrada da página autorizada. Controles externos visíveis usam entrada vinculada à janela.")
+            if getattr(self, "capture_route", None) == "cdp-page":
+                notes.append("Captura apenas da página. A moldura escura está fora do conteúdo; use referências acessíveis para controles externos.")
+        elif getattr(self, "transport", "messages") == "blender":
+            notes.append("Managed application: independent window-local keyboard, click, hover and pointer paths. Use the current frame; application events are scoped to this project.")
+        else:
+            notes.append("Transporte independente: controles acessíveis e mensagens da janela.")
+        if getattr(self, "_native_drag_limited", False):
+            notes.append("Esta superfície nativa WinUI não aceita arrastos por mensagens. Use controles acessíveis compatíveis; nenhum toque global será acionado automaticamente.")
+        if getattr(self, "touch_unavailable", False):
+            notes.append("Toque global desativado para proteger o mouse físico. Este vínculo usa mensagens; alguns arrastos WinUI podem ser indisponíveis.")
         self._calc = is_calc(w)
         if self._calc and include_elements:
             self._location = calc_location(elements)
@@ -439,13 +584,18 @@ class WorkspaceDesktop(BaseDesktop):
         elif w.class_name == "SALFRAME" and w.title.casefold().endswith(" writer"):
             notes.append("Writer: se não houver cursor de texto visível, clique no ponto de inserção antes de digitar.")
         elif getattr(self, "transport", None) == "touch":
-            notes.append("Toque secundário vinculado. Use stroke para traços contínuos e confira os pixels após cada lote.")
+            notes.append("Toque global legado autorizado para uso local exclusivo. O Windows pode afetar o mouse físico. Confira os pixels após cada lote.")
         if getattr(self, "fence", None):
             notice = self.fence.consume()
             if notice:
                 notes.append(notice)
         if self._dialog_visible():
             notes.append("Diálogo aberto. Aguarde o operador fechar o diálogo antes de agir.")
+        elif (include_image and getattr(self, "blender", None) is not None
+              and self.blender.closed is True):
+            # A failed action never falls back or is replayed. Only a fresh
+            # authorized frame can reopen the same verified endpoint.
+            self.blender = self.blender.reconnect()
         return Observation(
             created_at=time.time(),
             monitor=self.mon_rect(),
@@ -458,8 +608,9 @@ class WorkspaceDesktop(BaseDesktop):
             private=True,
             windows=[w],
             elements=[el for el in elements if el.depth == 0 or contains(w.rect, el.center)],
+            elements_complete=bool(getattr(elements, "complete", False)),
             capture_ms=round((t1 - t0) * 1000),
-            uia_ms=round((time.perf_counter() - t1) * 1000),
+            uia_ms=round((t2 - t1) * 1000),
             notes=notes,
         )
 
@@ -467,14 +618,46 @@ class WorkspaceDesktop(BaseDesktop):
         return WindowsDesktop.target_elevated(self, obs)
 
     def validate_element(self, hwnd, el):
-        from .uia import validate_bound_element
+        from .uia import validate_bound_element, validate_scoped_element
 
-        return hwnd == self.bind.hwnd and validate_bound_element(hwnd, el)
+        if hwnd != self.bind.hwnd:
+            return False
+        if validate_bound_element(hwnd, el):
+            return True
+        if (getattr(self, "requested_transport", "messages") in ("auto", "cdp", "blender")
+                and not getattr(self, "_office", False) and not self._uses_touch()
+                and validate_scoped_element(hwnd, el, allow_provider_child=bool(getattr(self, "browser", None) is not None
+                                                                               and self._managed_contains(el.center)))):
+            return True
+        return False
 
-    check_typing_focus = staticmethod(WindowsDesktop.check_typing_focus)
+    def check_typing_focus(self, hwnd, expected):
+        if getattr(self, "blender", None) is None:
+            return WindowsDesktop.check_typing_focus(hwnd, expected)
+        # A managed application's modal transform or search field owns its
+        # internal event focus, not a Win32 edit control. Scope is verified by
+        # the transport, and explicit UIA references remain validated.
+        self._guard(hwnd, None, None)
+        if expected is not None and (expected.password or not self.validate_element(hwnd, expected)):
+            raise TargetUnavailable("Managed application typing target changed.")
 
     def input_in_scope(self, point, foreground):
-        return contains(self.bind.monitor, point) if point else foreground == self.bind.hwnd
+        if point is None:
+            return foreground == self.bind.hwnd
+        if self._uses_touch():
+            return contains(self.bind.monitor, point)
+        if not contains(self._rect, point):
+            return False
+        # A human working in a different window on the same monitor remains
+        # independent. An unknown hit-test is treated as operator input.
+        try:
+            import win32con
+            import win32gui
+
+            hit = win32gui.WindowFromPoint(point)
+            return not hit or win32gui.GetAncestor(hit, win32con.GA_ROOT) == self.bind.hwnd
+        except Exception:
+            return True
 
     def _dialog_visible(self):
         if os.name != "nt":
@@ -517,38 +700,140 @@ class WorkspaceDesktop(BaseDesktop):
             raise TouchInterrupted("A janela foi desabilitada. Verifique se há um diálogo aberto.")
         if _monitor(hwnd) != (b.monitor, b.work):
             raise TouchInterrupted("O monitor da janela mudou")
+        # The legacy route requires a secondary monitor at selection and at
+        # the start of each observation/stroke; this geometry check also
+        # detects any monitor reassignment during delivery.
         fg = win32gui.GetForegroundWindow()
         if getattr(self, "detached", False):
-            if self.transport != "messages" or not separate_desktop(hwnd):
+            if self.transport not in ("messages", "cdp", "blender") or not separate_desktop(hwnd):
                 raise TouchInterrupted("A área de trabalho de teste mudou")
-        elif not fg or fg == hwnd or contains(b.monitor, win32gui.GetCursorPos()):
-            raise TouchInterrupted("Aguardando você voltar ao monitor principal")
+        elif not fg or fg == hwnd or self.input_in_scope(win32gui.GetCursorPos(), fg):
+            raise TouchInterrupted("Aguardando você sair da janela do agente")
         if fg and window_pid(fg) == b.pid and win32gui.GetAncestor(fg, 3) == hwnd:
             raise TouchInterrupted("Um diálogo da janela vinculada está em primeiro plano")
         if hasattr(self, "fence") and self._dialog_visible():
             raise TouchInterrupted("Ação suspensa por um diálogo da janela vinculada.")
         if point is not None:
-            if not contains(b.monitor, point) or not contains(self._rect, point):
-                raise TouchInterrupted("Ponto fora da janela na segunda tela")
-            if not WindowsDesktop.point_on_target(hwnd, *point):
-                raise TouchInterrupted("Janela encoberta. Ação interrompida.")
+            self._guard_point(hwnd, point)
             if any(win32api.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92)):
                 raise TouchInterrupted("Aguardando a liberação das teclas modificadoras")
+
+    def _guard_point(self, hwnd, point):
+        if not contains(self.bind.monitor, point) or not contains(self._rect, point):
+            raise TouchInterrupted("Ponto fora da janela vinculada")
+        if self._managed_contains(point):
+            return  # A cooperative route targets its verified surface directly.
+        if getattr(self, "blender", None) is not None:
+            raise TargetUnavailable("The point lies outside the managed application's event surface.")
+        if getattr(self, "browser", None) is not None and getattr(self, "capture_route", None) == "cdp-page":
+            raise TargetUnavailable("A coordenada está fora da página visível. Use um controle acessível da janela.")
+        if not WindowsDesktop.point_on_target(hwnd, *point):
+            raise TouchInterrupted("Janela encoberta. Ação interrompida.")
 
     def point_on_target(self, hwnd, x, y):
         self._guard(hwnd, (x, y), None)
         return True
 
     def _uses_touch(self):
-        return self.transport == "touch"
+        return getattr(self, "transport", "messages") == "touch"
+
+    def input_capabilities(self):
+        """The chosen safe route, without asserting an application's visual effect."""
+        from .transport_capabilities import input_capabilities
+
+        return input_capabilities(getattr(self, "transport", "messages"),
+                                  native_drag_limited=getattr(self, "_native_drag_limited", False))
+
+    def _managed_input(self):
+        return getattr(self, "blender", None) or getattr(self, "browser", None)
+
+    def _managed_rect(self):
+        backend = self._managed_input()
+        if backend is None:
+            return None
+        viewport = backend.native_viewport_rect()
+        if not (contains(self._rect, viewport[:2]) and contains(self._rect, (viewport[2] - 1, viewport[3] - 1))):
+            raise TargetUnavailable("Managed event surface does not match the bound window.")
+        return viewport
+
+    def _managed_contains(self, point):
+        viewport = self._managed_rect()
+        return viewport is not None and contains(viewport, point)
+
+    def _managed_path(self, points):
+        viewport = self._managed_rect()
+        if viewport is None:
+            return False
+        routes = [contains(viewport, point) for point in points]
+        if (any(routes) or getattr(self, "blender", None) is not None) and not all(routes):
+            raise TargetUnavailable("O traço atravessa ou sai do limite da área de eventos gerenciada.")
+        return all(routes)
+
+    def _managed_abort(self, hwnd, abort_check):
+        def check():
+            self._guard(hwnd, None, abort_check)
+            return False
+
+        return check
+
+    def move_background(self, hwnd, x, y, abort_check=None):
+        # A logical cursor move retains the old semantics unless a managed
+        # browser can deliver a genuine, pointer-independent hover event.
+        if not self._managed_contains((x, y)):
+            if getattr(self, "blender", None) is not None:
+                raise TargetUnavailable("The point lies outside the managed application's event surface.")
+            return None
+        return self._move_managed(hwnd, x, y, abort_check)
+
+    @_guarded
+    def _move_managed(self, hwnd, x, y, abort_check):
+        self._guard(hwnd, (x, y), abort_check)
+        result = self._managed_input().move(x, y, abort_check=self._managed_abort(hwnd, abort_check))
+        self._guard(hwnd, None, abort_check)
+        self.show_cursor((x, y))
+        return result
 
     @_guarded
     def stroke(self, hwnd, points, abort_check=None, *, delay=0.007):
-        if not self._uses_touch():
-            raise TouchInterrupted("O traço contínuo precisa do transporte por toque")
-        return self._stroke(hwnd, points, abort_check, delay=delay)
+        if self._uses_touch():
+            return self._stroke(hwnd, points, abort_check, delay=delay)
+        from . import background
+
+        # Same scoped path and guard semantics as touch, without activating
+        # the target or synthesising a physical mouse event.
+        path = stroke_points(points)
+        self._guard(hwnd, path[0], abort_check)
+        if self._managed_path(path):
+            self.browser_keyboard = True
+            # Each CDP event is acknowledged. Avoid the OS transport's extra
+            # dwell; the actual path and release are preserved.
+            result = self._managed_input().stroke(path, abort_check=self._managed_abort(hwnd, abort_check), delay=0.0,
+                                         on_sample=self.show_cursor)
+            self._guard(hwnd, None, abort_check)
+            self.show_cursor(path[-1])
+            return result
+        self.browser_keyboard = False
+        for point in path:
+            if abort_check and abort_check():
+                raise InterruptedError("Segunda tela interrompida")
+            self._guard_point(hwnd, point)
+
+        def sample(point):
+            self._guard(hwnd, point, abort_check)
+            self.show_cursor(point)
+
+        result = background.drag_background(
+            hwnd, *path[0], *path[-1], lambda: self._guard(hwnd, None, abort_check),
+            on_sample=sample, path=path, delay=delay,
+        )
+        if result[0]:
+            self._cursor = path[-1]
+        self._guard(hwnd, None, abort_check)
+        return result
 
     def _stroke(self, hwnd, points, abort_check, *, delay=0.007):
+        if not getattr(self.touch, "allow_global_touch", False):
+            raise TouchInterrupted("Global touch is disabled in independent input sessions.")
         if not points or len(points) > 4096:
             raise TouchInterrupted("Traço inválido")
         monitor = self.fence.monitor if self.fence else None
@@ -563,10 +848,22 @@ class WorkspaceDesktop(BaseDesktop):
         self.show_cursor(points[0])
         started = time.perf_counter()
 
-        def check(point):
+        def check_synthetic():
             if monitor.injected_mouse_since(started):
                 raise TouchInterrupted("Evento de mouse sintético detectado durante o toque. Toque interrompido.")
+
+        def check(point):
+            check_synthetic()
             self._guard(hwnd, point, abort_check)
+
+        def preflight(point):
+            # Validate the whole path before injecting anything, including live
+            # hit testing at every point. The transport runs the full guard
+            # again before DOWN and each emitted contact sample.
+            check_synthetic()
+            if self._closed or (abort_check and abort_check()):
+                raise InterruptedError("Segunda tela interrompida")
+            self._guard_point(hwnd, point)
 
         with self._nonactivating_paint():
             self.touch.perform(
@@ -574,6 +871,7 @@ class WorkspaceDesktop(BaseDesktop):
                 work=self.bind.work,
                 target=self._rect,
                 check=check,
+                preflight=preflight,
                 delay=delay,
                 on_sample=self.show_cursor,
             )
@@ -594,25 +892,50 @@ class WorkspaceDesktop(BaseDesktop):
         self._window()
         flag = win32con.WS_EX_NOACTIVATE
         style = win32gui.GetWindowLong(b.hwnd, win32con.GWL_EXSTYLE)
-        changed = not style & flag
+        added = flag & ~style
+        # NOACTIVATE alone removes an ordinary top-level window from taskbar
+        # presentation. Preserve the existing taskbar presence for this app.
+        if added and not style & win32con.WS_EX_TOOLWINDOW and not win32gui.GetWindow(b.hwnd, win32con.GW_OWNER):
+            added |= win32con.WS_EX_APPWINDOW & ~style
         try:
-            if changed:
-                win32gui.SetWindowLong(b.hwnd, win32con.GWL_EXSTYLE, style | flag)
-                if not win32gui.GetWindowLong(b.hwnd, win32con.GWL_EXSTYLE) & flag:
+            if added:
+                win32gui.SetWindowLong(b.hwnd, win32con.GWL_EXSTYLE, style | added)
+                if win32gui.GetWindowLong(b.hwnd, win32con.GWL_EXSTYLE) & added != added:
                     raise TouchInterrupted("Não foi possível proteger o foco do Paint")
             yield
         finally:
-            if (changed and win32gui.IsWindow(b.hwnd) and window_pid(b.hwnd) == b.pid
+            if (added and win32gui.IsWindow(b.hwnd) and window_pid(b.hwnd) == b.pid
                     and win32gui.GetClassName(b.hwnd) == b.class_name):
                 current = win32gui.GetWindowLong(b.hwnd, win32con.GWL_EXSTYLE)
-                if current & flag:
-                    win32gui.SetWindowLong(b.hwnd, win32con.GWL_EXSTYLE, current & ~flag)
+                if current & added:
+                    win32gui.SetWindowLong(b.hwnd, win32con.GWL_EXSTYLE, current & ~added)
 
     @_guarded
     def click_background(self, hwnd, x, y, button="left", count=1, element=None, abort_check=None):
         from . import background
 
+        if (getattr(self, "requested_transport", "messages") == "auto" and not getattr(self, "_office", False)
+                and getattr(self, "blender", None) is None
+                and element is not None and button == "left" and count == 1
+                and not self._managed_contains((x, y))
+                and (getattr(self, "_native_drag_limited", False) or not WindowsDesktop.point_on_target(hwnd, x, y))):
+            self._guard(hwnd, None, abort_check)
+            if not contains(self._rect, (x, y)):
+                raise TargetUnavailable("Controle fora da janela vinculada.")
+            used = background.click_bound_element(hwnd, element, x, y, lambda: self._guard(hwnd, None, abort_check))
+            if used:
+                self._cursor = (x, y)
+                self.browser_keyboard = False
+                self._guard(hwnd, None, abort_check)
+                return True, f"UIA {used}"
         self._guard(hwnd, (x, y), abort_check)
+        if self._managed_contains((x, y)):
+            self.browser_keyboard = True
+            result = self._managed_input().click(x, y, button=button, count=count, abort_check=self._managed_abort(hwnd, abort_check))
+            self._cursor = (x, y)
+            self._guard(hwnd, None, abort_check)
+            return result
+        self.browser_keyboard = False
         if self._uses_touch():
             from .focus import live_dialog_button
 
@@ -636,6 +959,14 @@ class WorkspaceDesktop(BaseDesktop):
         from . import background
 
         path = stroke_points([(x1, y1), (x2, y2)])
+        if self._managed_path(path):
+            self._guard(hwnd, path[0], abort_check)
+            self.browser_keyboard = True
+            result = self._managed_input().stroke(path, abort_check=self._managed_abort(hwnd, abort_check), on_sample=self.show_cursor)
+            self._guard(hwnd, None, abort_check)
+            self.show_cursor(path[-1])
+            return result
+        self.browser_keyboard = False
         if self._uses_touch():
             return self._stroke(hwnd, path, abort_check)
         for p in path:
@@ -657,6 +988,11 @@ class WorkspaceDesktop(BaseDesktop):
         from . import background
 
         self._guard(hwnd, (x, y), abort_check)
+        if self._managed_contains((x, y)):
+            result = self._managed_input().scroll(x, y, dx, dy, abort_check=self._managed_abort(hwnd, abort_check))
+            self._cursor = (x, y)
+            self._guard(hwnd, None, abort_check)
+            return result
         result = background.scroll_background(
             hwnd, x, y, dx, dy, abort_check=lambda: self._guard(hwnd, (x, y), abort_check)
         )
@@ -708,6 +1044,24 @@ class WorkspaceDesktop(BaseDesktop):
         from . import background
 
         self._guard(hwnd, None, abort_check)
+        managed = self._managed_input()
+        if managed is not None:
+            in_content = self._managed_contains(element.center) if element else (
+                getattr(self, "blender", None) is not None or self.browser_keyboard is not False)
+            if in_content:
+                check = self._managed_abort(hwnd, abort_check)
+                if element:
+                    self._guard(hwnd, element.center, abort_check)
+                    clicked, detail = managed.click(*element.center, abort_check=check)
+                    if not clicked:
+                        return clicked, detail
+                self.browser_keyboard = True
+                result = managed.type_text(text, abort_check=check)
+                self._guard(hwnd, None, abort_check)
+                return result
+            self.browser_keyboard = False
+            if getattr(self, "blender", None) is not None:
+                raise TargetUnavailable("The typing target is outside the managed application's event surface.")
         # LibreOffice posts input to a single SALFRAME. Its child editor can
         # appear asynchronously after the first character (especially in Calc).
         # Don't send a following Enter/click while the screen is still unchanged.
@@ -729,7 +1083,8 @@ class WorkspaceDesktop(BaseDesktop):
             text,
             element,
             check,
-            patterns=False,
+            patterns=(getattr(self, "requested_transport", "messages") == "auto" and not getattr(self, "_office", False)
+                      and element is not None),
             after_first=first_ready if before is not None and text.startswith("=") else None,
         )
         check()
@@ -774,6 +1129,11 @@ class WorkspaceDesktop(BaseDesktop):
         from . import background
 
         self._guard(hwnd, None, abort_check)
+        managed = self._managed_input()
+        if managed is not None and (getattr(self, "blender", None) is not None or self.browser_keyboard is not False):
+            result = managed.press(keys, abort_check=self._managed_abort(hwnd, abort_check))
+            self._guard(hwnd, None, abort_check)
+            return result
         step = current_step(self)
         if step and (step.command.args != {"keys": keys} or keys not in ("tab", "enter")):
             raise TargetUnavailable("Tecla inesperada na grade do Calc.")
@@ -798,4 +1158,16 @@ class WorkspaceDesktop(BaseDesktop):
         try:
             self.touch.close()
         finally:
-            self.pointer.close()
+            try:
+                managed = self._managed_input()
+                if managed is not None:
+                    managed.close()
+            finally:
+                try:
+                    self.pointer.close()
+                finally:
+                    from .native import release_window_capture
+
+                    binding = getattr(self, "bind", None)
+                    if binding is not None:
+                        release_window_capture(binding.hwnd, binding.pid)

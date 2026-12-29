@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.24.0rc15.post7 · RC15.7 Windows preview
+
+- Use the same compact Codex desktop instructions in fresh and prepared sessions. Keep the selected model, reasoning effort and permissions in effect.
+- Prepare the local queue during the MCP handshake and reuse its connection through registration. Keep one audit file handle per batch, flush every event and stop if the next record cannot be written.
+- Start the local notebook worker during its first authorized read, and wait for its resource limits before sending the program or observation.
+- Prioritize action guards and requested frames over idle sampling. In scoped desktop sessions, recheck an unchanged browser frame once after a click or scroll, without repeating the input.
+- Keep updated controls, warnings and frame age in compact responses. Add optional local stage timings for the MCP server.
+
+## 0.24.0rc15.post6 · RC15.6 local preview
+
+- Prepare an empty Codex session after local consent, including private and automatic sessions. Check the client, account, mode, configuration and bound target before reuse. Keep private frames out of speculative preparation.
+- Add bounded notebook plans, exact control lookup and selection followed by a verified transition. Recover only actions certified as unsent. Report delivered, simulated, cancelled and unconfirmed actions per group.
+- Reuse short-lived response deltas in scoped desktop client turns. Require a full frame on target changes or uncertain delivery. Normal observations still request the full view.
+- Preserve the chat reading position, update streamed text in place, and open settings from compact mode without an intermediate chat resize.
+
+## 0.24.0rc15.post5 · RC15.5 local preview
+
+- Open and bind managed Blender projects through a local launcher and the existing agent-window picker. Use Blender's own authenticated, bounded UI event queue for independent pointer, path and keyboard actions. No arbitrary Python or scene operations are exposed to the agent.
+- Select managed application transports automatically from verified target bindings. Preserve CDP, accessible controls, window messages and fail-closed protection for unsuitable native canvas actions.
+- Group consecutive keyboard actions in verified managed Blender windows, preserve per-action guards, and support bounded notebook `keys([...])` sequences. Permit only the Blender dirty-title marker for the same verified project.
+- Reconnect a closed cooperative transport only after a fresh authorized observation and the prior request has retired; never retry incomplete input or fall back to physical input.
+- Let unbound Windows MCP sessions discover and select application windows, request registered app launches, and independently resolve each new target's transport. Keep fixed sessions restricted and invalidate controls, notebook state and queue observations on changes.
+- Retain bounded in-memory conversation context between ephemeral Codex and Claude Code turns, including in private mode and after failed or interrupted tasks. Keep the original user goal, recent replies and delivery metadata while requiring a fresh observation before subsequent actions. Ignore delayed events from a previous engine run.
+- Populate editable model pickers from the Codex and Claude Code CLI catalogs and refresh provider models in the background. Expose OpenRouter, DeepSeek, LM Studio and vLLM directly, follow Anthropic catalog pages and preserve model variants.
+
+## 0.24.0rc15.post4 · RC15.4 local preview
+
+- Report window-local input capabilities and distinguish delivered drag commands from observed changes along their paths. Keep unsupported native canvas gestures out of automatic physical input.
+- Add a lab-only monitor-mapped Windows pen qualification probe. Device availability alone does not authorize input or certify physical-pointer independence.
+- Return precise visual issue regions, native detail crops on request and when an authorized comparison stalls, and frame geometry. Preserve the historical comparison metric and immutable-reference gate.
+- Support local notebook checkpoints that replan a certified unsent suffix, and bounded metadata-based waits. Reuse encoded pixels only after a new matching capture.
+- Extend paired autonomous benchmarks to native Paint, managed browsers, and the operator's physical cursor audit.
+
+## 0.24.0rc15.post3 · RC15.3 local preview
+
+- Add an optional, bounded JavaScript notebook to the existing MCP act tool for locally bound independent windows. Compute model-proposed geometry, retain local state and helper functions, and execute guarded action groups with verified refresh checkpoints.
+- Keep notebook code in a separate resource-limited QuickJS subprocess with JSON-only communication. All UI primitives continue through the ordinary executor, target lease, visual verification, policy and cancellation checks.
+
+## 0.24.0rc15.post2 · RC15.2 local preview
+
+- Select the independent input transport automatically for an exact locally authorized window on any monitor. Use verified accessibility controls, window messages and managed-browser CDP without borrowing the physical pointer.
+- Open a dedicated managed Chromium window from the local setup or `bemtevi browser`. Deliver page-scoped mouse paths, text and keyboard events through the existing MCP tools; keep existing personal browser profiles on the regular window transport.
+- Capture an authorized window using native Windows Graphics Capture with a reusable frame pool and a window-scoped fallback. Keep consistent capture geometry and input coordinates throughout each session.
+- Pace browser paths by acknowledged CDP events, preserve cancellation and release, and keep the visible pointer on the delivered path while the window is visible.
+
+## 0.24.0rc15.post1 · RC15.1 local preview
+
+- Add bounded local color and visual-change reactions to the existing act tool. A fresh bound window, independent input, cancellation and the normal action policy are required.
+- Prioritize missing and extra foreground, color differences and incomplete edges in local visual feedback. Decode once while checking the immutable reference. Preserve the existing similarity score and completion threshold.
+- Continue explicitly configured visual tasks within a bounded Codex CLI refinement budget when verified progress permits. Report an unresolved verification result if the budget ends, the reference changes or input is interrupted.
+- Add real browser game, visual reaction and virtual piano benchmark protocols with independent result verification.
+- Keep protected MCP and skill sessions on scoped window messages. Permit native foreground input only in a locally authorized, verified isolated remote session. Require explicit local opt-in for legacy global touch in exclusive CLI use.
+
+## 0.24.0rc15 · Local preview
+
+- Retire the separate Live engine. Configure independent input with the local agent-window setup.
+- Prepare fresh MCP window snapshots and metadata concurrently in RAM, with target generation checks before returning an observation.
+- Add on-request native-frame detail crops and local visual comparison with an optional immutable-reference completion gate. Active gates return feedback automatically after each successful batch, and an operator-configured reference and target register the gate automatically on the first observation.
+- Sample chained cubic Bézier pointer paths locally through guarded bound-window transports.
+- Acquire free window leases in one transaction and notify waiting Windows agents when a target commits its batch.
+- Preserve the physical mouse witness through secondary-touch contacts, track only real mouse events for its position, and retain taskbar presence during Paint focus protection.
+- Keep routine visual feedback and incidental touch indicators quiet during external MCP and detected agent CLI sessions. Preserve the visible agent pointer, intentional annotations, physical confirmations and operator Stop. The local bar opts into visible feedback.
+- Reuse agent coordination database connections and enable WAL on local Windows fixed drives to reduce gesture transaction overhead. Keep generation checks, queue order and cancellation.
+- Reduce duplicate path preflight checks and coalesce cursor uploads while retaining live input guards. Read UI Automation metadata with cached properties.
+- The experimental assisted Paint evaluation groups disjoint same-color fills and measures each region's coverage before proceeding. Include synthetic drawing workflow and queue latency benchmarks.
+
 ## 0.24.0rc14 · Windows cursor and Paint preview
 
 - Show the native agent pointer during MCP observations for all clients, including Hermes, with a 30-second idle visibility period.

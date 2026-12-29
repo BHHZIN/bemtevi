@@ -66,6 +66,30 @@ def verify(exe: Path, *, hermes=False, slow_start=False):
                 if mode == "exact":
                     check(metrics["exact_rgba"] == 1, "lossy exact trace")
             print("Trace OK | spline | polygon | exact", flush=True)
+            python = exe.parent / ("python.exe" if os.name == "nt" else "python")
+            check(python.is_file(), "installed notebook interpreter missing")
+            notebook_smoke = """
+import json
+from bemtevi.core.notebook import Notebook
+metadata = {"ok": True, "width": 64, "height": 48, "elements": []}
+commands = []
+def call(lines):
+    commands.extend(lines)
+    return metadata
+notebook = Notebook()
+try:
+    first = notebook.run('state.n=7; click(12,13); yield refresh(); return state.n;',
+                         call=call, observe=lambda:metadata, stop=lambda:False)
+    second = notebook.run('return state.n;', call=call, observe=lambda:metadata, stop=lambda:False)
+    assert first['status']=='completed' and first['value']==7 and first['refreshes']==1
+    assert second['status']=='completed' and second['value']==7 and commands==['click 12 13']
+    print(json.dumps({'notebook': 'ok', 'actions': len(commands), 'value': second['value']}))
+finally:
+    notebook.close()
+"""
+            notebook_result = json.loads(run(python, "-I", "-B", "-c", notebook_smoke))
+            check(notebook_result == {"notebook": "ok", "actions": 1, "value": 7}, "notebook worker failed")
+            print("Notebook OK | isolated worker | action | refresh | persistent state", flush=True)
             snippet = json.loads(run(exe, "setup", "mcp"))
             check(snippet["mcpServers"]["bemtevi"]["args"][-1] == "mcp", "MCP config missing")
             run(exe, "choose", "planner", "--set", "codex:gpt-6.1-terra")
@@ -92,8 +116,14 @@ def verify(exe: Path, *, hermes=False, slow_start=False):
                 check(fields["name"] not in registered, "duplicate tool")
                 registered[fields["name"]] = fields
 
-            mod.register(SimpleNamespace(register_tool=register_tool))
+            commands = []
+            mod.register(SimpleNamespace(register_tool=register_tool,
+                                         register_command=lambda name, **fields: commands.append(name)))
+            check(not commands, "unexpected Hermes commands")
             check(len(registered) == 9, "unexpected Hermes tool count")
+            act_schema = registered["bemtevi_act"]["schema"]["parameters"]
+            check(act_schema["properties"]["program"]["type"] == "string" and
+                  "commands" not in act_schema.get("required", []), "notebook schema missing")
             bridge = mod._Bridge(fake=True)
             mod._BRIDGE = bridge
             try:

@@ -130,6 +130,7 @@ class Observation:
     # monitor) even if the human's real foreground is on another monitor (`human_foreground`).
     human_foreground: WindowInfo | None = None
     pinned: bool = False
+    elements_complete: bool = False
 
     @property
     def scale(self) -> float:
@@ -255,6 +256,9 @@ def format_command(cmd: Command) -> str:
     if k == "move":
         return f"move {a.get('x')} {a.get('y')}"
     if k == "drag":
+        if "curve" in a:
+            controls = " ".join(f"{x} {y}" for x, y in a["curve"])
+            return f"curve {a['x1']} {a['y1']} {controls}"
         if "via" in a:
             middle = " ".join(f"{x} {y}" for x, y in a["via"])
             return f"stroke {a['x1']} {a['y1']} {middle} {a['x2']} {a['y2']}".replace("  ", " ")

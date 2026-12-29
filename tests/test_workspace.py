@@ -103,6 +103,7 @@ def test_paint_contact_temporarily_protects_focus_and_restores_style(monkeypatch
     monkeypatch.setattr(desk, "_window", lambda: APP)
     monkeypatch.setattr(workspace, "window_pid", lambda h: 50)
     flag = 0x08000000
+    appwindow = 0x40000
     original = 0x100
     state = {"style": original}
     gui = SimpleNamespace(
@@ -110,12 +111,14 @@ def test_paint_contact_temporarily_protects_focus_and_restores_style(monkeypatch
         SetWindowLong=lambda h, kind, value: state.update(style=value),
         IsWindow=lambda h: True,
         GetClassName=lambda h: "MSPaintApp",
+        GetWindow=lambda *args: 0,
     )
     monkeypatch.setitem(sys.modules, "win32gui", gui)
-    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(WS_EX_NOACTIVATE=flag, GWL_EXSTYLE=-20))
+    monkeypatch.setitem(sys.modules, "win32con", SimpleNamespace(WS_EX_NOACTIVATE=flag, WS_EX_APPWINDOW=appwindow,
+                                                               WS_EX_TOOLWINDOW=0x80, GW_OWNER=4, GWL_EXSTYLE=-20))
     with pytest.raises(TouchInterrupted):
         with desk._nonactivating_paint():
-            assert state["style"] == original | flag
+            assert state["style"] == original | flag | appwindow
             state["style"] |= 0x20
             raise TouchInterrupted("cancelled")
     assert state["style"] == original | 0x20
@@ -484,7 +487,7 @@ def test_picker_theme_keyboard_and_busy_states(monkeypatch, tmp_path, tk_display
         menu = panel._workspace_menu
         assert menu.entrycget(0, "state") == "disabled" and "mspaint.exe" in menu.entrycget(2, "label")
         menu.invoke(2)
-        assert bound == [("hwnd:501:pid:50", "messages")]
+        assert bound == [("hwnd:501:pid:50", "auto")]
         panel.busy = True
         panel._load_workspace_choices()
         assert menu.index("end") == 0 and menu.entrycget(0, "state") == "disabled"
@@ -499,7 +502,7 @@ def test_picker_theme_keyboard_and_busy_states(monkeypatch, tmp_path, tk_display
         assert menu.entrycget(2, "label").startswith("✓")
         assert "mspaint.exe" in panel._idle_hint()
         menu.invoke(0)
-        assert bound[-1] == ("", "messages")
+        assert bound[-1] == ("", "auto")
         errors = []
 
         def unavailable(*a):
@@ -544,14 +547,16 @@ def test_no_primary_pointer_on_missing_anchor_and_idle_shutdown(monkeypatch):
     monkeypatch.setitem(sys.modules, "win32event", event)
     state = dict(visible=True, covered=False)
     gui = SimpleNamespace(
-        IsWindowVisible=lambda h: state["visible"], WindowFromPoint=lambda point: 9 if state["covered"] else 7
+        IsWindowVisible=lambda h: state["visible"], WindowFromPoint=lambda point: 9 if state["covered"] else 7,
+        GetCursorPos=lambda: (500, 400)
     )
     monkeypatch.setitem(sys.modules, "win32gui", gui)
     made = []
 
     class Pad:
-        def __init__(self, rect, api):
+        def __init__(self, rect, api, *, visible=True, physical_position=None, initial_position=None):
             self.rect = rect
+            self.visible = visible
             self.center = (-120, 22)
             self.hwnd = 7
             self.acquired = threading.Event()
@@ -562,6 +567,12 @@ def test_no_primary_pointer_on_missing_anchor_and_idle_shutdown(monkeypatch):
             self.unexpected_mouse = False
             self.closed = False
             made.append(self)
+
+        def activate(self):
+            self.in_use.set()
+
+        def deactivate(self):
+            self.in_use.clear()
 
         def close(self):
             self.closed = True
@@ -575,7 +586,7 @@ def test_no_primary_pointer_on_missing_anchor_and_idle_shutdown(monkeypatch):
 
     monkeypatch.setattr(touch, "_Indicator", Pad)
     monkeypatch.setattr(touch, "_device", SimpleNamespace(api=None, emit=emit))
-    route = touch.WindowsTouch()
+    route = touch.WindowsTouch(allow_global_touch=True)
     samples = []
 
     def gesture():
@@ -604,6 +615,27 @@ def test_no_primary_pointer_on_missing_anchor_and_idle_shutdown(monkeypatch):
     with pytest.raises(TouchInterrupted):
         gesture()
     assert not sent
+
+
+def test_touch_transport_requires_explicit_legacy_authorization(monkeypatch):
+    from bemtevi.core import touch
+
+    monkeypatch.setattr(touch, "_Device", lambda: pytest.fail("global injection must not initialize"))
+    route = touch.WindowsTouch()
+    with pytest.raises(TouchInterrupted, match="disabled in independent"):
+        route.perform([(-1000, 200)], work=WORK, target=APP.rect, check=lambda point: None)
+    monkeypatch.setattr(workspace.os, "name", "nt")
+    monkeypatch.setattr(workspace, "workspace_windows", lambda: pytest.fail("must deny before querying desktop"))
+    with pytest.raises(ValueError, match="legacy local session"):
+        WorkspaceDesktop("hwnd:501:pid:50", transport="touch")
+
+
+def test_promoted_tablet_event_is_detected_without_injected_flag():
+    monitor = hooks.InputMonitor(mouse_takeover=False)
+    monitor._on_mouse(hooks.WM_MOUSEMOVE, 500, 400, injected=False, now=1.0)
+    monitor._on_mouse(hooks.WM_MOUSEMOVE, -120, 40, injected=False, tablet=True, now=2.0)
+    assert monitor.injected_mouse_since(1.5)
+    assert monitor.physical_mouse_position() == (500, 400)
 
 
 def test_window_message_drag_updates_visible_pointer_and_always_releases(monkeypatch):

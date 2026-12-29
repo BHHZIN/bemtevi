@@ -359,7 +359,7 @@ def test_native_plugin_packages_are_bundled_and_valid(tmp_path):
     assert all(t[1] == "bemtevi" for t in ctx.tools)
     obs_schema = next(t[2] for t in ctx.tools if t[0] == "bemtevi_observe")
     assert obs_schema["parameters"]["type"] == "object" and "include_image" in obs_schema["parameters"]["properties"]
-    assert ctx.commands == []  # no slash commands: the button (desktop plugin) opens bemtevi
+    assert ctx.commands == []
     hsrc_root = native_plugin_source("hermes")
     assert (hsrc_root / "desktop" / "plugin.js").exists()
     assert (hsrc_root / "dashboard" / "manifest.json").exists() and (hsrc_root / "dashboard" / "plugin_api.py").exists()

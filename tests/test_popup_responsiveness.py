@@ -143,3 +143,110 @@ def test_activity_clock_keeps_canvas_items_when_rows_do_not_change(panel, monkey
     panel._add_chip("Verified control", "chip_ok")
     conv._draw()
     assert conv.canvas.find_all() != original
+
+
+def test_stream_updates_one_row_and_keeps_whitespace_and_status(panel, monkeypatch):
+    conv = panel._conversation
+    monkeypatch.setattr(conv.canvas, "winfo_width", lambda: 380)
+    monkeypatch.setattr(conv.canvas, "winfo_height", lambda: 210)
+    panel._add_user("Sample task")
+    panel.busy = True
+    panel._set_status("Checking result", "working")
+    panel._add_stream("Sample")
+    panel.root.update_idletasks()
+    items = conv.canvas.find_all()
+    assert conv._stream_item is not None
+    panel._add_stream(" ")
+    panel._add_stream("reply")
+    panel.root.update_idletasks()
+    assert conv.canvas.find_all() == items
+    assert conv.canvas.itemcget(conv._stream_item, "text") == "Sample reply"
+    assert "Checking result" in [conv.canvas.itemcget(i, "text") for i in items if conv.canvas.type(i) == "text"]
+    panel._add_stream(" long" * 96 + " tail")
+    panel.root.update_idletasks()
+    assert conv.canvas.itemcget(conv._stream_item, "text").endswith("tail")
+
+
+def test_draft_edits_update_controls_only_when_needed(panel, monkeypatch):
+    paint = Mock(wraps=panel._paint_controls)
+    monkeypatch.setattr(panel, "_paint_controls", paint)
+    panel.entry.insert("1.0", "Draft")
+    panel.root.update()
+    assert panel._input_canvas.itemcget(panel._placeholder_win, "state") == "hidden"
+    paint.reset_mock()
+    panel.entry.insert("end", " continued")
+    panel.root.update()
+    paint.assert_not_called()
+    panel.entry.delete("1.0", "end")
+    panel.root.update()
+    paint.assert_called_once()
+    assert panel._input_canvas.itemcget(panel._placeholder_win, "state") == "normal"
+
+
+def test_mini_to_settings_uses_only_final_geometry(panel, monkeypatch):
+    monkeypatch.setattr("bemtevi.onboard.SetupApp._scan_devices", lambda _: None)
+    panel._enter_mini(first=True)
+    panel.root.update_idletasks()
+    show = Mock()
+    monkeypatch.setattr(panel, "_show", show)
+    place = Mock(wraps=panel._place_geometry)
+    monkeypatch.setattr(panel, "_place_geometry", place)
+    panel._open_settings()
+    panel.root.update_idletasks()
+    assert panel._settings_open and panel.expanded and not panel.mini
+    assert {call.args[:2] for call in place.call_args_list} == {panel._last_size}
+    show.assert_called_once_with(expand=False, focus=False)
+    panel._close_settings()
+    assert panel._composer.winfo_manager() == panel._drawer.winfo_manager() == "pack"
+
+
+def test_reading_position_is_preserved_until_new_request(panel, monkeypatch):
+    conv = panel._conversation
+    panel._add_user("Sample task")
+    conv._toggle_detail()
+    monkeypatch.setattr(panel.text, "yview", lambda: (0.4, 0.5))
+    see = Mock()
+    monkeypatch.setattr(panel.text, "see", see)
+    conv._remember_follow(None)
+    conv._toggle_detail()
+    panel._add_stream("new text")
+    conv._toggle_detail()
+    conv._restore_follow(None)
+    see.assert_not_called()
+    panel._add_user("Next task")
+    conv._toggle_detail()
+    conv._restore_follow(None)
+    see.assert_called_once_with("end")
+
+
+def test_high_resolution_wheel_does_not_jump_three_lines(panel, monkeypatch):
+    scroll = Mock()
+    monkeypatch.setattr(panel.text, "yview_scroll", scroll)
+    monkeypatch.setattr("bemtevi.popup.IS_WINDOWS", True)
+    panel._ui_scale = 1.0
+    for delta in (0, 10, -120, 240):
+        assert panel._on_text_wheel(SimpleNamespace(delta=delta)) == "break"
+    assert [c.args for c in scroll.call_args_list] == [(-4, "pixels"), (48, "pixels"), (-96, "pixels")]
+
+
+def test_visible_resize_sizes_canvas_first_and_never_pumps_input(monkeypatch):
+    monkeypatch.setattr("bemtevi.popup.IS_WINDOWS", True)
+    app = object.__new__(PopupChat)
+    app.root = Mock()
+    app._canvas = Mock()
+    app.mini = False
+    app._geometry_key = (188, 80, 100, 100)
+    calls = []
+    app._canvas.place.side_effect = lambda **kw: calls.append((kw["width"], kw["height"]))
+    app.root.geometry.side_effect = lambda geo: calls.append(geo)
+    app._place_geometry(960, 660, 40, 40)
+    assert calls == [(960, 660), "960x660+40+40"]
+    app.root.update_idletasks.assert_called_once()
+    app._place_geometry(960, 660, 40, 40)
+    app._place_geometry(652, 660, 40, 40)
+    assert app.root.update_idletasks.call_count == 2
+    app.mini = app._mini_open = True
+    app._place_geometry(228, 88, 40, 40)
+    app._place_geometry(235, 88, 40, 40)
+    assert app.root.update_idletasks.call_count == 3
+    app.root.update.assert_not_called()

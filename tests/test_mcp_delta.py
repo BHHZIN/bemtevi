@@ -15,6 +15,46 @@ def token(summary):
     return re.search(r"snapshot=([0-9a-f]{32})", summary).group(1)
 
 
+def test_scoped_continuation_is_single_use_and_resets_periodically():
+    cache = ObservationDelta(allow_pinned_private=True)
+    obs = replace(FakeDesktop().observe(), pinned=True, private=True)
+    cache.render(obs, "start", allow_continuation=True)
+    for _ in range(4):
+        previous = cache.take_continuation()
+        assert previous != "start"
+        assert cache.take_continuation() == "start"
+        response, _ = cache.render(obs, previous, allow_continuation=True)
+        assert not response.image
+    assert cache.take_continuation() == "start"
+    cache.render(obs, "start", allow_continuation=True)
+    cache.reset()
+    assert cache.take_continuation() == "start"
+    cache.render(replace(obs, image=None), "start", allow_continuation=True)
+    assert cache.take_continuation() == "start"
+    cache.render(obs, "start")
+    assert cache.take_continuation() == "start"
+
+
+def test_verified_metadata_never_renews_proof_or_supplies_an_implicit_token(monkeypatch):
+    cache = ObservationDelta(allow_pinned_private=True)
+    obs = replace(FakeDesktop().observe(), pinned=True, private=True)
+    cache.render(obs, "start", allow_continuation=True)
+    original = cache._last.at
+    monkeypatch.setattr("bemtevi.core.delta.time.monotonic", lambda: original + 29)
+    for since in ("", "start"):
+        assert cache.matches_presented_image(obs)
+        cache.render(replace(obs, image=None), since, verified_metadata=True)
+        assert cache.take_continuation() == "start"
+    assert not cache.matches_presented_image(replace(obs, image_size=(1, 1)))
+    assert not cache.matches_presented_image(replace(obs, image=b"changed"))
+    monkeypatch.setattr("bemtevi.core.delta.time.monotonic", lambda: original + 30)
+    assert not cache.matches_presented_image(obs)
+    cache.render(obs, "start")
+    assert cache.matches_presented_image(obs)
+    cache.reset()
+    assert not cache.matches_presented_image(obs)
+
+
 def test_only_exactly_identical_images_and_elements_are_omitted():
     cache = ObservationDelta()
     obs = FakeDesktop().observe()
@@ -88,3 +128,57 @@ def test_private_summary_does_not_expose_other_window_titles():
     text = obs.text_summary()
     assert "private customer" not in text and "private field" not in text
     assert "PASSWORD" in text and "Bloco de Notas" in text
+
+
+def test_exact_pinned_private_window_can_deduplicate_without_reusing_pixels():
+    cache = ObservationDelta(allow_pinned_private=True)
+    obs = FakeDesktop().observe(private=True)
+    obs.pinned = True
+    first, full = cache.render(obs, "start")
+    assert first.image and " full" in full
+    second, text = cache.render(obs, token(full))
+    assert second.image is None and "Image unchanged" in text
+    assert cache._last.image != obs.image  # only the hash survives the response
+    changed = replace(obs, image=obs.image + b"changed")
+    result, _ = cache.render(changed, token(text))
+    assert result.image == changed.image
+    unbound = replace(obs, pinned=False)
+    result, summary = cache.render(unbound, "start")
+    assert result.image and "snapshot=" not in summary and cache._last is None
+
+
+def test_compact_continuous_delta_keeps_fresh_timestamp_and_changed_notices():
+    cache = ObservationDelta(allow_pinned_private=True)
+    old = "Local perception frame 1, age 12 ms (MCP snapshot)."
+    new = "Local perception frame 2, age 3 ms (MCP snapshot)."
+    obs = replace(FakeDesktop().observe(private=True), pinned=True, notes=["Capabilities.", old])
+    _, full = cache.render(obs, "start", compact=True)
+    _, update = cache.render(replace(obs, notes=["Capabilities.", new]), token(full), compact=True)
+    assert new in update and old not in update and "Capabilities." not in update
+    warning = "Blocked by a dialog."
+    _, changed = cache.render(replace(obs, notes=["Capabilities.", warning, new]), token(update), compact=True)
+    assert new in changed and warning in changed and "Capabilities." in changed
+    _, next_read = cache.render(obs, token(changed), compact=True)
+    assert "Capabilities." in next_read and warning not in next_read
+
+
+def test_compact_delta_omits_only_unchanged_geometry_and_notes():
+    cache = ObservationDelta(allow_pinned_private=True)
+    obs = replace(FakeDesktop().observe(private=True), pinned=True, notes=["Capabilities available."])
+    _, full = cache.render(obs, "start", compact=True)
+    assert "image:" in full and "Capabilities available." in full
+
+    _, unchanged = cache.render(obs, token(full), compact=True)
+    assert "Image geometry unchanged." in unchanged and "image:" not in unchanged
+    assert "Notes unchanged." in unchanged and "Capabilities available." not in unchanged
+    assert "foreground:" in unchanged and "Image unchanged" in unchanged
+
+    changed = replace(obs, notes=["Capabilities available.", "Dialog opened; wait."])
+    _, update = cache.render(changed, token(unchanged), compact=True)
+    assert "Capabilities available." in update and "Dialog opened; wait." in update
+
+    _, full = cache.render(changed, "start", compact=True)
+    assert "image:" in full and "Dialog opened; wait." in full
+
+    _, legacy = cache.render(changed, token(full))
+    assert "image:" in legacy and "Dialog opened; wait." in legacy

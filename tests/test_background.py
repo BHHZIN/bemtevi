@@ -148,7 +148,6 @@ def test_cli_background_flags():
     assert p.parse_args(["act", "--background", "click #1"]).background is True
     assert p.parse_args(["run", "--foreground", "oi"]).background is False
     assert p.parse_args(["popup", "--background"]).background is True
-    assert p.parse_args(["popup", "--engine", "live"]).engine == "live"
 
 
 def test_mcp_input_choice_is_local_and_does_not_persist(monkeypatch, tmp_path):

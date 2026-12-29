@@ -26,4 +26,18 @@ uv run --no-sync --with playwright==1.66.1 python evals/paint_studio.py --app "D
 
 Use a fresh output folder. Portrait coordinates are 343×400 at scale six. Landscape uses 1200×760 at scale two. The adapter accepts up to 20 gestures per batch and stops when a STOP file appears in the session directory. Inspect gestures.jsonl, drawing.png, view.png and window.png. Reference images and sessions remain outside the published package.
 
+## Native Paint assisted workflow
+
+The experimental native adapter uses verified Pencil and Fill contacts on a disposable, operator-bound Paint window. An outline creates the boundary for each bucket fill. Row runs identify four-connected regions of exactly the observed color. A region touching the analysis boundary or escaping the planned polygon is rejected. The editor's next observation verifies that ink stayed within a three-pixel band of the intended polygons and that at least 98% of each shape's strict interior matches its selected brush color (maximum per-channel difference of three). Incomplete coverage stops further groups, so missing small facial or skin-colored regions cannot be reported as completed solely because the overall canvas changed.
+
+The adapter groups consecutive shapes of the same color and width only if their bounding boxes remain disjoint with a safety margin. It selects the pencil and color, draws all outlines, inspects the real canvas, identifies safe fill targets and selects the bucket once for that group. All contacts remain individually guarded. The final observation checks each shape and any cross-boundary effect. Overlapping layers and explicit save commands retain their order. Pen and dot gestures stay separate.
+
+For reproducible offline checks:
+
+```powershell
+uv run --no-sync python evals/paint_workflow_bench.py --trials 10 --out dist/paint-workflow.json
+```
+
+The synthetic fixture renders the adapter's pointer requests into an in-memory test double and independently scores each expected region. Compare serial and grouped outlines and fills using the same fixture, brush widths, palette and validation. Report the output hashes, coverage, planned observation and contact counts, and local computation time. This establishes workflow overhead and coverage behavior in a simulation. A real Paint or Hermes comparison still needs the same reference, editor, transport, input permissions, model and time budget, plus verified exported pixels. The historical cat and Excalidraw trials use different references and environments.
+
 Use the [comparison protocol](comparison-protocol.md) for future UI drawing, assisted drawing and pixel reconstruction tests. Full [historical laboratory notes](https://github.com/BHHZIN/bemtevi/blob/98ed33d/docs/paint-comparison.md).

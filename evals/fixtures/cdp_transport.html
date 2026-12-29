@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bemtevi CDP transport fixture</title>
+<style>
+body{margin:0;min-height:1300px;font:18px Segoe UI,sans-serif;background:#e7ebef;color:#26313b;overflow-x:hidden;overflow-y:scroll}
+button,input,canvas,#scroll{position:absolute;box-sizing:border-box}
+button{left:30px;top:20px;width:130px;height:45px}#reset{left:180px}#edge{left:auto;right:5px;width:12px;background:#c2185b;border:0}
+#text{left:30px;top:80px;width:250px;height:40px}
+#secret{left:30px;top:135px;width:250px;height:40px}canvas{left:30px;top:200px;background:white;border:0}
+#scroll{left:470px;top:200px;width:240px;height:190px;background:white;overflow:auto}#scroll span{display:block;height:650px;padding:18px}
+</style></head><body>
+<button id="button">Click here</button><button id="reset">Reset canvas</button><button id="edge" aria-label="Narrow edge target"></button>
+<input id="text" aria-label="Synthetic text" placeholder="Synthetic text">
+<input id="secret" type="password" aria-label="Protected test field" placeholder="Protected field">
+<canvas id="canvas" width="400" height="240" aria-label="Drawing area"></canvas>
+<div id="scroll"><span>Scrollable fixture</span></div>
+<script>
+const report=(event,value=null)=>fetch('/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event,value})});
+document.getElementById('button').onclick=()=>report('click');
+document.getElementById('edge').onclick=()=>report('edge_click');
+const field=document.getElementById('text');field.oninput=()=>report('text',field.value);field.onkeydown=e=>report('key',e.key);
+const secret=document.getElementById('secret');secret.oninput=()=>report('unexpected_password_input');secret.onfocus=()=>report('protected_focus');
+const canvas=document.getElementById('canvas'),ctx=canvas.getContext('2d');let held=false;
+ctx.strokeStyle='#008b6d';ctx.lineWidth=8;ctx.lineCap='round';ctx.lineJoin='round';
+document.getElementById('reset').onclick=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);report('reset');};
+canvas.onpointerdown=e=>{held=true;canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(e.offsetX,e.offsetY);report('down',[e.offsetX,e.offsetY]);};
+canvas.onpointermove=e=>{if(held&&e.buttons&1){ctx.lineTo(e.offsetX,e.offsetY);ctx.stroke();report('move',[e.offsetX,e.offsetY]);}};
+canvas.onpointerup=e=>{held=false;report('up',[e.offsetX,e.offsetY]);};
+const area=document.getElementById('scroll');area.onscroll=()=>report('scroll',area.scrollTop);
+</script></body></html>

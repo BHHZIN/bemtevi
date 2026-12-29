@@ -62,8 +62,24 @@ PRESETS: list[dict[str, Any]] = [
         "hint": "precisa de `ollama serve` em 127.0.0.1:11434 (use um modelo com visão)",
     },
     {
+        "id": "openrouter", "prefix": "openrouter", "title": "OpenRouter",
+        "models": [], "model": "", "env": "OPENROUTER_API_KEY", "subtitle": "OPENROUTER_API_KEY",
+    },
+    {
+        "id": "deepseek", "prefix": "deepseek", "title": "DeepSeek API",
+        "models": [], "model": "", "env": "DEEPSEEK_API_KEY", "subtitle": "DEEPSEEK_API_KEY",
+    },
+    {
+        "id": "lmstudio", "prefix": "lmstudio", "title": "LM Studio",
+        "models": [], "model": "", "env": "", "subtitle": "LM Studio · local",
+    },
+    {
+        "id": "vllm", "prefix": "vllm", "title": "vLLM",
+        "models": [], "model": "", "env": "", "subtitle": "vLLM · local",
+    },
+    {
         "id": "openai-compatible", "prefix": "openai-compatible", "title": "OpenAI-compatible",
-        "models": ["openrouter:", "lmstudio:", "vllm:"], "model": "", "env": "OPENAI_COMPATIBLE_API_KEY",
+        "models": [], "model": "", "env": "OPENAI_COMPATIBLE_API_KEY",
     },
     {
         "id": "fake", "prefix": "fake", "title": "Demo offline",
@@ -72,12 +88,8 @@ PRESETS: list[dict[str, Any]] = [
         "hint": "testa a interface e a trava de segurança sem gastar nada",
     },
 ]
-REALTIME_SUGGESTIONS = [
-    "gemini:gemini-live-2.5-flash-native-audio",
-    "openai:gpt-realtime",
-    "qwen:qwen3.8-omni-flash-realtime",
-    "fake:demo",
-]
+
+
 INTEGRATION_TARGETS = ("opencode", "hermes", "claude-code")
 INTEGRATION_LABELS = {
     "opencode": "OpenCode", "hermes": "Hermes Agent", "claude-code": "Claude Code",
@@ -114,7 +126,7 @@ def _preset_subtitle(p: dict[str, Any]) -> str:
         "anthropic": "Messages API · ANTHROPIC_API_KEY",
         "codex": T("Login do Codex CLI, sem chave de API", "Codex login, no API key", "Sesión de Codex, sin clave"),
         "claude-code": T("Login do Claude Code, sem chave de API", "Claude Code login, no API key", "Sesión de Claude Code, sin clave"),
-        "openai-compatible": "OpenRouter, LM Studio, vLLM…",
+        "openai-compatible": T("Endpoint configurado", "Configured endpoint", "Endpoint configurado"),
         "fake": T("Sem chave e sem rede — só para conhecer", "No key and no network — just to try it", "Sin clave y sin red — solo para conocer"),
     }.get(str(p.get("id")), str(p.get("subtitle", "")))
 
@@ -202,11 +214,36 @@ def compose_planner(prefix: str, model: str) -> str:
     prefix = str(prefix or "").strip()
     if ":" in model:
         head = model.split(":", 1)[0].strip().lower()
-        if prefix == "ollama" and normalize_provider_id(head) not in PROVIDER_IDS:
-            # Ollama names carry a tag ("qwen4:latest"): that colon is not a provider prefix.
-            return f"ollama:{model}"
-        return model
+        if normalize_provider_id(head) in PROVIDER_IDS or head in CLIENT_MODELS:
+            return model
+        # Ollama tags and OpenRouter variants are part of the model ID.
     return f"{prefix}:{model}" if prefix else model
+
+
+def catalog_ids(cfg: Config, pid: str, draft_key: str = "") -> list[str]:
+    """Read a single provider's catalog, using only that route's credentials."""
+    from .brain.providers.registry import client_catalog, probe_provider
+
+    if pid in CLIENT_MODELS:
+        cards = client_catalog(pid)
+    else:
+        provider = probe_provider(pid, cfg)
+        key = draft_key.strip()
+        if key:
+            _validate_key(pid, key)
+            if not provider.api_key_env or provider.api_key_env != key_for_spec(cfg, pid + ":probe"):
+                raise ValueError("Wrong catalog credential.")
+            if pid in ("openai", "anthropic") and provider.base_url != f"https://api.{pid}.com/v1":
+                raise ValueError("Use a separate compatible provider for custom endpoints.")
+        elif not provider.api_key and provider.api_key_env:
+            key = load_secrets().get(provider.api_key_env, "")
+        if key:
+            provider.api_key = key
+            provider.headers["Authorization"] = f"Bearer {key}"
+        cards = provider.list_models()
+    # List all available IDs. Prefer known visual models, preserving provider order.
+    return list(dict.fromkeys(card.id for card in sorted(cards, key=lambda card: not card.vision)
+                              if card.id and not card.id.startswith("-") and card.id.isprintable()))
 
 
 def ollama_base_url(cfg: Config | None = None) -> str:
@@ -338,7 +375,6 @@ def apply_onboarding(
     background: bool = False,
     listen: bool = True,
     consent: bool = False,
-    realtime_spec: str = "",
     env_key_name: str = "",
     env_key_value: str = "",
     integrations: tuple[str, ...] | list[str] = (),
@@ -378,8 +414,6 @@ def apply_onboarding(
     cfg.set("voice.always_listen", bool(listen))
     if hermes_profile is not None:
         cfg.set("popup.hermes_profile", str(hermes_profile or "").strip())
-    if realtime_spec:
-        cfg.set("realtime.model", str(realtime_spec).strip())
     if stt_model:
         from .voice.stt import normalize_stt_role
 
@@ -938,13 +972,11 @@ class SetupApp:
         prefix = preset_for_spec(planner)["prefix"]
         self.prefix_var = tk.StringVar(value=prefix)
         self.model_var = tk.StringVar(value=model)
-        self.realtime_var = tk.StringVar(value=str(self.cfg.get("realtime.model", REALTIME_SUGGESTIONS[0]) or REALTIME_SUGGESTIONS[0]))
         self.key_var = tk.StringVar(value="")
         self.key_status_lbl = None
         self._cards: dict[str, Any] = {}
 
         cards = self._provider_grid = tk.Frame(f, bg=c("PANEL"))
-        cards.pack(fill="x")
         for i, p in enumerate(PRESETS):
             card = tk.Frame(cards, bg=c("PANEL2"), highlightthickness=1, highlightbackground=c("BORDER"),
                             padx=11, pady=7, cursor="hand2")
@@ -974,12 +1006,21 @@ class SetupApp:
         tk.Label(row, text=T("Modelo:", "Model:", "Modelo:"), bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9)).pack(side="left")
         self.prefix_lbl = tk.Label(row, text=f"{prefix}:", bg=c("PANEL"), fg=c("ACCENT"), font=("Segoe UI", 10, "bold"))
         self.prefix_lbl.pack(side="left", padx=(6, 2))
-        tk.Entry(
-            row, textvariable=self.model_var, bg=c("PANEL2"), fg=c("FG"), insertbackground=c("ACCENT"), relief="flat",
-            font=("Segoe UI", 10), highlightthickness=1, highlightbackground=c("BORDER"), highlightcolor=c("ACCENT"),
-        ).pack(side="left", fill="x", expand=True, ipady=4)
+        from tkinter import ttk
+
+        self.model_picker = ttk.Combobox(row, textvariable=self.model_var, height=12, width=12, font=("Segoe UI", 10))
+        self.model_picker.pack(side="left", fill="x", expand=True, ipady=3)
+        self._catalog_request = None
+        self._catalog_values: dict[str, list[str]] = {}
         self.preset_models_frame = tk.Frame(f, bg=c("PANEL"))
         self.preset_models_frame.pack(fill="x", pady=(2, 8))
+        self.catalog_button = self._button(
+            self.preset_models_frame, T("Atualizar modelos", "Refresh models", "Actualizar modelos"),
+            self._load_catalog, small=True,
+        )
+        self.catalog_label = self._wrap(tk.Label(
+            self.preset_models_frame, bg=c("PANEL"), fg=c("DIM"), anchor="w", justify="left", font=("Segoe UI", 9),
+        ), 260)
         self.preset_hint = self._wrap(tk.Label(f, text="", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9),
                                               anchor="w", justify="left", wraplength=470), 640)
         self.preset_hint.pack(fill="x")
@@ -1002,7 +1043,7 @@ class SetupApp:
         self.check_key_button = self._button(key_row, T("Testar chave", "Test key", "Probar clave"),
                                              self._check_key, small=True)
         self._key_probe = None
-        self.key_var.trace_add("write", self._key_edited)
+        self.key_var.trace_add("write", self._catalog_key_changed)
         self.key_status_lbl = self._wrap(tk.Label(f, text="", bg=c("PANEL"), fg=c("DIM"),
                                                font=("Segoe UI", 9), anchor="w", justify="left"))
         self.key_status_lbl.pack(fill="x", pady=(2, 0))
@@ -1010,21 +1051,7 @@ class SetupApp:
             f, T("Verificar login", "Check login", "Verificar sesión"), self._check_key, small=True,
         )
 
-        rt_row = tk.Frame(f, bg=c("PANEL"))
-        rt_row.pack(fill="x", pady=(10, 2))
-        tk.Label(rt_row, text=tr("model.realtime") + ":", bg=c("PANEL"), fg=c("DIM"), font=("Segoe UI", 9)).pack(anchor="w")
-        tk.Entry(
-            rt_row, textvariable=self.realtime_var, bg=c("PANEL2"), fg=c("FG"), insertbackground=c("ACCENT"), relief="flat",
-            font=("Segoe UI", 9), highlightthickness=1, highlightbackground=c("BORDER"), highlightcolor=c("ACCENT"),
-        ).pack(fill="x", ipady=4, pady=(3, 0))
-        sug = tk.Frame(f, bg=c("PANEL"))
-        sug.pack(fill="x", pady=(3, 0))
-        for s in REALTIME_SUGGESTIONS:
-            b = tk.Label(sug, text=s.split(":", 1)[0], bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 8), padx=6, pady=2, cursor="hand2")
-            b.pack(side="left", padx=(0, 5))
-            b.configure(takefocus=True, highlightthickness=1, highlightbackground=c("PANEL2"), highlightcolor=c("ACCENT"))
-            for key in ("<Button-1>", "<Return>", "<space>"):
-                b.bind(key, lambda _e, spec=s: self.realtime_var.set(spec))
+        cards.pack(fill="x", pady=(12, 0))
         self._select_preset(preset_for_spec(planner)["id"], keep_model=True)
         self.model_var.trace_add("write", self._model_changed)
 
@@ -1036,6 +1063,64 @@ class SetupApp:
             if self.key_var.get():
                 self.key_var.set("")
         self._key_edited()
+
+    def _catalog_key_changed(self, *_):
+        if not self._switching_preset:
+            self._catalog_request = None
+            self._catalog_values.pop(self._preset_id, None)
+            self._display_catalog()
+        self._key_edited()
+
+    def _display_catalog(self, *, failed=False):
+        pid = self._preset_id
+        preset = next(item for item in PRESETS if item["id"] == pid)
+        values = self._catalog_values.get(pid)
+        self.model_picker.configure(values=values or preset["models"])
+        self.catalog_button.configure(state="normal")
+        if pid in ("fake", "ollama"):
+            self.catalog_button.pack_forget()
+            self.catalog_label.pack_forget()
+            return
+        self.catalog_button.pack(side="right", padx=(5, 0))
+        self.catalog_label.pack(side="left", fill="x", expand=True)
+        if failed:
+            label = T("Catálogo indisponível. Digite o ID.", "Catalog unavailable. Enter an ID.", "Catálogo no disponible. Escribe el ID.")
+        elif values:
+            label = T(f"{len(values)} modelos", f"{len(values)} models", f"{len(values)} modelos")
+        else:
+            label = T("Digite o ID ou atualize a lista.", "Enter an ID or refresh the list.", "Escribe el ID o actualiza la lista.")
+        self.catalog_label.configure(text=label, fg=self._c("WARN" if failed else "DIM"))
+
+    def _load_catalog(self):
+        pid = self._preset_id
+        if self._chosen_planner().partition(":")[0] != pid:
+            self.catalog_label.configure(text=T("Selecione o provedor do ID.", "Select the ID's provider.", "Selecciona el proveedor del ID."), fg=self._c("WARN"))
+            return
+        key = self.key_var.get() if pid not in CLIENT_MODELS else ""
+        request = self._catalog_request = object()
+        self.catalog_button.configure(state="disabled")
+        self.catalog_label.configure(text=T("Buscando modelos…", "Loading models…", "Buscando modelos…"), fg=self._c("DIM"))
+        result = []
+
+        def work():
+            try:
+                result.append(catalog_ids(self.cfg, pid, key))
+            except Exception:
+                result.append([])
+
+        def poll():
+            if self._closed or request is not self._catalog_request or pid != self._preset_id:
+                return
+            if not result:
+                self._schedule(80, poll)
+                return
+            if result[0]:
+                self._catalog_values[pid] = result[0]
+            self._display_catalog(failed=not result[0])
+            self._layout_changed()
+
+        threading.Thread(target=work, name="bemtevi-model-catalog", daemon=True).start()
+        self._schedule(80, poll)
 
     def _key_edited(self, *_):
         if self._switching_preset:
@@ -1120,24 +1205,24 @@ class SetupApp:
         finally:
             self._switching_preset = False
         if hasattr(self, "prefix_lbl"):
-            self.preset_hint.configure(text=_preset_hint(p))
-            for w in self.preset_models_frame.winfo_children():
-                w.destroy()
-            for m in p["models"]:
-                b = self.tk.Label(
-                    self.preset_models_frame, text=m, bg=c("PANEL2"), fg=c("DIM"), font=("Segoe UI", 8), padx=6, pady=2, cursor="hand2",
-                )
-                b.pack(side="left", padx=(0, 5))
-                b.configure(takefocus=True, highlightthickness=1, highlightbackground=c("PANEL2"), highlightcolor=c("ACCENT"))
-                self._bind_scroll(b)
-                for key in ("<Button-1>", "<Return>", "<space>"):
-                    b.bind(key, lambda _e, mm=m: self.model_var.set(mm))
+            self.preset_hint.configure(text=_preset_hint(p) or T(
+                "Para controlar a tela, escolha um modelo com visão.",
+                "Choose a vision model for desktop control.",
+                "Elige un modelo con visión para controlar la pantalla.",
+            ))
+            self._catalog_request = None
+            self._display_catalog()
+            if pid in CLIENT_MODELS and pid not in self._catalog_values:
+                self._load_catalog()
             if p["id"] == "ollama":
                 self._refresh_ollama_models()
             else:
                 self._clear_ollama_models()
             self._update_key_status()
             self._layout_changed()
+            if not keep_model:
+                self.viewport.yview_moveto(0)
+                self.model_picker.focus_set()
 
     def _reveal_model_details(self) -> None:
         if self._closed or self.steps[self.step_idx] != "model":
@@ -1228,12 +1313,7 @@ class SetupApp:
             retry.bind("<Button-1>", lambda _e: self._refresh_ollama_models(force=True))
             return
         hint.configure(text=T(f"{len(models)} modelo(s) no Ollama ({ollama_base_url(self.cfg)})", f"{len(models)} model(s) in Ollama ({ollama_base_url(self.cfg)})", f"{len(models)} modelo(s) en Ollama ({ollama_base_url(self.cfg)})"), fg=c("OK"))
-        from tkinter import ttk
-
-        picker = ttk.Combobox(frame, values=models, state="readonly", height=8)
-        picker.set(T("Escolha um modelo instalado", "Choose an installed model", "Elige un modelo instalado"))
-        picker.bind("<<ComboboxSelected>>", lambda _e: self.model_var.set(picker.get()))
-        picker.pack(side="left", fill="x", expand=True)
+        self.model_picker.configure(values=models)
         self._button(frame, T("Atualizar", "Refresh", "Actualizar"),
                      lambda: self._refresh_ollama_models(force=True), small=True).pack(side="right", padx=6)
 
@@ -1746,7 +1826,6 @@ class SetupApp:
         rows = [
             (T("Modelo", "Model", "Modelo"), self._chosen_planner()),
             (T("Chave", "Key", "Clave"), key_line),
-            ("Live", self.realtime_var.get().strip() or T("Padrão", "Default", "Predeterminado")),
             (T("Voz", "Voice", "Voz"), stt_now or T("Padrão", "Default", "Predeterminado")),
             (T("Segurança", "Safety", "Seguridad"), self.mode_var.get()),
             (T("Consentimento ao provedor", "Provider consent", "Consentimiento al proveedor"),
@@ -1785,7 +1864,7 @@ class SetupApp:
             planner_spec=self._chosen_planner(), safety_mode=self.mode_var.get(), theme=self.theme_var.get(),
             language=self.lang_var.get(), compact_style=self.compact_var.get(),
             background=bool(self.bg_var.get()), listen=bool(self.listen_var.get()),
-            consent=bool(self.consent_var.get()), realtime_spec=self.realtime_var.get().strip(),
+            consent=bool(self.consent_var.get()),
             env_key_name=env_name if (env_name and key_val) else "", env_key_value=key_val,
             integrations=integs, hermes_profile=hp_name, stt_model=self._stt_choice(),
         )

@@ -284,6 +284,31 @@ def drag_at(
     return not (abort_check is not None and abort_check())
 
 
+def stroke_path(points, *, check, delay=0.006) -> bool:
+    """Inject one contiguous path inside a caller-verified isolated session."""
+    if not points or len(points) > 4096:
+        raise ValueError("Traço vazio ou longo demais")
+    for point in points:
+        check(point)
+    mouse_move_abs(*points[0])
+    check(points[0])
+    _send(_mouse_input(MOUSEEVENTF_LEFTDOWN))
+    _begin_1ms()
+    try:
+        time.sleep(max(0.001, delay))
+        for point in points[1:]:
+            check(point)
+            mouse_move_abs(*point)
+            time.sleep(max(0.001, delay))
+        check(points[-1])
+    finally:
+        try:
+            _send(_mouse_input(MOUSEEVENTF_LEFTUP))
+        finally:
+            _end_1ms()
+    return True
+
+
 def _check_input(abort_check) -> None:
     if abort_check is not None and abort_check():
         raise InterruptedError("entrada interrompida")

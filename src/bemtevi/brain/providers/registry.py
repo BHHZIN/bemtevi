@@ -9,7 +9,7 @@ import uuid
 from dataclasses import asdict
 from typing import Any
 
-from ...config import Config, normalize_provider_id, split_spec
+from ...config import CLIENT_MODELS, Config, normalize_provider_id, split_spec
 from .base import ChatProvider, ModelCard, ProviderError
 from .fake import FakeProvider
 from .native_api import VisionAPI
@@ -156,10 +156,44 @@ def _save_cache(config: Config, data: dict[str, Any]) -> None:
 
 def configured_catalogs(config: Config) -> list[str]:
     providers = ["opencode-go", "ollama", "fake"]
-    for pid in ("openai", "anthropic"):
+    for pid in ("openai", "anthropic", "openrouter", "deepseek", "openai-compatible", "lmstudio", "vllm"):
+        if pid == "openai-compatible" and not config.provider_cfg(pid).get("base_url"):
+            continue
         if _env_key(config, pid, f"{pid.upper()}_API_KEY")[0]:
             providers.append(pid)
     return providers
+
+
+def client_catalog(pid: str) -> list[ModelCard]:
+    """Use the active CLI account. Never mix a CLI picker with an API key or disk cache."""
+    from ...codex_warm import list_codex_models
+    from ...engines import find_exe
+    from ...mcp_clients import list_claude_models
+
+    executable = find_exe(CLIENT_MODELS[pid][0])
+    if not executable:
+        raise ProviderError(f"{pid}: CLI unavailable")
+    try:
+        rows = list_codex_models(executable) if pid == "codex" else list_claude_models(executable)
+        cards = {}
+        for row in rows:
+            if not isinstance(row, dict) or row.get("hidden"):
+                continue
+            model = row.get("id") if pid == "codex" else row.get("value")
+            if not isinstance(model, str) or not model.strip() or model.startswith("-"):
+                continue
+            modalities = row.get("inputModalities")
+            cards[model] = ModelCard(
+                id=model, provider=pid, name=row.get("displayName") or model,
+                tools=True, vision=not modalities or "image" in modalities,
+                extra={"vision_known": bool(modalities)},
+            )
+        if cards:
+            return list(cards.values())
+    except Exception:
+        # A client failure may include the CLI's account metadata or private paths.
+        pass
+    raise ProviderError(f"{pid}: model catalog unavailable. Check the CLI login.")
 
 
 def list_all_models(
@@ -175,6 +209,12 @@ def list_all_models(
     dirty = False
     now = time.time()
     for pid in pids:
+        if pid in CLIENT_MODELS:
+            try:
+                out[pid] = {"models": client_catalog(pid), "error": None, "cached": False}
+            except ProviderError as exc:
+                out[pid] = {"models": [], "error": str(exc), "cached": False}
+            continue
         entry = (cache.get("providers") or {}).get(pid)
         fresh = bool(entry and (now - float(entry.get("ts", 0)) < CATALOG_TTL_S) and entry.get("models"))
         if fresh and not refresh:

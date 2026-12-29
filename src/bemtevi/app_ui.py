@@ -186,7 +186,7 @@ time { font-variant-numeric:tabular-nums; font-size:11px }
   const panel = document.querySelector("main");
   const host = window.parent;
   const engines = new Map([["hermes","Hermes"],["dive","Dive"],["opencode","OpenCode"],
-                           ["codex","Codex"],["claude-code","Claude Code"],["live","Live"]]);
+                           ["codex","Codex"],["claude-code","Claude Code"]]);
   const modes = new Map([["auto","Automatic"],["review","Review"],["guide","Guide"],["dry-run","Dry run"]]);
   const targets = new Map([["desktop","Desktop"],["secondary","Second screen"],["window","Bound window"]]);
   // Only display known states. Never render arbitrary fields or user messages from the host.

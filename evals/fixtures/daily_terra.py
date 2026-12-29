@@ -192,10 +192,11 @@ class Trial:
 
     def run(self, task, folder):
         from bemtevi.engines import EngineRun, find_exe
-        from bemtevi.mcp_clients import CodexStreamParser, codex_command
+        from bemtevi.mcp_clients import DESKTOP_TOOLS, CodexStreamParser, codex_command
 
         folder.mkdir()
-        command = codex_command(find_exe("codex"), MODEL, [sys.executable, str(Path(__file__).resolve()), str(folder)])
+        command = codex_command(find_exe("codex"), MODEL, [sys.executable, str(Path(__file__).resolve()), str(folder)],
+                                tool_names=DESKTOP_TOOLS)
         events = []
         engine = EngineRun(command, CodexStreamParser(), prompt_stdin=GOALS[task] + "\n" + RULES, on_event=events.append)
         start = time.monotonic()

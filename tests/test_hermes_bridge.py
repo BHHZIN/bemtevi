@@ -33,6 +33,14 @@ def test_manifest_matches_registered_capabilities(plugin):
     for reg in registrations:
         if reg["name"] in ("bemtevi_act", "bemtevi_observe"):
             assert reg["schema"]["parameters"]["properties"]["rebind"]["type"] == "boolean"
+        if reg["name"] == "bemtevi_act":
+            params = reg["schema"]["parameters"]
+            assert params["properties"]["program"]["type"] == "string"
+            assert params["properties"]["program"]["maxLength"] == 32768
+            assert "program" not in params.get("required", [])
+            assert "commands" not in params.get("required", [])
+
+
 
 
 def test_old_process_cannot_consume_replies_or_fail_reconnected_session(plugin):
@@ -110,6 +118,8 @@ def test_timeout_never_replays_an_action(plugin):
     bridge.close()
     proc.stdin.close.assert_called_once()
     proc.terminate.assert_not_called()
+
+
 
 
 def test_handshake_failure_closes_child(plugin, monkeypatch):

@@ -6,36 +6,52 @@ On Windows the separate pointer displays recognized MCP client labels (BT · Cod
 
 Use `overlay.cursor=off` to hide the pointer in supported contexts. Other programs and tools outside the Bemtevi executor have independent input behavior.
 
-## Bind a secondary-monitor window
+An external MCP session uses quiet desktop feedback by default. The native pointer stays visible independently of the status bar. Physical confirmation and explicit guide annotations remain available in sessions with the HUD enabled.
 
-Move the work app to a secondary monitor. In the bar choose **⋯ → Second screen** or press Alt+2. Select the exact window. Return to the primary monitor. Choose the same menu to return to normal mode after the task stops. External MCP clients need their own window binding.
+<a id="bind-a-secondary-monitor-window"></a>
+
+## Bind an agent window
+
+In the bar choose **⋯ → Agent window** or press Alt+2. Select the exact window on any monitor, then return to a different application. Choose the same menu to return to normal mode after the task stops. Physical input in the selected window pauses the agent. External MCP clients use their local saved window binding or the binding supplied on launch.
 
 ```powershell
 bemtevi workspaces
 bemtevi observe --workspace hwnd:123 --out window.png
-bemtevi mcp --workspace hwnd:123
+bemtevi mcp --workspace hwnd:123 --workspace-input auto
 ```
 
-Replace 123 with the actual HWND. You can also select an exact title or an unambiguous process. Message-based sessions use `PrintWindow` at native resolution and verify the target's identity and monitor. An unavailable target or covered point stops input. A bound MCP server denies `open`, `focus`, `rebind=true` and `background=false` to change its target.
+Replace 123 with the actual HWND. You can also select an exact title or an unambiguous process. The client verifies the target's identity, monitor, geometry and physical input scope. Native Windows Graphics Capture keeps a bounded frame pool per approved window. `PrintWindow` is the window-scoped fallback, including for inactive Win32 desktops. A bound MCP server denies `open`, `focus`, `rebind=true` and `background=false` to change its target.
 
-On Windows both `auto` and `messages` use window messages. Microsoft Paint's WinUI canvas rejects message-based drags. A user can explicitly enable the experimental secondary-touch transport for an exact Paint window in the local profile. MCP clients cannot select touch with a tool argument or use it as a fallback. Physical input hooks, monitor boundaries and the focus fence remain active.
+`auto` chooses the available independent transport. Exact accessible controls use UI Automation patterns when supported, with the target's identity and control geometry revalidated before invoking them. Coordinate actions use window messages when the target accepts them. A managed Chromium page uses its own CDP input for page content. The virtual pointer is drawn over the selected window where it is visible. Input does not switch transport after uncertain delivery.
 
-In a disposable document on a second monitor, find its window handle and process ID with `bemtevi workspaces --json` and Task Manager. Configure the exact handle and PID locally, then restart the MCP connection (including Hermes if applicable). A mismatched, closed or replaced window cannot receive the gesture.
+### Managed browser
+
+In **Set up agent window**, select **New browser** and enter a URL, or start one locally:
 
 ```powershell
-bemtevi config set desktop.workspace "hwnd:123:pid:456"
-bemtevi config set desktop.workspace_input touch
+bemtevi browser https://example.com
 ```
 
-Inspect the observation before issuing a `stroke` of 2–1,024 coordinate pairs. To return to the normal transport, set `desktop.workspace_input` to `messages`, clear `desktop.workspace` and restart the connection. During contact Bemtevi temporarily applies the no-activate style to the exact Paint window and restores its previous style afterward. The input hooks also stop a gesture if synthetic mouse input is detected. Windows can still activate a window or promote a touch event, so the workspace stops on detected interference. Keep the physical pointer on the primary monitor and release modifier keys when a gesture pauses. Verify the ink in Paint after each batch.
+Bemtevi starts Edge or Chrome in a dedicated local profile and binds its exact app window. The CDP endpoint uses a randomly assigned loopback port. Its page ID, process creation time, native window and viewport are verified before use. Browser page clicks, held paths, wheel and keyboard events are delivered to that page. The ordinary MCP tools expose no arbitrary DevTools commands, page scripts, network access or DOM API. An existing personal browser window remains available through scoped Windows input. Reconnect existing MCP clients after binding the managed browser.
 
-The explicit local CLI transport remains available separately for compatible disposable windows.
+### Managed Blender
+
+Choose **Blender…** in the agent-window setup to create a new project or open a local `.blend` file. Bemtevi discovers Blender or lets the local operator select a portable executable. The same `auto` window-input setting chooses the verified cooperative event route. The local CLI is also available:
 
 ```powershell
-bemtevi act --workspace hwnd:123 --workspace-input touch "stroke 250 340 270 330 310 350 355 342"
+bemtevi blender
+bemtevi blender --project C:\work\model.blend
 ```
 
-The OS can translate touch into mouse events. For cooperative work, use messages. Esc twice stops pending actions when hooks are active.
+Blender starts with disposable preferences and an authenticated local UI-event bridge using Blender's event simulation API. The bridge accepts only bounded input events for the bound project and window. It cannot execute model-proposed Python, read scene geometry for the model, or invoke arbitrary modeling operators. A new project is saved in its managed folder so that ordinary Save works. The operator can keep using another window and the physical mouse. A Blender window launched outside this explicit managed setup uses the existing independent Windows input route. Code editors and file dialogs remain outside protected input. Reopen an existing project through the managed launcher to bind its identity.
+
+Modern Microsoft Paint's WinUI canvas rejects message-based drags. Protected MCP and agent sessions use independent input even if an older profile selected touch. Windows can promote injected touch to mouse events and suppress the system cursor, so the legacy global touch transport is available only to a locally authorized exclusive CLI session. It requires the exact saved window selector, `desktop.workspace_input="touch"`, and `desktop.allow_legacy_global_touch=true`. Esc twice stops pending actions when hooks are active.
+
+Cooperative input requires an application-provided event surface and an explicitly registered local host. Native Paint does not expose a supported external canvas event endpoint. WinUI accessibility controls remain available where supported. The automatic selector does not attach to an application by its executable name alone.
+
+Observations automatically report the selected window input capabilities. A drag receipt includes bounded visual evidence sampled along the requested path where available. A dispatch without an observed local change requires inspection. The experimental Windows 11 monitor-mapped synthetic pen probe can test device construction in a private fixture. Availability does not certify independence from the physical pointer, and it is not selected by protected sessions.
+
+An independent Windows RDP child session provides a separate interactive input context for applications that require native pointer gestures. The operator must provision and authenticate that session. An MCP server running inside a verified remote session can use its session-local foreground input when its own session ID and exact window selector are saved locally under `desktop.isolated_input_session` and `desktop.isolated_session_target`. The runtime verifies the process session, RDP protocol, separation from the active console session and exact foreground target before native input. A remote tool request cannot grant this permission. The child-session backend still requires real-session compatibility validation.
 
 ## Document and dialog handling
 
@@ -61,14 +77,24 @@ bemtevi config set desktop.background_fallback false
 bemtevi act --background 'click #6'
 ```
 
-`desktop.own_cursor_fallback=never` is the default. Older auto settings also preserve physical input. Only an explicitly foreground local CLI session outside Codex and MCP can use shared physical devices. Guide mode has no input injection. Restart existing clients after updating.
+`desktop.own_cursor_fallback=never` is the default. Older auto settings also preserve physical input. Shared physical devices require an explicitly foreground local CLI session or a verified isolated session authorized in the local profile. Guide mode has no input injection. Restart existing clients after updating.
 
 `bemtevi_act(..., background=true)` and `bemtevi_run_task(..., background_mode=true)` request background delivery. Protected servers deny physical input overrides. Apps that query physical key state may ignore Ctrl/Alt combinations. Use accessible field references for typing. Custom canvases and games can ignore synthetic messages.
 
 Historical Windows 11 checks delivered text through WM_CHAR in approximately 158 ms and UIA Invoke in approximately 681 ms in a background Notepad example. UIA Invoke may activate the target. These are isolated observations.
+
+### Platform limitations
+
+Windows exposes a shared system cursor and one active input desktop per interactive window station. Raw Input lets applications distinguish different devices, but applications need to implement those separate input paths. UI Automation custom patterns similarly depend on a provider implementation. Therefore an independent transport can cover standard controls and applications that accept targeted input, with a separate browser page backend for web content. A custom surface that requires the physical input stream cannot be guaranteed on the shared Windows desktop. Microsoft Power Automate's picture-in-picture modes make the same distinction between UIA/selectors on a private virtual desktop and physical interaction in a child session. See the [Windows desktop rules](https://learn.microsoft.com/en-us/windows/win32/winstation/desktops), [Raw Input overview](https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input) and [Power Automate modes](https://learn.microsoft.com/en-us/power-automate/desktop-flows/run-desktop-flows-pip).
 
 ## Working simultaneously
 
 Monitor isolation pins the initial agent monitor/window by default. Input on another monitor does not pause a scoped task. Same-process dialogs may be followed in unbound mode. `desktop.monitor_isolation_ttl_s` defaults to 120 idle seconds for interactive MCP sessions. Active Dive and Live tasks retain the pin. `safety.input_scope="monitor"` preserves independent monitor input, while global mode applies human interruption across the desktop. Esc twice, push-to-talk and physical confirmation keys remain global.
 
 See [agent queues](agent-center.md), [desktop actions](desktop-actions.md) and [capture privacy](capture-privacy.md).
+
+## Automatic application selection
+
+An unbound Windows MCP session can discover windows with `bemtevi_observe(target="list")`, select a listed window with `bemtevi_observe(target="hwnd:…:pid:…")`, and keep that exact target until the next explicit selection. `bemtevi_observe(target="apps")` lists registered application names. `bemtevi_act(commands='open "Calculator"')` requests a registered app launch. `open "Blender"` or `open "browser"` prepares a dedicated managed surface; URLs can open a managed browser directly. After a launch, obtain a fresh observation before sending input.
+
+Changing application clears prior control references, notebook state and window-queue reservations. Each selected surface independently resolves its transport. A local fixed window remains restricted to that target. Automatic selection never borrows the physical cursor. OS-level application launches may still activate their own windows, and inaccessible or blocked surfaces may refuse input. The taskbar is a separate Explorer-owned surface rather than a full desktop capture.

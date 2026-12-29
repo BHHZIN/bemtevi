@@ -13,7 +13,6 @@ from bemtevi.core.journal import load_events, new_run
 from bemtevi.core.overlay import NullHUD
 from bemtevi.core.policy import PolicyEngine
 from bemtevi.core.types import Mode
-from bemtevi.realtime import RealtimeSession
 from bemtevi.runtime import Runtime, Task
 from bemtevi.voice.intents import resume_intent
 
@@ -162,71 +161,3 @@ def test_executor_pause_check_aborts_inflight_click():
 # ---------------------------------------------------------------------------
 # Live session pause/resume
 # ---------------------------------------------------------------------------
-
-class LiveBackend:
-    uses_audio = False
-    supports_video = False
-    input_rate = 16000
-    output_rate = 24000
-
-    def __init__(self) -> None:
-        self.results: list[tuple[str, str, dict]] = []
-        self.texts: list[str] = []
-        self.cancels = 0
-        self.session = None
-
-    def start(self, session) -> None:
-        self.session = session
-        session.on_ready()
-
-    def close(self) -> None:
-        pass
-
-    def send_audio(self, pcm: bytes) -> None:
-        pass
-
-    def send_video(self, jpeg: bytes) -> None:
-        pass
-
-    def send_text(self, text: str) -> None:
-        self.texts.append(text)
-
-    def send_cancel(self) -> None:
-        self.cancels += 1
-
-    def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
-        self.results.append((call_id, name, result))
-
-
-def test_live_session_pause_blocks_actions_and_resume_sends_text():
-    cfg = Config()
-    rt = Runtime(cfg, desktop=FakeDesktop(), hud=NullHUD(), headless=True, no_hooks=True, fake=True)
-    backend = LiveBackend()
-    events: list[dict[str, Any]] = []
-    sess = RealtimeSession(rt, "fake:demo", backend=backend, enable_audio=False, on_event=events.append)
-    sess.start()
-    sess.obs = rt.desktop.observe(include_image=False)
-    assert sess.pause_for_human("physical_input") is True
-    assert sess.paused and backend.cancels == 1 and sess.obs is None
-    assert any(e["type"] == "takeover" and e["paused"] is True for e in events)
-    # while paused: act executes nothing and reports paused_by_user
-    sess.on_tool_call("c1", "act", {"commands": "click #3\ndone \"x\""})
-    t0 = time.time()
-    while not backend.results and time.time() - t0 < 3.0:
-        time.sleep(0.02)
-    res = backend.results[0][2]
-    assert res.get("paused_by_user") is True and res.get("wait_for_user") is True
-    assert res["results"] == []
-    assert not any(c[0] == "click" for c in rt.desktop.calls)
-    # audio is dropped while paused
-    sess.on_ready()
-    # resuming clears the pause and re-enables text (send_text also auto-resumes)
-    assert sess.resume() is True
-    assert not sess.paused
-    assert any(e["type"] == "takeover" and e["paused"] is False for e in events)
-    sess.pause_for_human("again")
-    sess.send_text("continuar")  # user typed while paused → resumes and is sent
-    assert not sess.paused and backend.texts == ["continuar"]
-    assert backend.cancels == 2
-    sess.stop()
-    rt.stop()

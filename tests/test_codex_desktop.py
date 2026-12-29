@@ -13,8 +13,8 @@ from bemtevi.core import consent, workspace
 from bemtevi.core.desktop import WindowsDesktop
 from bemtevi.core.fake import FakeDesktop
 from bemtevi.core.types import Mode
-from bemtevi.mcp_server import _configured_touch_workspace, build_server
-from bemtevi.runtime import Runtime
+from bemtevi.mcp_server import build_server
+from bemtevi.runtime import Runtime, _legacy_touch_allowed
 
 
 @pytest.mark.parametrize("name", ["codex-mcp-client", "hermes-bemtevi-plugin", "opencode-bemtevi", "claude-code"])
@@ -101,12 +101,52 @@ def test_mcp_observation_shows_native_marker_without_client_environment(monkeypa
     ("mspaint.exe", "mspaint.exe", False),
     ("hwnd:123:pid:457", "hwnd:123:pid:456", False),
 ])
-def test_mcp_touch_requires_exact_locally_stored_workspace(requested, stored, expected):
-    profile = Config({"desktop": {"workspace": stored, "workspace_input": "touch"}})
-    request = Config({"desktop": {"workspace": requested, "workspace_input": "touch"}})
-    assert _configured_touch_workspace(request, profile) is expected
+def test_legacy_touch_requires_exact_local_opt_in_even_if_requested(monkeypatch, requested, stored, expected):
+    profile = Config({"desktop": {"workspace": stored, "workspace_input": "touch", "allow_legacy_global_touch": True}})
+    request = Config({"desktop": {"workspace": requested, "workspace_input": "touch", "allow_legacy_global_touch": True}})
+    monkeypatch.setattr(Config, "load", staticmethod(lambda: profile))
+    assert _legacy_touch_allowed(request, requested, protected=False) is expected
+    assert not _legacy_touch_allowed(request, requested, protected=True)
+    profile.set("desktop.allow_legacy_global_touch", False)
+    assert not _legacy_touch_allowed(request, requested, protected=False)
+    profile.set("desktop.allow_legacy_global_touch", True)
     profile.set("desktop.workspace_input", "messages")
-    assert not _configured_touch_workspace(request, profile)
+    assert not _legacy_touch_allowed(request, requested, protected=False)
+
+
+@pytest.mark.parametrize("mcp,agent,local_opt,expected", [(True, False, True, "auto"),
+                        (False, True, True, "auto"), (False, False, False, "auto"),
+                        (False, False, True, "touch")])
+def test_runtime_blocks_global_touch_in_protected_sessions(monkeypatch, mcp, agent, local_opt, expected):
+    for name in ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "BEMTEVI_AGENT_CURSOR"):
+        monkeypatch.delenv(name, raising=False)
+    if agent:
+        monkeypatch.setenv("BEMTEVI_AGENT_CURSOR", "1")
+    profile = Config({"desktop": {"workspace": "hwnd:123:pid:456", "workspace_input": "touch",
+                                   "allow_legacy_global_touch": local_opt}})
+    monkeypatch.setattr(Config, "load", staticmethod(lambda: profile))
+    created = []
+
+    def desktop(selector, **kwargs):
+        instance = FakeDesktop()
+        instance.isolated = True
+        instance.transport = kwargs["transport"]
+        instance.bind = SimpleNamespace(selector=selector)
+        instance.touch = SimpleNamespace(allow_global_touch=kwargs["allow_global_touch"])
+        instance.input_in_scope = lambda *args: False
+        instance.close = lambda: None
+        created.append(kwargs)
+        return instance
+
+    monkeypatch.setattr(workspace, "WorkspaceDesktop", desktop)
+    from bemtevi.core.hooks import NullMonitor
+    rt = Runtime(profile, mcp_session=mcp, headless=True, monitor=NullMonitor())
+    try:
+        assert created[0]["transport"] == expected
+        assert created[0]["allow_global_touch"] is (expected == "touch")
+        assert rt.desktop.touch_unavailable is (expected != "touch")
+    finally:
+        rt.stop()
 
 
 def test_codex_initial_frame_requires_consent_and_workspace(monkeypatch):
@@ -123,6 +163,8 @@ def test_codex_initial_frame_requires_consent_and_workspace(monkeypatch):
     monkeypatch.setattr(consent, "client_consent", lambda client: client == "codex")
     assert server.initial_frame(run, "thread")["url"].startswith("data:image/png")
     assert server.call.call_args.args[2]["arguments"] == {"private": True, "include_image": True}
+    run.cmd = mcp_clients.codex_command("codex", "test", command + ["--private"])
+    assert server.initial_frame(run, "thread") is None and server.call.call_count == 1
     run._cancelled.set()
     assert server.initial_frame(run, "thread") is None and server.call.call_count == 1
 

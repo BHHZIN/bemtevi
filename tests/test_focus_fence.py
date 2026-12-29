@@ -181,6 +181,12 @@ def test_snapshot_does_not_read_password_text_and_deduplicates():
     )
     assert len(rows) == 1 and rows[0].name == "" and rows[0].password and rows[0].focused
     assert rows[0].rect == (-880, 10, -790, 35) and rows[0].runtime_id == "42.11"
+    assert rows.complete
+    clipped = uia._cached_elements(SimpleNamespace(Length=3, GetElement=lambda _: item), {50004: "EditControl"}, 1)
+    assert not clipped.complete
+    hidden = SimpleNamespace(GetCachedPropertyValue=lambda key: key == 30022)
+    limited = uia._cached_elements(SimpleNamespace(Length=140, GetElement=lambda _: hidden), {}, 1)
+    assert not limited.complete and not limited
 
 
 def test_background_unicode_and_crlf_do_not_duplicate_newlines(monkeypatch):

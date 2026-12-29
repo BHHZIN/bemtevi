@@ -18,6 +18,8 @@ _CLIENT_LABELS = {
     "claude-code": "Claude", "claude": "Claude", "claude-desktop": "Claude",
 }
 
+_FRAME_INTERVAL = 1.0 / 60
+
 
 def client_label(name: str) -> str:
     """Untrusted handshake data is mapped to fixed display names only."""
@@ -78,13 +80,15 @@ class WorkspacePointer:
     def show(self, point: tuple[int, int]):
         if self._stop.is_set():
             raise RuntimeError("A seta do Bemtevi foi encerrada")
+        previous = self._target
         self._target = point, time.monotonic() + self.ttl
         if self._thread is None:
             self._thread = threading.Thread(target=self._pump, name="bemtevi-agent-cursor", daemon=True)
             self._thread.start()
             self._ready.wait(2)
-        self._wake.set()
-        if self.error or not self._ready.is_set() or not self._visible.wait(1):
+        if previous is None or previous[0] != point or not self._visible.is_set():
+            self._wake.set()
+        if self.error or not self._ready.is_set() or not (self._visible.is_set() or self._visible.wait(1)):
             raise RuntimeError("A seta do Bemtevi não pôde ser mostrada") from self.error
 
     def hide(self):
@@ -157,31 +161,42 @@ class WorkspacePointer:
                 None,
             )
             surface = _LayeredSurface(api, self.hwnd, image.width, image.height)
+            next_frame = 0.0
             while not self._stop.is_set():
                 self._wake.clear()
                 gui.PumpWaitingMessages()
                 target = self._target
-                if target is None or time.monotonic() >= target[1]:
+                now = time.monotonic()
+                wait = 0.035
+                if target is None or now >= target[1]:
                     self._visible.clear()
+                    next_frame = 0.0
                     if self.rendered is not None:
                         gui.ShowWindow(self.hwnd, con.SW_HIDE)
                         self.rendered = None
                 elif target[0] != self.rendered or not self._visible.is_set():
-                    point = target[0]
-                    if not surface.update(sprite, point[0] - CURSOR_HX, point[1] - CURSOR_HY):
-                        raise RuntimeError("Falha na atualização da seta")
-                    if not self._visible.is_set():
-                        gui.ShowWindow(self.hwnd, con.SW_SHOWNOACTIVATE)
-                        gui.SetWindowPos(self.hwnd, con.HWND_TOPMOST, 0, 0, 0, 0,
-                                         con.SWP_NOACTIVATE | con.SWP_NOSIZE | con.SWP_NOMOVE)
-                        if not gui.IsWindowVisible(self.hwnd):
-                            raise RuntimeError("O Windows ocultou a seta do Bemtevi")
-                        self._shown_at = time.monotonic()
-                        self._visible.set()
-                    self.rendered = point
-                    self.frames += 1
+                    # Touch can produce more than 100 samples per second. Keep
+                    # the newest visual position without uploading the same
+                    # layered bitmap to the compositor on every input frame.
+                    if self._visible.is_set() and now < next_frame:
+                        wait = min(wait, next_frame - now)
+                    else:
+                        point = target[0]
+                        if not surface.update(sprite, point[0] - CURSOR_HX, point[1] - CURSOR_HY):
+                            raise RuntimeError("Falha na atualização da seta")
+                        if not self._visible.is_set():
+                            gui.ShowWindow(self.hwnd, con.SW_SHOWNOACTIVATE)
+                            gui.SetWindowPos(self.hwnd, con.HWND_TOPMOST, 0, 0, 0, 0,
+                                             con.SWP_NOACTIVATE | con.SWP_NOSIZE | con.SWP_NOMOVE)
+                            if not gui.IsWindowVisible(self.hwnd):
+                                raise RuntimeError("O Windows ocultou a seta do Bemtevi")
+                            self._shown_at = time.monotonic()
+                            self._visible.set()
+                        self.rendered = point
+                        self.frames += 1
+                        next_frame = time.monotonic() + _FRAME_INTERVAL
                 self._ready.set()
-                self._wake.wait(0.035)
+                self._wake.wait(wait)
         except Exception as exc:
             self.error = exc
         finally:

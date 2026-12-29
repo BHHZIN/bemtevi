@@ -1,0 +1,116 @@
+"""Discover and launch registered applications in an unbound MCP session."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .affinity import TargetUnavailable
+from .policy import PolicyContext
+from .types import Command, Mode, Verdict
+from .winapi import window_pid
+
+
+@dataclass(frozen=True)
+class App:
+    name: str
+    identity: str
+
+
+def windows_catalog():
+    from .workspace import workspace_windows
+
+    entries = []
+    for window in workspace_windows():
+        pid = window_pid(window.hwnd)
+        if pid:
+            entries.append((f"hwnd:{window.hwnd}:pid:{pid}", window))
+    return entries
+
+
+def target_selector(target: str) -> str:
+    key = target.strip().casefold()
+    matches = [selector for selector, w in windows_catalog()
+               if key in (selector.casefold(), w.title.casefold(), w.process.casefold(),
+                          w.process.casefold().removesuffix(".exe"))
+               or (key in ("taskbar", "barra de tarefas") and w.class_name == "Shell_TrayWnd")]
+    if len(matches) != 1:
+        raise TargetUnavailable("Select exactly one current window using its listed target ID.")
+    return matches[0]
+
+
+def installed_apps() -> list[App]:
+    import pythoncom
+    import win32com.client
+
+    pythoncom.CoInitialize()
+    try:
+        folder = win32com.client.Dispatch("Shell.Application").NameSpace("shell:AppsFolder")
+        return [App(str(item.Name), str(item.Path)) for item in folder.Items() if item.Name and item.Path]
+    except (pythoncom.com_error, AttributeError) as exc:
+        raise TargetUnavailable("The Windows application catalog is unavailable.") from exc
+    finally:
+        pythoncom.CoUninitialize()
+
+
+_ALIASES = {"bloco de notas": "notepad", "notas": "notepad", "mspaint": "paint", "calculadora": "calculator",
+            "calc": "calculator", "gerenciador de tarefas": "task manager", "taskmgr": "task manager",
+            "configurações": "settings", "configuracoes": "settings", "explorer": "file explorer",
+            "explorador de arquivos": "file explorer"}
+_SHELL = re.compile(r"(?:powershell|terminal|command prompt|registry editor|regedit|cmd\.exe|wscript|cscript|mshta|rundll32)", re.I)
+
+
+def resolve_app(target: str, apps: list[App]) -> App:
+    key = _ALIASES.get(target.casefold().strip(), target.casefold().strip())
+    matches = [app for app in apps if app.name.casefold() == key]
+    if len(matches) != 1:
+        raise TargetUnavailable("Application name is missing or ambiguous. Use the installed-app catalog.")
+    app = matches[0]
+    if _SHELL.search(app.name + " " + app.identity) or not app.identity or any(c in app.identity for c in "\r\n"):
+        raise TargetUnavailable("Opening this system or shell application is blocked.")
+    return app
+
+
+def authorize_open(policy, target: str, mode: Mode):
+    decision = policy.evaluate(Command("open", {"target": target}), PolicyContext(mode=mode))
+    if decision.verdict != Verdict.ALLOW:
+        raise TargetUnavailable(decision.reason or "This launch requires separate local approval.")
+
+
+def launch(runtime, target: str, mode: Mode) -> str | None:
+    """Apply the normal open policy; return a selector only for verified launches."""
+    from ..config import data_dir
+    from ..workspace_setup_ui import preferred_managed_rect
+
+    authorize_open(runtime.policy, target, mode)
+    key = target.strip().casefold()
+    if key in {"blender", "managed blender"}:
+        from pathlib import Path
+
+        from .blender_events import find_blender, launch_managed_blender
+
+        configured = runtime.config.get("desktop.blender_executable")
+        exe = find_blender(Path(configured) if configured else None)
+        binding = launch_managed_blender(data_dir() / "managed-blenders", blender=exe,
+                                         window_rect=preferred_managed_rect())
+        return f"hwnd:{binding.hwnd}:pid:{binding.pid}"
+    if key in {"browser", "navegador", "managed browser"} or key.startswith(("https://", "http://")):
+        from .browser_cdp import launch_managed_browser
+
+        url = target if key.startswith(("https://", "http://")) else "https://example.com/"
+        binding = launch_managed_browser(data_dir() / "managed-browsers", url, window_rect=preferred_managed_rect())
+        return f"hwnd:{binding.hwnd}:pid:{binding.pid}"
+    app = resolve_app(target, installed_apps())
+    authorize_open(runtime.policy, app.name, mode)
+    import pywintypes
+    import win32con
+    from win32com.shell import shell, shellcon
+
+    # AppsFolder identities are obtained from the local shell catalog. No
+    # command line, model-supplied path or arguments are passed to the shell.
+    try:
+        shell.ShellExecuteEx(fMask=shellcon.SEE_MASK_FLAG_NO_UI, lpVerb="open",
+                             lpFile="shell:AppsFolder\\" + app.identity,
+                             nShow=win32con.SW_SHOWNOACTIVATE)
+    except pywintypes.error as exc:
+        raise TargetUnavailable("Windows could not confirm the registered app launch.") from exc
+    return None

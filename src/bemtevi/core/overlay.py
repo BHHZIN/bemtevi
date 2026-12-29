@@ -87,7 +87,8 @@ class TkHUD(BaseHUD):
         "ok": ("#0f2a1a", "#e3ffe9", "#4ade80"),
     }
 
-    def __init__(self) -> None:
+    def __init__(self, *, status_visible: bool = True) -> None:
+        self.status_visible = status_visible
         self._q: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
         self._root = None
@@ -236,7 +237,8 @@ class TkHUD(BaseHUD):
 
     # -- status --------------------------------------------------------------
     def status(self, text: str, state: str = "info") -> None:
-        self._put("status", str(text), state)
+        if self.status_visible:
+            self._put("status", str(text), state)
 
     def _status_monitor(self) -> dict[str, Any] | None:
         """Monitor where the status pill should live: the foreground app's screen (not our own HUD)."""
@@ -294,6 +296,9 @@ class TkHUD(BaseHUD):
     def _apply_status(self, text: str, state: str) -> None:
         if self._confirm_fut is not None and not self._confirm_fut.done():
             return  # never paint over a pending confirmation
+        if not self.status_visible:
+            self._hide_pill()
+            return
         bg, fg, accent = self.COLORS.get(state, self.COLORS["info"])
         self._frame.configure(bg=bg)
         self._dot.configure(bg=bg, fg=accent)
@@ -333,7 +338,7 @@ class TkHUD(BaseHUD):
         return fut is not None and not fut.done()
 
     def ask_confirm(self, text: str, timeout_s: float = 45.0, anchor: tuple[int, int] | None = None) -> bool:
-        if not self._started.wait(timeout=1.0):
+        if not self._started.wait(timeout=1.0) or not self.ok:
             return False
         fut: Future = Future()
         self._put("confirm", str(text)[:170], fut, float(timeout_s), anchor)

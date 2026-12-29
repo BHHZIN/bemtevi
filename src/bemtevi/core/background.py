@@ -117,14 +117,16 @@ def _winui_content_window(hwnd: int) -> bool:
         h = int(hwnd)
         root = int(win32gui.GetAncestor(h, win32con.GA_ROOT) or h)
         cls = str(win32gui.GetClassName(root) or "")
-        if cls.startswith("MSPaint"):
+        from .transport_capabilities import winui_drag_limited
+
+        if winui_drag_limited(cls):
             return True
         found = {"winui": False}
 
         def _cb(child, _extra):
             try:
                 c = str(win32gui.GetClassName(child) or "")
-                if c.startswith("Microsoft.UI.Content.DesktopChildSiteBridge"):
+                if winui_drag_limited(cls, (c,)):
                     found["winui"] = True
                     return False
             except Exception:
@@ -172,6 +174,8 @@ def _client_lparam(hwnd: int, sx: int, sy: int) -> int | None:
         import win32gui
 
         cx, cy = win32gui.ScreenToClient(int(hwnd), (int(sx), int(sy)))
+        if not (-32768 <= cx <= 32767 and -32768 <= cy <= 32767):
+            return None
         return _lparam_xy(cx, cy)
     except Exception:
         return None
@@ -277,7 +281,7 @@ def _uia_find(hwnd: int, runtime_id: str):
     return None
 
 
-def _uia_click(ctrl: Any, abort_check=None) -> str | None:
+def _uia_click(ctrl: Any, abort_check=None, *, include_legacy=True) -> str | None:
     """Try UIA click-like patterns on ctrl; return the pattern name used or None."""
     if ctrl is None:
         return None
@@ -289,6 +293,8 @@ def _uia_click(ctrl: Any, abort_check=None) -> str | None:
         ("Legacy", "GetLegacyIAccessiblePattern", lambda p: p.DoDefaultAction()),
     )
     for label, getter, action in attempts:
+        if label == "Legacy" and not include_legacy:
+            continue
         try:
             fn = getattr(ctrl, getter, None)
             if fn is None:
@@ -303,6 +309,25 @@ def _uia_click(ctrl: Any, abort_check=None) -> str | None:
         action(pat)
         return label
     return None
+
+
+def click_bound_element(hwnd: int, element: Any, x: int, y: int, abort_check=None) -> str | None:
+    """Invoke an exact accessible control without relying on screen stacking.
+
+    None means no input was dispatched. An exception from a pattern action is
+    deliberately propagated: a message fallback could repeat an already delivered click.
+    """
+    if not IS_WINDOWS or element is None or not getattr(element, "runtime_id", ""):
+        return None
+    from .affinity import TargetUnavailable
+    from .uia import scoped_control
+
+    control = scoped_control(hwnd, element)
+    if control is None:
+        raise TargetUnavailable("O controle acessível mudou. Observe novamente.")
+    if not (element.rect[0] <= x < element.rect[2] and element.rect[1] <= y < element.rect[3]):
+        raise TargetUnavailable("O ponto não pertence ao controle acessível.")
+    return _uia_click(control, abort_check, include_legacy=False)
 
 
 def _uia_click_or_ancestor(ctrl: Any, abort_check=None) -> str | None:
@@ -580,6 +605,7 @@ def scroll_background(hwnd: int, x: int, y: int, dx: int, dy: int, *, abort_chec
 
 def drag_background(
     hwnd: int, x1: int, y1: int, x2: int, y2: int, abort_check=None, *, on_sample=None,
+    path=None, delay: float = 0.007,
 ) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "background requer Windows"
@@ -590,38 +616,67 @@ def drag_background(
         # Paint/WinUI content ignores synthetic mouse messages (SendMessage returns TRUE without
         # drawing). Do not claim success or silently switch to physical input.
         return False, "background: arrasto não suportado nesta janela (WinUI/Paint)"
+    if path is not None and (not path or len(path) > 4096 or path[0] != (x1, y1) or path[-1] != (x2, y2)):
+        return False, "background: trajetória inválida"
     target, lp1 = _mouse_target(hwnd, x1, y1)
     _, lp2 = _mouse_target(hwnd, x2, y2)
     if lp1 is None or lp2 is None:
         return False, "background: pontos do arrasto fora da janela alvo"
     timeout = 200 if _is_chromium_window(hwnd) else 120
+    receiver_valid = None
+    if path is not None:
+        # A continuous stroke stays on the control that received DOWN. Verify
+        # its identity before each sample (and release), even if the parent
+        # window still exists. Never send UP to a reused unrelated HWND.
+        import win32con
+        import win32gui
+
+        from .winapi import window_pid
+
+        receiver_pid = window_pid(target)
+
+        def receiver_valid():
+            return bool(receiver_pid and win32gui.IsWindow(target) and window_pid(target) == receiver_pid
+                        and win32gui.GetAncestor(target, win32con.GA_ROOT) == hwnd)
+
+        if not receiver_valid():
+            return False, "background: controle da trajetória indisponível"
     if on_sample is not None:
         on_sample((x1,y1))
     use_send = _sendmsg(target, WM_MOUSEMOVE, 0, lp1, timeout)
+    if path is not None and not use_send:
+        return False, "background: trajetória contínua não suportada"
     dispatch = _sendmsg if use_send else _post
     if not use_send and not _post(target, WM_MOUSEMOVE, 0, lp1):
         return False, "background: falha ao iniciar arrasto"
     if abort_check is not None and abort_check():
         return False, "background interrompido"
+    if receiver_valid is not None and not receiver_valid():
+        return False, "background: controle da trajetória mudou"
     last = lp1
     try:
         if not dispatch(target, WM_LBUTTONDOWN, MK_LBUTTON, lp1):
             raise RuntimeError("background: início do arrasto não confirmado")
         time.sleep(0.03)
-        steps = 14
-        for i in range(1, steps + 1):
+        moves = path[1:] if path is not None else (
+            (int(round(x1 + (x2 - x1) * i / 14)), int(round(y1 + (y2 - y1) * i / 14)))
+            for i in range(1, 15)
+        )
+        for ix, iy in moves:
             if abort_check is not None and abort_check():
                 return False, "background interrompido"
-            ix = int(round(x1 + (x2 - x1) * i / steps))
-            iy = int(round(y1 + (y2 - y1) * i / steps))
             if on_sample is not None:
                 on_sample((ix,iy))
+            if receiver_valid is not None and not receiver_valid():
+                raise RuntimeError("background: controle da trajetória mudou")
             lp = _client_lparam(target, ix, iy)
             if lp is None or not dispatch(target, WM_MOUSEMOVE, MK_LBUTTON, lp):
                 raise RuntimeError("background: arrasto parcial")
             last = lp
-            time.sleep(0.012)
+            time.sleep(delay if path is not None else 0.012)
     finally:
+        if receiver_valid is not None and not receiver_valid():
+            raise RuntimeError("background: controle do botão indisponível para liberação")
         if not dispatch(target, WM_LBUTTONUP, 0, last):
             raise RuntimeError("background: falha ao soltar botão")
     return True, "SendMessage drag" if use_send else "PostMessage drag"

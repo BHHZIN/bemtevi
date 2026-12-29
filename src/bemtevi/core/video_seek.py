@@ -180,7 +180,8 @@ def find_frame(
                 if not desktop.point_on_target(target.hwnd, l + x, t + y):
                     raise PermissionError
                 reading = time.perf_counter()
-                with workspace.window_pixels(target.hwnd, target.rect) as frame:
+                capture = getattr(desktop, "capture_pixels", None) or workspace.window_pixels
+                with capture(target.hwnd, target.rect) as frame:
                     if frame.size != obs.image_size:
                         raise PermissionError
                     patch = _sample(frame, region, sample_size)

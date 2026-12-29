@@ -2,6 +2,12 @@
 
 These records cover different releases and methods. The [comparison protocol](comparison-protocol.md) defines future official comparisons.
 
+## Interpreting the Hermes computer-use drawing benchmark
+
+The [Hermes Agent program execution comparison](https://github.com/NousResearch/hermes-agent/pull/173479) reports a reference cat task in Excalidraw on a private Linux X11 display, GPT-6.3 Astra low, with 15 editable vector objects checked after reopening. The reported time moved from 337.3 s to 132.1 s with grouped execution and 18 model calls in both builds. This is a single trial per build, with different application, model and input backend from Bemtevi's Windows raster illustration trials. The report does not include a pixel-similarity score for the cat. A later prototype and follow-up timing used different revisions.
+
+Hermes' [computer-use program worker](https://github.com/NousResearch/hermes-agent/blob/main/tools/computer_use/program_worker.py) runs a bounded QuickJS notebook to calculate geometry, retain local variables and enqueue UI primitives. Its [program execution and documentation](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/features/computer-use.md) describe bounded grouped actions, refreshes and local conditions. The public benchmark reports drawing through the application UI, with no direct document import. The primary transferable hypothesis is local grouping and computation of model-proposed geometry through the same guarded input surface, measured on an identical application, reference, model, effort and time budget. A model-independent speed comparison or a raster fidelity claim would require a separate paired evaluation.
+
 - [Daily Windows tasks](daily-windows.md), [autonomous Terra tasks](terra-windows.md) and [background input/drawing](paint-comparison.md).
 - Native WGC experiment on December 23, 2026 (25 measurements each, 1920×1080 to 1280×720 JPEG): GDI p50/p95 19.19/20.39 ms, WGC 8.37/9.04 ms. Round-trip median 23.98 vs 13.25 ms. WGC depends on compositor and D3D11 support. Raw data in benchmarks/2026-12-23-native-wgc-gdi.json.
 - [Hermes CU task mirror](hermes-bench.md) recorded one Paint completion, eight rubric criteria, 118.52 seconds and 20 model calls.
@@ -41,9 +47,7 @@ lazy `GetCurrentPropertyValue`). The UIA pair above is **not** like-for-like: di
 | 30 fps | 960 × 540 | 66 | **29.9 fps** (60 frames in 2.01 s) | 28.4 / 36.6 ms |
 | 15 fps | 1280 × 720 | 72 | **15.0 fps** (30 frames in 2.01 s) | 35.6 / 45.4 ms |
 
-The Live engine does **not** send 30 frames/s to the model. Local capture runs at up to 30 fps; upstream pacing is
-adaptive and provider-capped (idle keyframes + motion bursts, `max_video_fps`: Gemini 2, Qwen 2, OpenAI Realtime 0
-in this adapter; the offline `fake:` backend accepts up to 30 fps so tests can exercise the stream).
+These are local native-capture measurements. The MCP host receives fresh observations in ordinary tool responses.
 
 ### Real Dive task (planner loop, `opencode-go:deepseek-v4.1-flash`, mode auto, native core)
 

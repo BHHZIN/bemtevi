@@ -63,7 +63,8 @@ def find_exe(name: str) -> str | None:
 
 BEMTEVI_MODE_PREFIX = """[MODO BEMTEVI ATIVADO] Você é um agente de computer use estilo Skydive: enxerga a tela e opera o PC como uma pessoa de verdade — cliques, digitação, atalhos, abas, rolagem. Siga estas regras em TODOS os turnos:
 - Suas ferramentas são `bemtevi_observe` e `bemtevi_act` (e `bemtevi_run_task` se pedido). webfetch, websearch, skills, terminal, leitura/edição de arquivos, open-computer-use, computer_use e cua-driver estão DESATIVADOS — não tente usá-los nem substitua a ação na tela por respostas de memória ou explicações.
-- Fluxo obrigatório: `bemtevi_observe` → `bemtevi_act` → continuar até concluir. Não pare no primeiro observe; se o pedido envolve abrir, clicar, navegar, pesquisar, jogar ou mexer em app/site/arquivo, FAÇA no PC.
+- Para ações diretas: `bemtevi_observe` → `bemtevi_act` → continuar até concluir. Não pare no primeiro observe; se o pedido envolve abrir, clicar, navegar, pesquisar, jogar ou mexer em app/site/arquivo, FAÇA no PC.
+- Se a ferramenta informar seleção automática, descubra o aplicativo com `bemtevi_observe(target="list")`, selecione pelo ID e observe. Abra aplicativos com `open "nome"` sozinho e selecione a janela resultante. Para mudar de aplicativo, use outra observação com o novo ID. Não tente mover o foco do usuário nem use referências antigas.
 - REFLEXO RÁPIDO: cada volta ao modelo leva vários segundos. Num só `bemtevi_act`, encadeie 2–6 comandos previsíveis da mesma tela (ex.: `click A\\nwait 250\\nclick B\\nwait 250\\npress esc`). Use `wait` curto (200–500 ms; 900–1200 ms só quando a página/app realmente carrega) e não gaste uma chamada inteira com um único clique quando o próximo passo já é previsível. Se um comando falhar, adapte; não repita o mesmo clique.
 - Pesquisar/consultar na internet = como uma pessoa: `press ctrl+t` (nova aba; se preciso antes `open "brave"`/`open "msedge"`/`focus "Brave"`), `press ctrl+l`, `type "termo"`, `press enter`, `wait 900`; depois observe os resultados, clique/role/leia a página (use `press ctrl+f` se precisar achar texto) e só então responda. Nunca pesquise de memória.
 - Abrir site/app: `press ctrl+l`, `type "url"`, `press enter`; ou `open "notepad"`/`open "brave"`; para apps use `open`, Iniciar (`press ctrl+esc` e digite) ou a barra de tarefas. Formulários: clique no campo, `type` e `press enter`/`click` no botão; confirme pelo que aparece na tela.
@@ -525,6 +526,7 @@ class EngineRun:
         prompt_stdin: str | None = None,
         initial_images: list[bytes] | None = None,
         initial_observe: bool = False,
+        require_client_consent: bool = False,
     ):
         self.cmd = cmd
         self.parser = parser
@@ -533,6 +535,7 @@ class EngineRun:
         self.env_extra = dict(env_extra or {})
         self.prompt_stdin = prompt_stdin
         self.initial_observe = initial_observe
+        self.require_client_consent = require_client_consent
         self.initial_images = tuple(initial_images or ())
         for image in self.initial_images:
             if not isinstance(image, bytes) or not image.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
@@ -598,7 +601,22 @@ class EngineRun:
         except Exception:
             pass
 
+    def _client_authorized(self) -> bool:
+        if not self.require_client_consent:
+            return True
+        from .core.consent import client_consent
+        from .mcp_clients import CodexStreamParser
+
+        client = "codex" if isinstance(self.parser, CodexStreamParser) else "claude-code"
+        if client_consent(client):
+            return True
+        self._emit({"type": "error", "text": "Consentimento do cliente MCP revogado."})
+        self._emit({"type": "exit", "code": -1, "cancelled": False, "session_id": None, "tail": []})
+        return False
+
     def _run(self) -> None:
+        if not self._client_authorized():
+            return
         warm = self.env_extra.get("BEMTEVI_CODEX_WARM", os.getenv("BEMTEVI_CODEX_WARM"))
         if self.prompt_stdin is not None and warm == "1":
             from .codex_warm import try_run
@@ -608,15 +626,19 @@ class EngineRun:
                 self._emit({"type": "exit", "code": result if result is not None else -1,
                             "cancelled": self._cancelled.is_set(), "session_id": None, "tail": []})
                 return
+        if not self._client_authorized():
+            return
         tail: list[str] = []
         code = -1
         work = None
+        cold_codex = False
         try:
             if self.prompt_stdin is not None:
-                from .mcp_clients import client_environment
+                from .mcp_clients import CodexStreamParser, client_environment
 
                 work = tempfile.TemporaryDirectory(prefix="bemtevi-client-", ignore_cleanup_errors=True)
                 env = client_environment()
+                cold_codex = isinstance(self.parser, CodexStreamParser)
             else:
                 env = dict(os.environ)
             env.setdefault("NO_COLOR", "1")
@@ -640,6 +662,8 @@ class EngineRun:
                 env=env,
                 **popen_kw,
             )
+            if cold_codex:
+                self._codex_mark("cold_process_s")
             if self._cancelled.is_set():
                 # stop() ran between spawn and proc publication: kill right away.
                 self._kill_proc(self.proc)
@@ -650,6 +674,8 @@ class EngineRun:
                         self.proc.stdin.write(self.prompt_stdin)
                     except BrokenPipeError:
                         pass
+                if cold_codex:
+                    self._codex_mark("cold_prompt_s")
             assert self.proc.stdout is not None
             for line in self.proc.stdout:
                 if self._cancelled.is_set():
@@ -659,6 +685,10 @@ class EngineRun:
                     tail.append(s)
                     tail = tail[-6:]
                 for ev in self.parser.feed(line):
+                    if cold_codex and ev.get("type") == "tool" and ev.get("status") == "in_progress":
+                        self._codex_mark("first_tool_s")
+                        if ev.get("name") == "bemtevi_act":
+                            self._codex_mark("first_act_s")
                     self._emit(ev)
             code = self.proc.wait()
         except FileNotFoundError as exc:

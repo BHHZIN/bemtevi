@@ -123,6 +123,9 @@ class WindowsDesktop(BaseDesktop):
     # This is deliberately independent of the executor's fallback settings.
     shared_input_locked = True
     window_capture_only = False
+    session_target = None
+    session_input_guard = None
+    session_input_still_safe = None
 
     def __init__(self, *, max_width: int = DEFAULT_MAX_WIDTH, max_elements: int = 120, quality: int = 72, cursor: bool = True):
         if not IS_WINDOWS:
@@ -180,6 +183,13 @@ class WindowsDesktop(BaseDesktop):
         max_elements: int | None = None,
         target_hwnd: int | None = None,
     ) -> Observation:
+        if self.session_input_guard:
+            self.session_input_guard()
+            if self.session_target:
+                hwnd, _pid = self.session_target
+                if target_hwnd and target_hwnd != hwnd:
+                    raise TargetUnavailable("The isolated input session is bound to another window.")
+                target_hwnd, private = hwnd, True
         enable_dpi_awareness()
         mw = int(max_width or self.max_width)
         me = int(max_elements or self.max_elements)
@@ -315,6 +325,10 @@ class WindowsDesktop(BaseDesktop):
         if not IS_WINDOWS or self.shared_input_locked:
             return False
         try:
+            if self.session_input_guard:
+                self.session_input_guard()
+                if self.session_target and not self.point_on_target(self.session_target[0], x, y):
+                    return False
             import ctypes
 
             return bool(ctypes.windll.user32.SetCursorPos(int(x), int(y)))
@@ -343,6 +357,8 @@ class WindowsDesktop(BaseDesktop):
         """Run a pointer/keyboard action with the floating popup click-through, then restore it."""
         if self.shared_input_locked:
             raise PermissionError("Mouse e teclado físicos bloqueados nesta sessão.")
+        if self.session_input_guard:
+            self.session_input_guard()
         try:
             windows.set_popup_clickthrough(True)
         except Exception:
@@ -364,9 +380,27 @@ class WindowsDesktop(BaseDesktop):
         )
 
     def drag(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 320, abort_check=None) -> bool:
+        if self.session_target:
+            return self.stroke(self.session_target[0], [(x1, y1), (x2, y2)], abort_check)[0]
         return self._with_passthrough(
             lambda: act.drag_at(int(x1), int(y1), int(x2), int(y2), duration_ms=int(duration_ms), abort_check=abort_check)
         )
+
+    def stroke(self, hwnd, points, abort_check=None):
+        if not self.session_input_guard or not self.session_target or self.session_target[0] != hwnd:
+            return False, "Continuous physical paths require an exact authorized isolated input session."
+        from .workspace import stroke_points
+
+        path = stroke_points(points)
+
+        def check(point):
+            if (abort_check and abort_check()) or not self.session_input_still_safe():
+                raise InterruptedError("Isolated input interrupted")
+            if not self.point_on_target(hwnd, *point):
+                raise TargetUnavailable("Stroke point left the bound window.")
+
+        ok = self._with_passthrough(lambda: act.stroke_path(path, check=check))
+        return ok, "Isolated-session path delivered"
 
     def scroll(self, x: int, y: int, dx: int = 0, dy: int = 0) -> None:
         return self._with_passthrough(lambda: act.scroll_at(int(x), int(y), int(dx), int(dy)))
@@ -391,11 +425,19 @@ class WindowsDesktop(BaseDesktop):
     def focus_hwnd(self, hwnd: int) -> bool:
         if self.shared_input_locked:
             return False
+        if self.session_input_guard:
+            self.session_input_guard()
+            if self.session_target and self.session_target[0] != hwnd:
+                return False
         return windows.bring_to_front(int(hwnd))
 
     def restore_foreground(self, hwnd: int) -> bool:
         if self.shared_input_locked:
             return False
+        if self.session_input_guard:
+            self.session_input_guard()
+            if self.session_target and self.session_target[0] != hwnd:
+                return False
         return windows.restore_foreground(int(hwnd))
 
     # -- background mode: UIA patterns + window messages, cursor stays where the human left it -----
@@ -432,6 +474,10 @@ class WindowsDesktop(BaseDesktop):
     def open(self, target: str) -> tuple[bool, str]:
         if self.shared_input_locked:
             return False, "Abrir outro aplicativo pode tomar o foco. Selecione uma janela existente."
+        if self.session_input_guard:
+            self.session_input_guard()
+            if self.session_target:
+                return False, "The isolated input session is bound to one exact window."
         return windows.open_target(target)
 
     def list_windows(self, limit: int = 20) -> list[WindowInfo]:

@@ -19,10 +19,13 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from PIL import Image
 
 IS_WINDOWS = sys.platform == "win32"
 EXE_NAME = "bemtevi-core.exe" if IS_WINDOWS else "bemtevi-core"
@@ -57,6 +60,34 @@ class CaptureFrame:
     @property
     def size(self) -> tuple[int, int]:
         return (self.width, self.height)
+
+
+def _window_capture_target(hwnd: int, pid: int, rect: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Validate the caller's exact, already authorized local window identity."""
+    from .affinity import TargetUnavailable
+    from .privacy import check_hwnd
+
+    if (type(hwnd) is not int or not 0 < hwnd < 2**63 or type(pid) is not int or not 0 < pid < 2**32
+            or not isinstance(rect, (tuple, list)) or len(rect) != 4
+            or any(type(value) is not int or not -2**31 <= value < 2**31 for value in rect)):
+        raise NativeCaptureError("invalid exact window capture target")
+    l, t, r, b = rect
+    w, h = r - l, b - t
+    if not (0 < w <= 16384 and 0 < h <= 16384 and w * h <= 25_000_000):
+        raise NativeCaptureError("invalid window capture geometry")
+    if not IS_WINDOWS:
+        raise NativeUnavailable("window capture requires Windows")
+    try:
+        import win32gui
+
+        if (check_hwnd(hwnd) != pid or tuple(win32gui.GetWindowRect(hwnd)) != tuple(rect)
+                or not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd)):
+            raise TargetUnavailable("A janela vinculada mudou antes ou durante a captura.")
+    except TargetUnavailable:
+        raise
+    except Exception as exc:
+        raise TargetUnavailable("Não foi possível validar a janela vinculada para captura.") from exc
+    return w, h
 
 
 def native_mode() -> str:
@@ -108,6 +139,8 @@ class NativeCore:
         self._id = 0
         self._listeners: list[Callable[[dict[str, Any], bytes], None]] = []
         self._listeners_lock = threading.Lock()
+        self._window_capture_lock = threading.Lock()
+        self._window_failure: tuple[tuple, float] | None = None
         self._reader: threading.Thread | None = None
         self._alive = False
         self._closed = False
@@ -400,6 +433,95 @@ class NativeCore:
             capture=(int(cap[0]), int(cap[1]), int(cap[2]), int(cap[3])),
         )
 
+    def capture_window(self, hwnd: int, pid: int, rect: tuple[int, int, int, int], *, timeout: float = 2.0) -> Image.Image:
+        """Return a lossless RGB WGC frame of an exact approved window, no monitor fallback.
+
+        A failed or quiet capture briefly cools down this exact target. The
+        caller can use its independently guarded PrintWindow route immediately.
+        Identity or privacy changes raise TargetUnavailable and must stop capture.
+        """
+        from .affinity import TargetUnavailable
+
+        try:
+            width, height = _window_capture_target(hwnd, pid, rect)
+        except TargetUnavailable:
+            self.release_window_capture(hwnd, pid)
+            raise
+        target = (hwnd, pid, tuple(rect))
+        if not self._window_capture_lock.acquire(blocking=False):
+            raise NativeCaptureError("native window capture is busy")
+        try:
+            if self._window_failure and self._window_failure[0] == target and time.monotonic() < self._window_failure[1]:
+                raise NativeCaptureError("native window capture cooling down")
+            try:
+                try:
+                    response = self.request("capture_window", timeout=timeout, hwnd=hwnd, pid=pid, rect=list(rect))
+                except NativeUnavailable:
+                    raise
+                except TimeoutError as exc:
+                    raise NativeCaptureTimeout("native window capture timed out") from exc
+                except RuntimeError as exc:
+                    raise NativeCaptureError(str(exc)) from exc
+                finally:
+                    # Never return a captured frame for a replaced/moved or
+                    # now-protected target, even when the native request failed.
+                    _window_capture_target(hwnd, pid, rect)
+
+                blob = response.get("_blob")
+                if (response.get("ok") is not True or response.get("backend") != "wgc_window"
+                        or response.get("format") != "bgra8" or response.get("hwnd") != hwnd
+                        or response.get("pid") != pid or response.get("rect") != list(rect)
+                        or response.get("image_w") != width or response.get("image_h") != height
+                        or response.get("blob") != width * height * 4 or not isinstance(blob, bytes)
+                        or len(blob) != width * height * 4
+                        or any(type(response.get(key)) is not int for key in ("hwnd", "pid", "image_w", "image_h", "blob"))
+                        or any(type(value) is not int for value in response["rect"])):
+                    raise NativeCaptureError("invalid native window capture response")
+                try:
+                    with Image.frombytes("RGBA", (width, height), blob, "raw", "BGRA") as rgba:
+                        # Transparent pixels and invisible frame borders remain
+                        # black; they must not expose arbitrary color data.
+                        image = Image.new("RGB", rgba.size)
+                        with rgba.getchannel("A") as alpha:
+                            image.paste(rgba, mask=alpha)
+                    if not image.getbbox():
+                        image.close()
+                        raise NativeCaptureError("native window returned a blank frame")
+                except (OSError, ValueError) as exc:
+                    raise NativeCaptureError("could not decode native window pixels") from exc
+                # The target could change while decoding a large raw frame.
+                try:
+                    _window_capture_target(hwnd, pid, rect)
+                except Exception:
+                    image.close()
+                    raise
+                self._window_failure = None
+                return image
+            except (NativeCaptureError, NativeUnavailable) as exc:
+                # A quiet WGC session can recover on the next UI change. An
+                # unsupported target/old native executable needs a longer pause.
+                delay = 0.4 if "no newly rendered frame" in str(exc) else 3.0
+                self._window_failure = (target, time.monotonic() + delay)
+                raise
+            except TargetUnavailable:
+                try:
+                    self.request("release_window_capture", timeout=0.5, hwnd=hwnd, pid=pid)
+                except (NativeUnavailable, RuntimeError, TimeoutError):
+                    pass
+                raise
+        finally:
+            self._window_capture_lock.release()
+
+    def release_window_capture(self, hwnd: int, pid: int) -> None:
+        """Close the exact cached capture pool without starting a new sidecar."""
+        with self._window_capture_lock:
+            if self._window_failure and self._window_failure[0][:2] == (hwnd, pid):
+                self._window_failure = None
+            try:
+                self.request("release_window_capture", timeout=0.5, hwnd=int(hwnd), pid=int(pid))
+            except (NativeUnavailable, RuntimeError, TimeoutError):
+                pass
+
     def uia(self, hwnd: int, *, max_elements: int = 140, budget_ms: int = 1100, max_depth: int = 8) -> list[dict[str, Any]]:
         res = self.request(
             "uia", timeout=max(3.0, budget_ms / 1000.0 + 2.0), hwnd=int(hwnd),
@@ -484,6 +606,20 @@ def capture_frame(monitor, crop=None, **kwargs) -> CaptureFrame:
     return core.capture_frame(monitor, crop, **kwargs)
 
 
+def capture_window(hwnd: int, pid: int, rect: tuple[int, int, int, int], *, timeout: float = 2.0) -> Image.Image:
+    """Capture a previously authorized exact HWND/PID (raises on unavailable native capture)."""
+    core = get_native()
+    if core is None:
+        raise NativeUnavailable("bemtevi-core indisponível")
+    return core.capture_window(hwnd, pid, rect, timeout=timeout)
+
+
+def release_window_capture(hwnd: int, pid: int) -> None:
+    core = _INSTANCE
+    if core is not None:
+        core.release_window_capture(hwnd, pid)
+
+
 def reset_native_for_tests(close: bool = True) -> None:
     """Drop the cached core so tests can switch BEMTEVI_NATIVE / BEMTEVI_CORE between cases."""
     global _INSTANCE, _DISABLED_REASON, _TRIED
@@ -536,5 +672,5 @@ atexit.register(atexit_close)
 
 __all__ = [
     "CaptureFrame", "NativeCaptureError", "NativeCaptureTimeout", "NativeCore", "NativeUnavailable",
-    "capture_frame", "find_core", "get_native", "native_mode", "native_status", "reset_native_for_tests",
+    "capture_frame", "capture_window", "release_window_capture", "find_core", "get_native", "native_mode", "native_status", "reset_native_for_tests",
 ]

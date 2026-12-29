@@ -110,7 +110,6 @@ _STRINGS: dict[str, dict[str, str]] = {
     "model.key_saved": {"pt": "chave salva com criptografia do Windows (DPAPI)", "en": "key stored with Windows encryption (DPAPI)", "es": "clave guardada con cifrado de Windows (DPAPI)"},
     "model.key_env": {"pt": "variável de ambiente detectada", "en": "environment variable detected", "es": "variable de entorno detectada"},
     "model.key_missing": {"pt": "sem chave ainda — cole acima ou defina a variável", "en": "no key yet — paste above or set the variable", "es": "sin clave aún — pégala arriba o define la variable"},
-    "model.realtime": {"pt": "Modelo realtime (motor Live, opcional)", "en": "Realtime model (Live engine, optional)", "es": "Modelo realtime (motor Live, opcional)"},
     "safety.head": {"pt": "Segurança, privacidade e aparência", "en": "Safety, privacy and appearance", "es": "Seguridad, privacidad y apariencia"},
     "safety.mode": {"pt": "Modo de segurança padrão", "en": "Default safety mode", "es": "Modo de seguridad predeterminado"},
     "safety.consent": {"pt": "Autorizo enviar tela/texto ao provedor escolhido (consentimento)", "en": "I allow screen/text to be sent to the chosen provider (consent)", "es": "Autorizo enviar pantalla/texto al proveedor elegido (consentimiento)"},

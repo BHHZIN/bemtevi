@@ -12,9 +12,11 @@ from . import windows
 from .touch import TouchInterrupted
 from .winapi import window_pid
 
+_DIALOG_ROLES = {"ButtonControl", "MenuItemControl", "SplitButtonControl", "HyperlinkControl"}
+
 
 def opens_dialog(role, name):
-    if role not in {"ButtonControl", "MenuItemControl", "SplitButtonControl", "HyperlinkControl"}:
+    if role not in _DIALOG_ROLES:
         return False
     label = name.partition("\t")[0].replace("&", "").strip().casefold()
     return label.endswith(("…", "...")) or label in {
@@ -62,6 +64,32 @@ def dialog_trigger(kind, args, obs):
 def live_dialog_button(point, pid):
     """Check a WinUI button even if its icon was beyond the snapshot limit."""
     try:
+        # Cache only metadata for each fresh element. WinUI can otherwise make
+        # several cross-process UIA requests per ancestor for every canvas tap.
+        import uiautomation as auto
+        from uiautomation.uiautomation import _AutomationClient
+
+        client = _AutomationClient.instance()
+        request = client.IUIAutomation.CreateCacheRequest()
+        for prop in (30002, 30003):  # ProcessId, ControlType
+            request.AddProperty(prop)
+        element = client.IUIAutomation.ElementFromPointBuildCache(wintypes.POINT(*point), request)
+        for _ in range(5):
+            if not element or int(element.GetCachedPropertyValue(30002)) != pid:
+                break
+            role = auto.ControlTypeNames.get(element.GetCachedPropertyValue(30003), "")
+            if role in {"WindowControl", "DocumentControl", "EditControl"}:
+                break
+            if role in _DIALOG_ROLES and opens_dialog(role, element.CurrentName or ""):
+                return True
+            element = client.ViewWalker.GetParentElementBuildCache(element, request)
+        return False
+    except InterruptedError:
+        raise
+    except Exception:
+        # A provider may refuse BuildCache, so keep the existing live walk.
+        pass
+    try:
         import uiautomation as auto
 
         control = auto.ControlFromPoint(*point)
@@ -71,9 +99,11 @@ def live_dialog_button(point, pid):
             role = control.ControlTypeName
             if role in {"WindowControl", "DocumentControl", "EditControl"}:
                 break
-            if opens_dialog(role, control.Name or ""):
+            if role in _DIALOG_ROLES and opens_dialog(role, control.Name or ""):
                 return True
             control = control.GetParentControl()
+    except InterruptedError:
+        raise
     except Exception:
         # Custom-drawn surfaces may expose no UIA control. The WinEvent
         # listener and the per-sample window guard remain active.

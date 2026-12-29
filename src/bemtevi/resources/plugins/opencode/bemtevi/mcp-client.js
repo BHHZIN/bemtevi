@@ -138,7 +138,7 @@ export class BemteviMcp {
         {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "opencode-bemtevi", version: "0.24.0-rc.14" },
+          clientInfo: { name: "opencode-bemtevi", version: "0.24.0-rc.15.7" },
         },
         30000,
       )

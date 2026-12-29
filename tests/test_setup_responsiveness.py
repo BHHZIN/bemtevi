@@ -95,6 +95,35 @@ def test_provider_reselection_and_typing_reuse_existing_controls(metadata, monke
         set_language("pt")
 
 
+def test_catalog_response_cannot_overwrite_a_draft_or_another_provider(metadata, tk_display, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    def load(_cfg, pid, _key):
+        if pid == "codex":
+            entered.set()
+            release.wait(5)
+            return ["late"]
+        return ["first", "second"]
+
+    monkeypatch.setattr(onboard, "catalog_ids", load)
+    app = onboard.SetupApp(mode="settings", config=Config())
+    try:
+        app._select_preset("codex")
+        _until(app, entered.is_set)
+        app._select_preset("claude-code")
+        app.model_var.set("my-draft")
+        release.set()
+        _until(app, lambda: "second" in app.model_picker.cget("values"))
+        assert "late" not in app.model_picker.cget("values")
+        assert app.model_var.get() == "my-draft"
+        app.model_picker.current(1)
+        assert app._chosen_planner() == "claude-code:second"
+    finally:
+        release.set()
+        app._close()
+        set_language("pt")
+
+
 def test_setup_reflows_provider_cards_without_losing_draft(metadata, tk_display):
     app = onboard.SetupApp(mode="settings", config=Config({"ui": {"language": "en"}}))
     try:

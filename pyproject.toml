@@ -1,6 +1,6 @@
 [project]
 name = "bemtevi"
-version = "0.24.0rc14"
+version = "0.24.0rc15.post7"
 description = "Windows desktop control for Codex, Hermes and other MCP clients, with a visual pointer and per-window queues."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -30,6 +30,8 @@ dependencies = [
     "PyYAML>=6.0",
     "mss>=9.0",
     "Pillow>=10.0",
+    "websocket-client>=1.8,<2",
+    "quickjs-ng==0.18.0.2",
     "vtracer==1.1.0",
     "resvg-py==0.6.0",
     "pywin32>=306; sys_platform == 'win32'",
@@ -43,15 +45,13 @@ Issues = "https://github.com/BHHZIN/bemtevi/issues"
 Changelog = "https://github.com/BHHZIN/bemtevi/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-live = [
+audio = [
     "sounddevice>=0.4.6",
-    "websockets>=13",
 ]
 voice = [
     "sounddevice>=0.4.6",
     "numpy>=1.26",
     "faster-whisper>=1.0",
-    "websockets>=13",
 ]
 macos = [
     # Native macOS backend (window/input APIs). Markers keep `--all-extras` installable on Windows.
@@ -62,7 +62,6 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.6",
     "numpy>=1.26",
-    "websockets>=13",
 ]
 
 [project.scripts]

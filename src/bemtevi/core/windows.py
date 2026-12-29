@@ -252,7 +252,10 @@ def window_alive(hwnd: int) -> bool:
         if window_pid(h) in own_ui_pids():
             return False
         l, t, r, b = win32gui.GetWindowRect(h)
-        if r - l < 80 or b - t < 60:
+        tray = win32gui.GetClassName(h) in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd")
+        if tray and current_process(window_pid(h)).casefold() != "explorer.exe":
+            return False
+        if r - l < (24 if tray else 80) or b - t < (24 if tray else 60):
             return False
         return not _is_cloaked(h)
     except Exception:

@@ -1,4 +1,4 @@
-"""Build an offline NSIS installer from a wheel and the locked base + Live environment.
+"""Build an offline NSIS installer from a wheel and the locked base + audio environment.
 
 Build on Windows x64 using uv and makensis. All staging is private to dist/.
 """
@@ -36,7 +36,7 @@ def stage(wheel, workspace):
     req = workspace / "base.txt"
     run("uv", "venv", "--relocatable", "--python", runtime / "python.exe", env)
     # uv's generated header contains the absolute output path of this build.
-    run("uv", "export", "--quiet", "--locked", "--no-dev", "--extra", "live",
+    run("uv", "export", "--quiet", "--locked", "--no-dev", "--extra", "audio",
         "--no-header", "--no-emit-project", "-o", req)
     pip = ["uv", "pip", "install", "--python", python, "--link-mode", "copy"]
     run(*pip, "--require-hashes", "--only-binary", ":all:", "-r", req)
@@ -65,7 +65,6 @@ def stage(wheel, workspace):
     shutil.copy2(req, app / "requirements.lock")
     run(app / "python.exe", "-B", "-c", (
         "import tkinter, win32api, uiautomation, mcp, bemtevi, pathlib, sys;"
-        "from websockets.sync.client import connect;"
         "from sounddevice import RawInputStream, RawOutputStream;"
         "from bemtevi.bar_ui import app_icon;"
         "from bemtevi.integrations import bundled_launcher;"

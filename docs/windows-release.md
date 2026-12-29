@@ -1,13 +1,13 @@
 # Install and validate Bemtevi
 
-RC14 is the unsigned Windows x64 preview. [Download it from GitHub Releases](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc14) or follow the [source instructions](../README.md#try-it-without-an-api-key).
+RC15.7 is the unsigned Windows x64 preview. [Download it from GitHub Releases](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc15.post7) or follow the [source instructions](../README.md#try-it-without-an-api-key).
 
 ## Verify the download
 
 Download the executable and SHA256SUMS.txt from the same release. Open PowerShell in the download directory.
 
 ```powershell
-$file = 'bemtevi-0.24.0rc14-windows-x64.exe'
+$file = 'bemtevi-0.24.0rc15.post7-windows-x64.exe'
 $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $expected = Get-Content -LiteralPath .\SHA256SUMS.txt | Where-Object {
     $_ -match ('^[a-fA-F0-9]{64}\s+\*?' + [regex]::Escape($file) + '$')
@@ -24,7 +24,7 @@ The digest verifies integrity against the matching manifest. Verify the source o
 
 ## Windows quick start
 
-Run the installer. It bundles Python 3.12, Tk, Rust core 0.10.0 and Live audio and WebSocket dependencies. It installs offline per user at `%LOCALAPPDATA%\Programs\bemtevi\app` and leaves PATH unchanged. The Start menu contains shortcuts to the app, setup, history, Codex and Claude sessions. The latter two require their respective CLIs. In the setup wizard select English if the interface opens in another language, then try the keyless demo (simulated desktop). Configure only needed integrations.
+Run the installer. It bundles Python 3.12, Tk, Rust core 0.10.0 and audio dependencies. It installs offline per user at `%LOCALAPPDATA%\Programs\bemtevi\app` and leaves PATH unchanged. The Start menu contains shortcuts to the app, setup, history, Codex and Claude sessions. The latter two require their respective CLIs. In the setup wizard select English if the interface opens in another language, then try the keyless demo (simulated desktop). Configure only needed integrations.
 
 Enable the Hermes native plugin from Integrations and restart Hermes. It starts a stdio MCP server. The installer prepares import caches. Hermes allows up to 90 seconds for initial negotiation. Action deadlines are separate.
 
@@ -45,10 +45,10 @@ uv sync --locked --extra dev --extra voice
 .\scripts\build-native.ps1
 uv run --no-sync ruff check src tests evals scripts
 uv run --no-sync pytest
-uv build --out-dir dist/rc14
-uv run --no-sync python scripts/check_release.py dist/rc14
-uv run --no-sync python scripts/build_windows.py --out dist/rc14 --makensis (Get-Command makensis.exe).Source
-uv run --no-sync python scripts/verify_windows.py dist/rc14/bemtevi-0.24.0rc14-windows-x64.exe --slow-start
+uv build --out-dir dist/rc15-7
+uv run --no-sync python scripts/check_release.py dist/rc15-7
+uv run --no-sync python scripts/build_windows.py --out dist/rc15-7 --makensis (Get-Command makensis.exe).Source
+uv run --no-sync python scripts/verify_windows.py dist/rc15-7/bemtevi-0.24.0rc15.post7-windows-x64.exe --slow-start
 ```
 
 The verifier uses a temporary path with spaces and accented characters. It checks MCP, refusal to overwrite an occupied installation, busy uninstall, reinstallation and preservation of unrelated files. The slow-start case delays response reads by 31 seconds with three concurrent callers. Portable mode omits registration and shortcuts. Add --hermes to check the installed plugin manifest.

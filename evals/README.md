@@ -24,6 +24,10 @@ Use a new output folder, installed CLIs, signed-in Codex, .NET Framework C# comp
 
 ## MCP transport and native integrations
 
+Measure the synthetic agent queue and journal on a chosen filesystem with `uv run --no-sync python evals/agent_hub_bench.py --baseline PATH_TO_RC14_AGENT_HUB_PY --directory dist --out dist/agent-queue.json`. The benchmark alternates baseline and current code and checks target ownership and generation between three actions. It records time from construction through registration and the first observed generation separately from subsequent batch times. Use multiple rounds for startup measurements, since each round opens a fresh database. This probe covers local coordination overhead without injecting input or calling a model.
+
+Compare synchronous and continuous local MCP capture with `uv run --no-sync python evals/mcp_perception_bench.py --trials 20 --out dist/mcp-perception.json`. Synthetic captures verify that the returned frame contains the simulated action's newly changed pixels. The benchmark measures local capture and metadata overlap, not model inference or provider video throughput.
+
 ```powershell
 uv run --no-sync python evals/mcp_transport_bench.py --trials 10 --out out/stdio.json
 uv run --no-sync python evals/verify_hosts.py hermes
@@ -31,7 +35,7 @@ uv run --no-sync python evals/verify_hosts.py opencode
 uv run --no-sync python evals/verify_hosts.py claude
 ```
 
-The transport test uses a real MCP server, bridge and fixed synthetic JPEG. It measures serialized response bytes and local latency. Host checks use disposable profiles, a loopback planner and fake desktop. Installed CLIs are required. No paid inference or competitive pilot is needed.
+The transport test uses a real MCP server, bridge and fixed synthetic JPEG. It measures serialized response bytes and local latency. Host checks use disposable profiles, a loopback planner and fake desktop. The Hermes check starts with the plugin enabled in its temporary profile to keep package downloads out of the routing test. It does not test first-time activation. Installed CLIs are required. No paid inference or competitive pilot is needed.
 
 ## Model drawing
 
@@ -41,6 +45,40 @@ uv run --no-sync python evals/draw_mcp.py --replay --out out/terra-01
 ```
 
 Draw uses the signed-in Terra model on a synthetic canvas. Replay uses recorded strokes, checks final pixels and generates an accelerated local video. Use a fresh output path for each drawing. For historical real-app and assisted drawing checks see [paint comparison](../docs/paint-comparison.md).
+
+### Assisted Paint workflow checks
+
+```powershell
+uv run --no-sync python evals/paint_workflow_bench.py --trials 10 --out dist/paint-workflow.json
+```
+
+The offline benchmark uses the native Paint adapter's serial and grouped orchestration against the same fictional geometric figure on an in-memory test double. It reports per-region coverage (including individual skin-colored regions), output pixel hashes, observations, tool changes, palette checks, contacts, pointer points and local compute time. It opens no editor, injects no desktop input and uses no model. The grouped strategy combines adjacent disjoint shapes of the same color, retaining the order of overlapping layers. The test verifies that the grouped output has the same pixels and coverage as the serial one. These counts and local computations do not establish autonomous Paint or Hermes completion time.
+
+## Browser game benchmark
+
+```powershell
+uv run --no-sync python evals/browser_game_bench.py --out dist/grid-quest-01 --scenario both
+uv run --no-sync python evals/browser_game_bench.py --out dist/pulse-targets-01 --scenario reflex --timeout 90
+uv run --no-sync python evals/browser_game_bench.py --out dist/tile-replica-01 --scenario replica
+uv run --no-sync python evals/reflex_condition_bench.py --out dist/reflex-local-01
+uv run --no-sync python evals/pokelegacy_bench.py --out dist/pokelegacy-trial --timeout 260
+uv run --no-sync python evals/piano_bench.py --out dist/piano-01 --timeout 150
+```
+
+Grid Quest is an original offline maze game with a route scenario and a turn-based moving patrol scenario. Each actual Codex run receives the game through the ordinary Bemtevi observe and act tools in a disposable Edge window on a separate, non-input Win32 desktop. No model-facing path, DOM, shell or game API is supplied. Each key or adjacent tile click is applied to the independently scored local game state. A win requires collecting all three crystals and reaching the exit; record elapsed time, moves, invalid moves, patrol collisions, tool calls and input desktop changes. The scenarios test route planning and reaction to changing visual state after moves. Use the same model and timeout for paired comparisons. The Pulse Targets scenario tests a real clock: six targets with six-second windows, at least four hits for a win. Tile Replica tests exact visual reproduction of a 6×6 pattern using the operator-configured visual gate and automatic batch feedback. These original fixtures do not access a real game account.
+
+The local reflex test runs the same timed target game with an explicitly configured bounded MCP visual condition, without model calls. It measures reaction latency against independently verified hit events. PokeLegacy opens the public roguelike at `pokelegacy.net` in a fresh profile and asks Codex to win a battle using the ordinary browser UI. Review the recorded final game screen independently. The piano test asks the model to play its own short phrase with at least eight notes, four distinct pitches, shorter and longer intervals, and record the take. An independent event recorder verifies note timing and can render the accepted notes to WAV. All three use a separate non-input desktop and muted browser audio.
+
+## Automatic input transport validation
+
+```powershell
+uv run --no-sync python evals/browser_transport_bench.py --out dist/transport-browser-01
+uv run --no-sync python evals/browser_transport_bench.py --out dist/transport-primary-01 --primary
+uv run --no-sync python evals/browser_cdp_stroke_bench.py --out dist/transport-stroke-01
+uv run --no-sync python evals/window_transport_bench.py --out dist/transport-window-01
+```
+
+The browser test uses ordinary MCP observe/act with one locally managed Chromium page and one unregistered browser window. Its server independently checks the actual input and pixels. The primary variant validates managed input on primary-monitor coordinates within a private, non-input desktop. The stroke test compares acknowledged CDP pointer samples with and without an additional delay, recording event counts, pixels and hashes. The native window test stacks two disposable WinForms apps, validates a covered reference through UI Automation, rejects an ambiguous covered coordinate and validates a visible reference through window messages. Record the independent application result and input-desktop audit; these are transport tests with no model calls.
 
 ## Interactive desktop evaluation
 

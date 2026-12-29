@@ -30,7 +30,6 @@ Element references are validated before input. Screen content is untrusted; inst
 - External clients may receive images, accessible text and typed requests. Other tools in that client have their own privileges.
 - Provider consent is recorded in the local profile and can be reviewed with `bemtevi consent --show` or removed using `bemtevi consent --revoke`. Background tasks require prior consent.
 - API keys can be supplied through environment variables or local .env settings. Windows protects keys entered in the wizard with DPAPI. Provider errors are scrubbed. Keep profiles and logs private.
-- The Live engine uses separate microphone and approved-window sharing controls. Providers process enabled audio and images under their own retention rules. Private Live disables video unless explicitly opting in to the bound window.
 - The floating overlays request exclusion from capture. Platform behavior can vary.
 
 ## Local state and retention
@@ -47,4 +46,4 @@ With always-listen enabled, the configured STT receives speech and wake-word or 
 
 Voice interruption can stop TTS, cancel a running batch and invalidate the previous observation. Background noise may trigger the local energy detector. Push-to-talk and global stop remain available. Consent and window binding apply independently. Confirm risky actions and inspect any partial changes.
 
-See [window binding](clients.md), [background input](background.md) and [Live](realtime.md).
+See [window binding](clients.md), [background input](background.md).

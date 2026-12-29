@@ -164,7 +164,7 @@ def test_key_storage_and_explicit_consent(monkeypatch, pid, model):
     key = f"{pid.upper()}_API_KEY"
     cfg = Config()
     kwargs = {"planner_spec": f"{pid}:{model}", "env_key_value": "synthetic-only",
-              "env_key_name": key, "consent": True, "realtime_spec": "gemini:live"}
+              "env_key_name": key, "consent": True}
     if not secrets.IS_WINDOWS:
         with pytest.raises(ValueError, match=key):
             onboard.apply_onboarding(cfg, **kwargs)

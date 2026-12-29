@@ -13,20 +13,20 @@
 
 ## Try it without an API key
 
-**0.24.0rc14** is the latest Windows x64 preview. [Download RC14](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc14).
+**0.24.0rc15.post7** is the latest Windows x64 preview. [Download RC15.7](https://github.com/BHHZIN/bemtevi/releases/download/v0.24.0rc15.post7/bemtevi-0.24.0rc15.post7-windows-x64.exe) or [check the release and SHA-256 digest](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc15.post7).
 
 **With an installer**, check the SHA-256 digest, run the installer and choose the Bemtevi setup shortcut, then **Try without a key**. The installer is unsigned. The demo uses a simulated desktop.
 
 **From source**, open PowerShell at the repository root. Use [uv](https://docs.astral.sh/uv/) and Python 3.11 through 3.13.
 
 ```powershell
-uv sync --locked --extra live
+uv sync --locked --extra audio
 uv run --no-sync bemtevi --version
 uv run --no-sync bemtevi demo
 uv run --no-sync bemtevi onboard
 ```
 
-Look for `status=done`. The setup wizard lets you pick a client, review permissions and configure integrations. For local Whisper transcription use `--extra voice` in place of `--extra live`.
+Look for `status=done`. The setup wizard lets you pick a client, review permissions and configure integrations. For local Whisper transcription use `--extra voice` in place of `--extra audio`.
 
 ## Connect a client
 
@@ -40,12 +40,12 @@ Look for `status=done`. The setup wizard lets you pick a client, review permissi
 
 ## Try a disposable spreadsheet
 
-1. Place a sample spreadsheet on a secondary monitor. Press `Alt+2` in the bar and select the window. External clients need their [own binding](docs/clients.md#english).
+1. Open a sample spreadsheet. Press `Alt+2` in the bar and select the window. External clients need their [own binding](docs/clients.md#english).
 2. Choose **Guide** and ask *“Show me the sales total without editing the sheet.”* Check the highlighted target.
 3. Choose **Run** and ask *“Enter 42 in empty cell B2 and verify it. Leave the file unsaved.”* Check the result in the app.
 4. Open **⋯ → Agent center** to check the queue or stop a batch. Clients can work concurrently on different windows. After one client acts, the next client on that window needs a fresh observation.
 
-Protected input uses window messages and accessibility. Some apps reject background dragging or open dialogs that may take focus. Check for partial effects before retrying. [Window and pointer limits](docs/background.md).
+Protected input automatically selects window messages, accessibility patterns, CDP for a managed browser, or cooperative UI events for a managed Blender project. With no fixed window, Windows MCP clients can discover the requested app, launch registered applications, and select a new target between action batches. A fixed local binding remains available when you want to restrict a session to one window. Some apps reject background dragging or open dialogs that may take focus. Check for partial effects before retrying. [Window and pointer limits](docs/background.md).
 
 ## Explore Bemtevi
 
@@ -53,7 +53,7 @@ Protected input uses window messages and accessibility. Some apps reject backgro
 |---|---|
 | [Agent center](docs/agent-center.md#english) | Track progress, stop individual batches and guard against duplicate sends in recognized apps. |
 | [Demonstrations](docs/demonstrations.md#english) | Record clicks, scrolling and straight drags. Review the routine before replaying it on a compatible window. |
-| [Live](docs/realtime.md#english) | Share an approved window and interrupt actions by voice. The microphone and window stream have separate controls. |
+| [Fast window observations](docs/clients.md#fast-window-observations) | Select a secondary window, use independent input and receive fresh screenshots. |
 | [Trace](docs/trace.md#english) | Convert a PNG to curves, polygons or a pixel copy. Local tracing is separate from drawing in Paint. |
 | [Desktop actions](docs/desktop-actions.md) | Fill a Calc grid, enter static HTML and detect changes to the target. |
 

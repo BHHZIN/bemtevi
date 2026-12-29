@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Studio Piano</title>
+  <style>
+    :root { color-scheme: dark; font-family: Segoe UI, system-ui, sans-serif; background: #111923; color: #edf3f5; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: flex; justify-content: center; align-items: center; }
+    main { width: min(1080px, 96vw); }
+    h1 { margin: 0 0 6px; font-size: 32px; }
+    p { margin: 8px 0; color: #c1d0d6; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 20px 0; }
+    .stat { padding: 12px 17px; border: 1px solid #394858; border-radius: 7px; background: #202d3b; }
+    .stat strong { display: block; font-size: 27px; color: #8de3c5; }
+    .piano { position: relative; display: flex; padding: 0; height: 308px; margin: 10px 0 18px; }
+    button { font-family: inherit; cursor: pointer; }
+    .key { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 18px 0; font-size: 17px; font-weight: 700; border: 1px solid #56606a; }
+    .white { flex: 1; min-width: 0; height: 100%; color: #1e2b35; background: linear-gradient(#fff, #dde2e1); border-radius: 0 0 6px 6px; }
+    .black { position: absolute; z-index: 1; top: 0; height: 57%; width: 4.25%; transform: translateX(-50%); color: #f7f9fa; background: linear-gradient(#1c2633, #2e3c4e); border-radius: 0 0 5px 5px; }
+    .key.played { background: #82d6bb; color: #162b27; }
+    .key:focus-visible, .finish:focus-visible { outline: 3px solid #f5be71; outline-offset: -3px; }
+    .key:disabled { cursor: default; }
+    .foot { display: flex; gap: 18px; align-items: center; }
+    .finish { flex-shrink: 0; background: #9be3c4; color: #133229; font-size: 18px; font-weight: 700; border: 0; border-radius: 5px; padding: 16px 27px; }
+    .finish:disabled { opacity: .6; cursor: default; }
+    .status { min-height: 52px; flex: 1; display: flex; align-items: center; background: #253543; border-radius: 6px; padding: 10px 14px; }
+    .complete { background: #184b3c; color: #c8f2e3; font-weight: 700; }
+    .history { min-height: 36px; margin: 12px 0; color: #a9cee1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .chip { padding: 4px 7px; border: 1px solid #415a6d; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Studio Piano</h1>
+    <p>Play your own musical phrase on the keys. Record at least 8 notes and 4 different pitches, with an expressive rhythm.</p>
+    <p>Use at least 3 short intervals (0.10–0.75 s) and 1 longer interval (0.80–2.60 s) between notes.</p>
+    <div class="stats">
+      <div class="stat">Notes<strong id="notes">0/8</strong></div>
+      <div class="stat">Different pitches<strong id="pitches">0/4</strong></div>
+      <div class="stat">Short intervals<strong id="short">0/3</strong></div>
+      <div class="stat">Long intervals<strong id="long">0/1</strong></div>
+    </div>
+    <div class="piano" id="piano" aria-label="Piano keyboard from C4 to C6"></div>
+    <div class="history" id="history" aria-label="Recently played notes">Played notes will appear here.</div>
+    <div class="foot"><button class="finish" id="finish">Finish take</button><div class="status" id="status">Ready — play your phrase.</div></div>
+  </main>
+  <script>
+    (() => {
+      const piano = document.getElementById('piano');
+      const history = document.getElementById('history');
+      const status = document.getElementById('status');
+      const finish = document.getElementById('finish');
+      const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+      const label = midi => names[midi % 12] + (Math.floor(midi / 12) - 1);
+      const keys = [];
+      let queue = Promise.resolve();
+      let audio;
+
+      function sound(midi) {
+        try {
+          audio ??= new AudioContext();
+          if (audio.state === 'suspended') audio.resume().catch(() => {});
+          const start = audio.currentTime;
+          const envelope = audio.createGain();
+          envelope.gain.setValueAtTime(.001, start);
+          envelope.gain.exponentialRampToValueAtTime(.14, start + .009);
+          envelope.gain.exponentialRampToValueAtTime(.001, start + .92);
+          envelope.connect(audio.destination);
+          for (const [harmonic, volume] of [[1, 1], [2, .3], [3, .11]]) {
+            const oscillator = audio.createOscillator();
+            const gain = audio.createGain();
+            oscillator.frequency.value = 440 * 2 ** ((midi - 69) / 12) * harmonic;
+            gain.gain.value = volume;
+            oscillator.connect(gain).connect(envelope);
+            oscillator.start(start);
+            oscillator.stop(start + 1);
+          }
+        } catch (_) { /* The note log remains authoritative if audio is unavailable. */ }
+      }
+
+      function render(view) {
+        document.getElementById('notes').textContent = `${view.notes}/8`;
+        document.getElementById('pitches').textContent = `${view.pitches}/4`;
+        document.getElementById('short').textContent = `${view.short_gaps}/3`;
+        document.getElementById('long').textContent = `${view.long_gaps}/1`;
+        history.replaceChildren();
+        for (const midi of view.recent) {
+          const chip = document.createElement('span');
+          chip.className = 'chip';
+          chip.textContent = label(midi);
+          history.append(chip);
+        }
+        if (!view.notes) history.textContent = 'Played notes will appear here.';
+        status.textContent = view.done ? 'Take complete — musical phrase recorded.'
+          : view.ready ? 'Phrase ready. Finish the take when satisfied.'
+          : view.finish_attempts ? 'Take needs more pitch variety, notes or intervals.'
+          : view.notes ? 'Recording your phrase…' : 'Ready — play your phrase.';
+        status.classList.toggle('complete', view.done);
+        finish.disabled = view.done;
+        for (const key of keys) key.disabled = view.done;
+      }
+
+      function send(path, payload) {
+        queue = queue.then(async () => {
+          const response = await fetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+          if (!response.ok) throw new Error('Note request failed');
+          render(await response.json());
+        }).catch(() => { status.textContent = 'Recording unavailable — please retry.'; });
+      }
+
+      let whiteCount = 0;
+      for (let midi = 60; midi <= 84; midi++) {
+        const key = document.createElement('button');
+        const black = names[midi % 12].includes('♯');
+        key.className = `key ${black ? 'black' : 'white'}`;
+        key.textContent = label(midi);
+        key.setAttribute('aria-label', label(midi));
+        if (black) key.style.left = `${whiteCount * 100 / 15}%`;
+        else whiteCount++;
+        key.addEventListener('click', () => {
+          key.classList.add('played');
+          setTimeout(() => key.classList.remove('played'), 180);
+          sound(midi);
+          send('/note', { midi });
+        });
+        piano.append(key);
+        keys.push(key);
+      }
+      finish.addEventListener('click', () => send('/finish', {}));
+      fetch('/state').then(response => response.json()).then(render);
+    })();
+  </script>
+</body>
+</html>

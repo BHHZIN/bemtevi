@@ -160,11 +160,23 @@ class VisionAPI(OpenAICompatProvider):
         self._require_key()
         try:
             with httpx.Client(timeout=self._timeout(10), transport=self.transport) as client:
-                response = client.get(self.models_url, headers=self.headers)
-                self._check(response)
-                models = response.json()["data"]
-                if not isinstance(models, list):
-                    raise ValueError
+                models = []
+                params = {}
+                seen = set()
+                while True:
+                    response = client.get(self.models_url, headers=self.headers, params=params)
+                    self._check(response)
+                    page = response.json()
+                    if not isinstance(page["data"], list):
+                        raise ValueError
+                    models.extend(page["data"])
+                    if not self.claude or not page.get("has_more"):
+                        break
+                    cursor = page.get("last_id")
+                    if not isinstance(cursor, str) or not cursor or cursor in seen or len(seen) >= 100:
+                        raise ValueError
+                    seen.add(cursor)
+                    params = {"after_id": cursor}
         except (httpx.HTTPError, KeyError, ValueError, TypeError):
             raise ProviderError(f"Falha ao listar modelos de {self.provider_id}.") from None
         cards = []
