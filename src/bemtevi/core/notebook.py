@@ -268,6 +268,21 @@ def _minimal_environment(scratch: str) -> dict[str, str]:
     return env
 
 
+def _worker_launch(scratch: str) -> tuple[str, dict[str, str]]:
+    """Launch the actual Windows interpreter with its virtual environment."""
+    env = _minimal_environment(scratch)
+    executable = sys.executable
+    if os.name == "nt" and sys.implementation.name == "cpython" and sys.prefix != sys.base_prefix:
+        # The Windows venv redirector can spawn its child in a separate job
+        # before we attach our limits. Use CPython's own launcher convention
+        # so Popen owns the worker PID, and keep -I plus the filtered env.
+        base = getattr(sys, "_base_executable", None)
+        if base and os.path.isabs(base) and os.path.normcase(base) != os.path.normcase(executable):
+            env["__PYVENV_LAUNCHER__"] = executable
+            executable = base
+    return executable, env
+
+
 def _windows_job(proc: subprocess.Popen):
     if os.name != "nt":
         return None
@@ -408,9 +423,10 @@ class Notebook:
             scratch = self._scratch.name
             options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
             try:
-                self._proc = subprocess.Popen([sys.executable, "-I", "-B", "-m", "bemtevi.core.notebook_worker"],
+                executable, env = _worker_launch(scratch)
+                self._proc = subprocess.Popen([executable, "-I", "-B", "-m", "bemtevi.core.notebook_worker"],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=scratch,
-                    env=_minimal_environment(scratch), bufsize=65_536, **options)
+                    env=env, bufsize=65_536, **options)
                 self._job = _windows_job(self._proc)
                 self._responses = queue.Queue(maxsize=2)
                 threading.Thread(target=self._reader, args=(self._proc, self._responses), daemon=True).start()

@@ -10,6 +10,42 @@ from bemtevi.core.grammar import parse_line
 from bemtevi.core.notebook import MAX_REFRESHES, MAX_SOURCE_BYTES, Notebook
 
 
+def test_worker_launch_uses_actual_venv_interpreter_and_filters_secrets(tmp_path, monkeypatch):
+    import os
+    import sys
+
+    from bemtevi.core.notebook import _worker_launch
+
+    monkeypatch.setenv("OPENAI_API_KEY", "never-forward")
+    monkeypatch.setenv("PYTHONPATH", "never-forward")
+    monkeypatch.setenv("__PYVENV_LAUNCHER__", "untrusted")
+    exe, env = _worker_launch(str(tmp_path))
+    assert "OPENAI_API_KEY" not in env and "PYTHONPATH" not in env
+    if (os.name == "nt" and sys.implementation.name == "cpython" and sys.prefix != sys.base_prefix
+            and sys._base_executable and os.path.normcase(sys._base_executable) != os.path.normcase(sys.executable)):
+        assert exe == sys._base_executable and env["__PYVENV_LAUNCHER__"] == sys.executable
+    else:
+        assert exe == sys.executable and "__PYVENV_LAUNCHER__" not in env
+
+
+def test_worker_verification_failure_never_submits_code_or_input(monkeypatch):
+    from bemtevi.core import notebook as module
+
+    calls = []
+
+    def reject(job, pid):
+        raise RuntimeError("test verification failure")
+
+    monkeypatch.setattr(module, "_verify_worker_job", reject)
+    worker = Notebook()
+    try:
+        result = worker.run("click(12,13);", call=calls.append, observe=metadata, stop=lambda: False)
+        assert result["status"] == "failed" and "resource limits" in result["detail"]
+        assert not calls and worker._proc is None
+    finally:
+        worker.close()
+
+
 def metadata(ref=3, **extra):
     return {"ok": True, "width": 320, "height": 240, "elements": [
         {"id": ref, "role": "Button", "name": "Test", "rect": [10, 20, 40, 50], "enabled": True},
