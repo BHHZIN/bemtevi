@@ -44,7 +44,14 @@ jobs:
       - name: Lint
         run: uv run --no-sync ruff check src tests evals scripts
       - name: Test
+        if: runner.os != 'macOS'
         run: uv run --no-sync pytest
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        # Log the active test and dump thread stacks before a hang can exhaust the job.
+        run: >
+          uv run --no-sync pytest -o addopts= -v --durations=20
+          -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true
       - name: Verify the paired pilot without controlling a desktop
         run: uv run --no-sync python evals/windows_pilot.py --simulate --suite variants --out out/pilot.json
       - name: Build and test the wheel outside the project environment

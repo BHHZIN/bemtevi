@@ -222,7 +222,7 @@ def test_office_waits_for_settled_change_without_retyping(monkeypatch, frozen):
 
     desk = object.__new__(workspace.WorkspaceDesktop)
     desk.fence = None
-    desk.bind = SimpleNamespace(class_name="SALFRAME")
+    desk.bind = SimpleNamespace(hwnd=50, class_name="SALFRAME")
     desk._rect = (0, 0, 16, 16)
     desk._guard = Mock()
     first = Image.new("RGB", (16, 16), "white")

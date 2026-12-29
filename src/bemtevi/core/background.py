@@ -13,8 +13,10 @@ foreground fallback (unless the caller opts into `desktop.background_fallback`).
 from __future__ import annotations
 
 import ctypes
+import re
 import struct
 import time
+from functools import partial
 from typing import Any
 
 from .uia import FramePasswordCheck, TypingBlocked, check_typing_control, check_typing_focus, runtime_key
@@ -83,17 +85,21 @@ def _sendmsg(hwnd: int, msg: int, wparam: int = 0, lparam: int = 0, timeout_ms: 
 
     PostMessage is ignored by Chromium content; SendMessageTimeoutW is handled and returns. Abort on hang.
     """
+    return _message_result(hwnd, msg, wparam, lparam, timeout_ms) is not None
+
+
+def _message_result(hwnd: int, msg: int, wparam: int = 0, lparam: int = 0, timeout_ms: int = 260) -> int | None:
     if not IS_WINDOWS or not hwnd:
-        return False
+        return None
     try:
         out = ctypes.c_size_t(0)
         res = user32.SendMessageTimeoutW(
             wintypes.HWND(int(hwnd)), int(msg), int(wparam) & 0xFFFFFFFF, int(lparam),
             SMTO_ABORTIFHUNG | SMTO_BLOCK, int(timeout_ms), ctypes.byref(out),
         )
-        return bool(res)
+        return int(out.value) if res else None
     except Exception:
-        return False
+        return None
 
 
 def _is_chromium_window(hwnd: int) -> bool:
@@ -186,6 +192,7 @@ def _deepest_child_at(hwnd: int, sx: int, sy: int) -> int:
     if not IS_WINDOWS or not hwnd:
         return int(hwnd or 0)
     best_area = float("inf")
+    best_rect = None
     best = int(hwnd)
     try:
         import win32gui
@@ -199,8 +206,13 @@ def _deepest_child_at(hwnd: int, sx: int, sy: int) -> int:
                 l, t, r, b = win32gui.GetWindowRect(ch)
                 if l <= sx < r and t <= sy < b:
                     area = max(1, r - l) * max(1, b - t)
-                    if area < best_area:
+                    # Toolbars and other controls may fill their host panel
+                    # exactly. Break ties only within that same parent chain,
+                    # preserving the original order of overlapping siblings.
+                    rect = (l, t, r, b)
+                    if area < best_area or (rect == best_rect and win32gui.IsChild(best, ch)):
                         best_area = area
+                        best_rect = rect
                         best = int(ch)
             except Exception:
                 continue
@@ -311,6 +323,19 @@ def _uia_click(ctrl: Any, abort_check=None, *, include_legacy=True) -> str | Non
     return None
 
 
+def state_pattern(element: Any) -> str | None:
+    """Identify a discrete control. A list-item click selects, never opens, its target."""
+    if not (getattr(element, "runtime_id", "") and getattr(element, "enabled", False)
+            and not getattr(element, "password", True)):
+        return None
+    if element.role == "CheckBoxControl" and getattr(element, "toggle_state", None) is not None:
+        return "Toggle"
+    if (element.role in {"ListItemControl", "RadioButtonControl", "TabItemControl"}
+            and getattr(element, "selected", None) is not None):
+        return "SelectionItem"
+    return None
+
+
 def click_bound_element(hwnd: int, element: Any, x: int, y: int, abort_check=None) -> str | None:
     """Invoke an exact accessible control without relying on screen stacking.
 
@@ -327,6 +352,25 @@ def click_bound_element(hwnd: int, element: Any, x: int, y: int, abort_check=Non
         raise TargetUnavailable("O controle acessível mudou. Observe novamente.")
     if not (element.rect[0] <= x < element.rect[2] and element.rect[1] <= y < element.rect[3]):
         raise TargetUnavailable("O ponto não pertence ao controle acessível.")
+    pattern = state_pattern(element)
+    if pattern:
+        # Invoke on a list item may open a document. Only use its selection
+        # pattern. An unsupported getter is safe to fall back from before input.
+        try:
+            access = getattr(control, f"Get{pattern}Pattern", None)
+            provider = access() if access else None
+        except InterruptedError:
+            raise
+        except Exception:
+            return None
+        if provider is None:
+            return None
+        if abort_check is not None and abort_check():
+            raise InterruptedError("Accessible action interrupted")
+        sent = provider.Toggle(waitTime=0) if pattern == "Toggle" else provider.Select(waitTime=0)
+        if sent is False:
+            raise RuntimeError("Accessible action delivery uncertain")
+        return pattern
     return _uia_click(control, abort_check, include_legacy=False)
 
 
@@ -454,6 +498,71 @@ def _post_chars(hwnd: int, text: str, abort_check=None, *, after_first=None) -> 
     return True
 
 
+def _check_numeric_target(owner: int, target: int, check) -> None:
+    import win32gui
+
+    if check():
+        raise InterruptedError("background interrupted")
+    if (not _belongs_to(owner, target) or not win32gui.IsWindowEnabled(target)
+            or win32gui.GetClassName(target).casefold() != "edit"):
+        raise TypingBlocked(password=False)
+    if win32gui.GetWindowLong(target, -16) & 0x20:
+        raise TypingBlocked()
+
+
+def _numeric_replacement(owner: int, target: int, text: str, check) -> bool | None:
+    """Identify native decimal typing and whether its selection permits exact readback.
+
+    None denotes another typing route. False keeps partial or unverified native
+    selections editable without reading their contents.
+    """
+    if (not target or target == owner or len(text) > 48
+            or not re.fullmatch(r"[+-]?[0-9]+(?:[.,][0-9]+)?", text)):
+        return None
+    import win32gui
+
+    if win32gui.GetClassName(target).casefold() != "edit":
+        return None
+    _check_numeric_target(owner, target, check)
+    length = _message_result(target, 0x000E)  # WM_GETTEXTLENGTH
+    _check_numeric_target(owner, target, check)
+    if length is None or not 0 <= length <= 65535:
+        return False
+    selection = _message_result(target, 0x00B0)  # EM_GETSEL
+    _check_numeric_target(owner, target, check)
+    if selection != length << 16:
+        return False
+    confirmed = _message_result(target, 0x000E)
+    _check_numeric_target(owner, target, check)
+    return confirmed == length
+
+
+def _verify_decimal(owner: int, target: int, expected: str, check) -> None:
+    """Check the typed value in process memory. Do not return or log the field contents."""
+    deadline = time.monotonic() + .22
+    while True:
+        _check_numeric_target(owner, target, check)
+        length = _message_result(target, 0x000E, timeout_ms=90)  # WM_GETTEXTLENGTH
+        _check_numeric_target(owner, target, check)
+        if length == len(expected):
+            # Only read the expected short replacement, plus a truncation sentinel.
+            size = len(expected) + 2
+            buf = ctypes.create_unicode_buffer(size)
+            try:
+                length = _message_result(target, 0x000D, size, ctypes.addressof(buf), 90)  # WM_GETTEXT
+                matches = length == len(expected) and buf.value == expected
+            finally:
+                ctypes.memset(ctypes.addressof(buf), 0, ctypes.sizeof(buf))
+            _check_numeric_target(owner, target, check)
+            if matches:
+                return
+        if length is None or time.monotonic() >= deadline:
+            # The application received WM_CHAR. Neither a resend nor a
+            # foreground fallback is safe even when the field rejected it.
+            raise RuntimeError("Numeric input did not match the displayed field. Inspect before continuing.")
+        time.sleep(.012)
+
+
 def type_background(hwnd: int, text: str, element: Any = None, abort_check=None, *,
                     patterns: bool = True, after_first=None) -> tuple[bool, str]:
     if not IS_WINDOWS:
@@ -481,8 +590,15 @@ def type_background(hwnd: int, text: str, element: Any = None, abort_check=None,
                 check_typing_control(ctrl, element)
                 return False
 
-            if _post_chars(target_hwnd, text, check_field, after_first=after_first):
+            numeric = _numeric_replacement(hwnd, target_hwnd, text, check_field)
+            send_check = partial(_check_numeric_target, hwnd, target_hwnd, check_field) if numeric is not None else check_field
+            if _post_chars(target_hwnd, text, send_check, after_first=after_first):
+                if numeric:
+                    _verify_decimal(hwnd, target_hwnd, text, check_field)
+                    return True, "Verified numeric replacement"
                 return True, "WM_CHAR (elemento)"
+            if numeric is not None:
+                raise RuntimeError("Numeric replacement dispatch failed. Inspect before continuing.")
         if not patterns:
             return False, "O controle exige foco para receber texto. Ação adiada."
         try:
@@ -512,9 +628,48 @@ def type_background(hwnd: int, text: str, element: Any = None, abort_check=None,
             check_typing_focus(hwnd, focus, frame_check=frame_check)
         return bool(abort_check is not None and abort_check())
 
-    if focus and _post_chars(focus, text, stop_typing, after_first=after_first):
+    numeric = _numeric_replacement(hwnd, focus, text, stop_typing)
+    send_check = partial(_check_numeric_target, hwnd, focus, stop_typing) if numeric is not None else stop_typing
+    if focus and _post_chars(focus, text, send_check, after_first=after_first):
+        if numeric:
+            _verify_decimal(hwnd, focus, text, stop_typing)
+            return True, "Verified numeric replacement"
         return True, "WM_CHAR (foco da janela)"
+    if numeric is not None:
+        raise RuntimeError("Numeric replacement dispatch failed. Inspect before continuing.")
     return False, "background: não achei campo editável (use o modo foreground ou aponte um EditControl)"
+
+
+def _select_all_edit(hwnd: int, target: int, abort_check=None) -> tuple[bool, str] | None:
+    """Select an Edit control's contents without global modifier state or reading the text."""
+    import win32gui
+
+    try:
+        if not target or target == hwnd or win32gui.GetClassName(target).casefold() != "edit":
+            return None
+
+        def allowed():
+            return (not (abort_check and abort_check()) and _focused_hwnd(hwnd) == target
+                    and _belongs_to(hwnd, target) and win32gui.IsWindowVisible(target)
+                    and win32gui.IsWindowEnabled(target) and win32gui.GetClassName(target).casefold() == "edit"
+                    and not (win32gui.GetWindowLong(target, -16) & 0x20))
+
+        if not allowed():
+            return False, "Edit control is unavailable or protected."
+        check_typing_focus(hwnd, target)
+        length = _message_result(target, 0x000E)  # WM_GETTEXTLENGTH
+        # The packed EM_GETSEL result cannot prove larger selections.
+        if length is None or length > 0xFFFF or not allowed():
+            return False, "Unable to verify edit control length or focus."
+        if _message_result(target, 0x00B1, 0, -1) is None or not allowed():  # EM_SETSEL
+            return False, "Unconfirmed selection. Inspect before continuing."
+        selection = _message_result(target, 0x00B0)  # EM_GETSEL
+        if (selection != length << 16 or not allowed()
+                or _message_result(target, 0x000E) != length or not allowed()):
+            return False, "Edit selection changed. Inspect before continuing."
+        return True, "Verified native edit selection"
+    except (OSError, TypingBlocked):
+        return False, "Cannot confirm native edit selection."
 
 
 def press_background(hwnd: int, keys: str, abort_check=None, *, grid_commit=False) -> tuple[bool, str]:
@@ -538,6 +693,10 @@ def press_background(hwnd: int, keys: str, abort_check=None, *, grid_commit=Fals
         except Exception:
             pass
     target = focused or int(hwnd)
+    if focused and [key.casefold() for key in tokens] == ["ctrl", "a"]:
+        selection = _select_all_edit(hwnd, focused, abort_check)
+        if selection is not None:
+            return selection
 
     def _send_key(vk: int, up: bool = False) -> bool:
         scan = int(user32.MapVirtualKeyW(int(vk), 0))

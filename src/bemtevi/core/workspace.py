@@ -12,7 +12,7 @@ import os
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 
 from . import windows
@@ -163,6 +163,93 @@ def _monitor(hwnd):
     return tuple(info["Monitor"]), tuple(info["Work"])
 
 
+def _display_stamp(hwnd):
+    """Include the monitor identity and DPI, even when the rectangle is unchanged."""
+    import ctypes
+    from ctypes import wintypes
+
+    import win32api
+
+    monitor = win32api.MonitorFromWindow(hwnd, 0)
+    if not monitor:
+        raise TargetUnavailable("The window monitor could not be confirmed.")
+    get_dpi = getattr(ctypes.windll.user32, "GetDpiForWindow", None)
+    dpi = 0
+    if get_dpi:
+        get_dpi.argtypes = [wintypes.HWND]
+        get_dpi.restype = wintypes.UINT
+        dpi = get_dpi(hwnd)
+        if not dpi:
+            raise TargetUnavailable("The window DPI could not be confirmed.")
+    return int(monitor), dpi
+
+
+def _window_thread(hwnd):
+    import win32process
+
+    return win32process.GetWindowThreadProcessId(hwnd)[0]
+
+
+def _process_created(pid):
+    import win32api
+    import win32process
+
+    handle = win32api.OpenProcess(0x1000, False, pid)
+    try:
+        return win32process.GetProcessTimes(handle)["CreationTime"]
+    finally:
+        handle.Close()
+
+
+def _owned_by(hwnd, root, pid):
+    """Require an actual, live owner chain entirely within the authorized process."""
+    import win32gui
+
+    seen = set()
+    while hwnd and hwnd not in seen and len(seen) < 32:
+        if not win32gui.IsWindow(hwnd) or window_pid(hwnd) != pid:
+            return False
+        if hwnd == root:
+            return bool(seen)
+        seen.add(hwnd)
+        hwnd = win32gui.GetWindow(hwnd, 4)  # GW_OWNER
+    return False
+
+
+def _surface(root, monitor, *, allow_owned, managed_page=False):
+    """Resolve the enabled popup without following foreground or unrelated same-PID windows."""
+    import win32gui
+
+    pid = window_pid(root.hwnd)
+    current = root
+    seen = set()
+    while current.hwnd not in seen and len(seen) < 16:
+        hwnd = current.hwnd
+        seen.add(hwnd)
+        popup = win32gui.GetWindow(hwnd, 6)  # GW_ENABLEDPOPUP
+        if not popup or popup == hwnd or not win32gui.IsWindowVisible(popup):
+            if not win32gui.IsWindowEnabled(hwnd):
+                raise TargetUnavailable("Blocked window has no verified enabled popup.")
+            return current
+        if not allow_owned or not _owned_by(popup, root.hwnd, pid) or not _owned_by(popup, hwnd, pid):
+            raise TargetUnavailable("Popup is outside the authorized window ownership chain.")
+        # Menus, tooltips and popups off the selected monitor cannot become
+        # independent input surfaces. A nested owned dialog can be the leaf.
+        candidate = windows.window_info(popup)
+        if (candidate is None or not candidate.title.strip() or candidate.class_name in ("#32768", "tooltips_class32")
+                or _monitor(popup)[0] != monitor or not contains(monitor, candidate.rect[:2])
+                or not contains(monitor, (candidate.rect[2] - 1, candidate.rect[3] - 1))):
+            raise TargetUnavailable("Could not verify the owned window on the authorized monitor.")
+        require_public(candidate.process)
+        # Non-modal Chromium bubbles (e.g. translation) do not block the
+        # registered page. Never retarget a page action into browser chrome.
+        if (managed_page and hwnd == root.hwnd and win32gui.IsWindowEnabled(hwnd)
+                and candidate.class_name == "Chrome_WidgetWin_2"):
+            return root
+        current = candidate
+    raise TargetUnavailable("The owned window chain is ambiguous.")
+
+
 def _require_secondary_monitor(hwnd):
     import win32api
 
@@ -175,18 +262,22 @@ def workspace_windows() -> list[WindowInfo]:
     if os.name != "nt":
         return []
     enable_dpi_awareness()
+    import win32gui
+
     available = []
     for win in windows.list_windows(limit=150, exclude_pids=windows.own_ui_pids()):
         try:
             if protected(win.process) or not windows.window_alive(win.hwnd):
                 continue
             _monitor(win.hwnd)
+            # Owned surfaces share the root window queue and operator authorization.
+            if win32gui.GetWindow(win.hwnd, 4):  # GW_OWNER
+                continue
         except (TargetUnavailable, OSError):
             continue
         available.append(win)
     # Taskbars are excluded from the ordinary top-level application listing.
     # Include only actual Explorer-owned shell windows as independent targets.
-    import win32gui
 
     def add_taskbar(hwnd, _):
         try:
@@ -284,6 +375,22 @@ class WorkspaceDesktop(BaseDesktop):
         self._cursor = w.rect[0] + 20, w.rect[1] + 20
         self._closed = False
         self._rect = w.rect
+        self._root_rect = w.rect
+        try:
+            self._root_thread = _window_thread(w.hwnd)
+            self._root_created = _process_created(self.bind.pid)
+        except Exception as exc:
+            raise TargetUnavailable("The window process identity could not be confirmed.") from exc
+        if not self._root_thread:
+            raise TargetUnavailable("The window thread identity could not be confirmed.")
+        self._root_lost = False
+        self._scope_invalid = False
+        self.scope_generation = 0
+        self._active_binding = self.bind
+        self._active_thread = self._root_thread
+        self._display_stamp = _display_stamp(w.hwnd)
+        self._active_display_stamp = self._display_stamp
+        self._scope_lock = threading.RLock()
         self.max_elements = max_elements
         self.requested_transport = transport
         self.browser = None
@@ -323,6 +430,8 @@ class WorkspaceDesktop(BaseDesktop):
         self.pointer_enabled = True
         self.detached = self.transport in ("messages", "cdp", "blender") and separate_desktop(w.hwnd)
         self.fence = None if self.detached else FocusFence(self.bind, None)
+        self._root_transport = self.transport
+        self._root_drag_limited = self._native_drag_limited
 
     def connect_monitor(self, monitor, restore):
         if self.fence is not None:
@@ -330,17 +439,138 @@ class WorkspaceDesktop(BaseDesktop):
             self.fence.restore = restore
         self.touch.physical_position = getattr(monitor, "physical_mouse_position", None)
 
+    @property
+    def active_binding(self):
+        return getattr(self, "_active_binding", self.bind)
+
+    def _root_window(self):
+        import win32gui
+
+        binding = self.bind
+        if self._closed or self._root_lost:
+            raise TargetUnavailable("The original window is unavailable.")
+        try:
+            # The original process and window thread must remain known even
+            # while the window is temporarily hidden or minimized.
+            if (not win32gui.IsWindow(binding.hwnd) or window_pid(binding.hwnd) != binding.pid
+                    or _window_thread(binding.hwnd) != self._root_thread
+                    or _process_created(binding.pid) != self._root_created):
+                raise TargetUnavailable("The original window identity changed.")
+        except Exception as exc:
+            self._root_lost = True
+            raise TargetUnavailable("The original window identity could not be verified.") from exc
+        window = windows.window_info(binding.hwnd)
+        if window is not None and not binding.owns(window, window_pid(binding.hwnd)):
+            self._root_lost = True
+            raise TargetUnavailable("The original window identity changed.")
+        if window is None:
+            raise TargetUnavailable("The original window is temporarily unavailable.")
+        require_public(window.process)
+        return window
+
+    def _read_scope(self):
+        root = self._root_window()
+        monitor, work = _monitor(root.hwnd)
+        if self._root_transport == "touch":
+            _require_secondary_monitor(root.hwnd)
+        active = _surface(root, monitor, allow_owned=self._root_transport in ("messages", "cdp"),
+                          managed_page=self._root_transport == "cdp" and self.browser is not None)
+        binding = Binding(active.hwnd, window_pid(active.hwnd), active.process, active.class_name, monitor, work)
+        if binding.pid != self.bind.pid:
+            raise TargetUnavailable("O processo da janela vinculada mudou.")
+        thread = _window_thread(active.hwnd)
+        root_display = _display_stamp(root.hwnd)
+        active_display = root_display if active.hwnd == root.hwnd else _display_stamp(active.hwnd)
+        if not thread or active_display[0] != root_display[0]:
+            raise TargetUnavailable("The owned window is no longer on the authorized monitor.")
+        return root, monitor, work, active, binding, thread, root_display, active_display
+
+    def _scope_changed(self, state):
+        root, monitor, work, active, binding, thread, root_display, active_display = state
+        return (self._root_rect != root.rect or (self.bind.monitor, self.bind.work) != (monitor, work)
+                or self.active_binding != binding or self._rect != active.rect or self._active_thread != thread
+                or self._display_stamp != root_display or self._active_display_stamp != active_display)
+
+    def _invalidate_scope(self):
+        if not self._scope_invalid:
+            self._scope_invalid = True
+            self.scope_generation += 1
+            self.pointer.hide()
+
+    def refresh_scope(self):
+        """Only a new caller-requested observation may adopt changed coordinates or an owned popup."""
+        with self._scope_lock:
+            try:
+                state = self._read_scope()
+                changed = self._scope_invalid or self._scope_changed(state)
+                if not changed:
+                    return False
+                root, monitor, work, active, binding, thread, root_display, active_display = state
+                if self.fence and self.fence.busy:
+                    raise TargetUnavailable("Aguarde o lote atual terminar antes de observar novamente.")
+                # Never transfer an input connection to a different surface.
+                # On a verified owned popup, use only the ordinary scoped
+                # Windows route; the managed browser backend stays root-only.
+                from .native import release_window_capture
+
+                self.pointer.hide()
+                previous = self.active_binding
+                release_window_capture(previous.hwnd, previous.pid)
+                self.bind = replace(self.bind, monitor=monitor, work=work)
+                self._root_rect = root.rect
+                self._active_binding = binding
+                self._active_thread = thread
+                self._display_stamp, self._active_display_stamp = root_display, active_display
+                self._rect = active.rect
+                l, t, r, b = active.rect
+                self._cursor = (min(l + 20, r - 1), min(t + 20, b - 1))
+                self.browser_keyboard = None
+                self._location = None
+                self._office = active.class_name == "SALFRAME"
+                self._calc = is_calc(active)
+                self.transport = self._root_transport if root.hwnd == active.hwnd else "messages"
+                self._native_drag_limited = self._root_drag_limited if root.hwnd == active.hwnd else False
+                if self.fence:
+                    self.fence.bind = self.bind
+                self._scope_invalid = False
+                self.scope_generation += 1
+                return True
+            except Exception as exc:
+                self._invalidate_scope()
+                if isinstance(exc, TargetUnavailable):
+                    raise
+                raise TargetUnavailable("Não foi possível verificar a janela vinculada.") from exc
+
+    def _checked_scope_window(self):
+        with self._scope_lock:
+            try:
+                if self._scope_invalid:
+                    raise TargetUnavailable("O vínculo mudou. Observe novamente antes de agir.")
+                state = self._read_scope()
+                if self._scope_changed(state):
+                    raise TargetUnavailable("A geometria ou superfície mudou. Observe novamente antes de agir.")
+                return state[3]
+            except Exception as exc:
+                self._invalidate_scope()
+                if isinstance(exc, TargetUnavailable):
+                    raise
+                raise TargetUnavailable("Não foi possível verificar a janela vinculada.") from exc
+
     def show_cursor(self, point: Point):
-        if not contains(self.bind.monitor, point) or not contains(self._rect, point):
+        if getattr(self, "_scope_invalid", False):
+            raise TouchInterrupted("Observe the current workspace again before moving its pointer.")
+        if not contains(self.active_binding.monitor, point) or not contains(self._rect, point):
             raise TouchInterrupted("Posição da seta fora da janela vinculada")
         self._cursor = point
         if (self.pointer_enabled and getattr(self, "transport", None) in ("messages", "cdp", "blender")
-                and not WindowsDesktop.point_on_target(self.bind.hwnd, *point)):
+                and not WindowsDesktop.point_on_target(self.active_binding.hwnd, *point)):
             self.pointer.hide()
         elif self.pointer_enabled:
             self.pointer.show(point)
 
     def _window(self) -> WindowInfo:
+        if hasattr(self, "_scope_lock"):
+            return self._checked_scope_window()
         b = self.bind
         w = windows.window_info(b.hwnd)
         if self._closed or not b.owns(w, window_pid(b.hwnd)) or _monitor(b.hwnd) != (b.monitor, b.work):
@@ -397,7 +627,7 @@ class WorkspaceDesktop(BaseDesktop):
         return [self._window()][:limit]
 
     def mon_rect(self):
-        l, t, r, b = self.bind.monitor
+        l, t, r, b = self.active_binding.monitor
         return l, t, r - l, b - t
 
     def cursor_pos(self):
@@ -416,7 +646,11 @@ class WorkspaceDesktop(BaseDesktop):
 
     def capture_pixels(self, hwnd: int, rect: Rect):
         """Capture the same exact coordinate frame for observation and live guards."""
-        browser = getattr(self, "browser", None)
+        if hasattr(self, "_scope_lock"):
+            active = self._checked_scope_window()
+            if active.hwnd != hwnd or active.rect != rect:
+                raise TargetUnavailable("Capture target is outside the current workspace surface.")
+        browser = getattr(self, "browser", None) if self.active_binding.hwnd == self.bind.hwnd else None
         if browser is None:
             image = window_pixels(hwnd, rect)
             if getattr(self, "blender", None) is not None:
@@ -478,7 +712,7 @@ class WorkspaceDesktop(BaseDesktop):
     ):
         from .uia import enumerate_bound_elements
 
-        if target_hwnd and target_hwnd != self.bind.hwnd:
+        if target_hwnd and target_hwnd != self.active_binding.hwnd:
             raise TargetUnavailable("Destino fora da janela vinculada")
         w = self._window()
         require_public(w.process)
@@ -590,7 +824,11 @@ class WorkspaceDesktop(BaseDesktop):
             if notice:
                 notes.append(notice)
         if self._dialog_visible():
+            if hasattr(self, "_scope_lock"):
+                raise TargetUnavailable("The window or owned popup changed during observation. Observe again.")
             notes.append("Diálogo aberto. Aguarde o operador fechar o diálogo antes de agir.")
+        elif self.active_binding.hwnd != self.bind.hwnd:
+            notes.append("Verified owned window. Coordinates and controls refer to this surface. Observe again after it closes.")
         elif (include_image and getattr(self, "blender", None) is not None
               and self.blender.closed is True):
             # A failed action never falls back or is replayed. Only a fresh
@@ -620,7 +858,7 @@ class WorkspaceDesktop(BaseDesktop):
     def validate_element(self, hwnd, el):
         from .uia import validate_bound_element, validate_scoped_element
 
-        if hwnd != self.bind.hwnd:
+        if hwnd != self.active_binding.hwnd:
             return False
         if validate_bound_element(hwnd, el):
             return True
@@ -643,10 +881,19 @@ class WorkspaceDesktop(BaseDesktop):
 
     def input_in_scope(self, point, foreground):
         if point is None:
-            return foreground == self.bind.hwnd
+            if foreground == self.bind.hwnd or foreground == self.active_binding.hwnd:
+                return True
+            if hasattr(self, "_scope_lock"):
+                try:
+                    return _owned_by(foreground, self.bind.hwnd, self.bind.pid)
+                except Exception:
+                    return True
+            return False
         if self._uses_touch():
             return contains(self.bind.monitor, point)
-        if not contains(self._rect, point):
+        if not contains(self.active_binding.monitor, point):
+            return False
+        if not hasattr(self, "_scope_lock") and not contains(self._rect, point):
             return False
         # A human working in a different window on the same monitor remains
         # independent. An unknown hit-test is treated as operator input.
@@ -655,15 +902,30 @@ class WorkspaceDesktop(BaseDesktop):
             import win32gui
 
             hit = win32gui.WindowFromPoint(point)
-            return not hit or win32gui.GetAncestor(hit, win32con.GA_ROOT) == self.bind.hwnd
+            if not hit:
+                return contains(self._rect, point)
+            surface = win32gui.GetAncestor(hit, win32con.GA_ROOT)
+            return surface in (self.bind.hwnd, self.active_binding.hwnd) or (
+                hasattr(self, "_scope_lock") and _owned_by(surface, self.bind.hwnd, self.bind.pid))
         except Exception:
-            return True
+            return contains(self._rect, point)
+
+    def can_open_owned_dialog(self):
+        """Do not launch a focus-taking popup on the user's input desktop."""
+        return (getattr(self, "detached", False) and self.transport == "messages"
+                and hasattr(self, "_scope_lock") and separate_desktop(self.active_binding.hwnd))
 
     def _dialog_visible(self):
         if os.name != "nt":
             return False
         import win32gui
 
+        if hasattr(self, "_scope_lock"):
+            try:
+                self._checked_scope_window()
+                return False
+            except TargetUnavailable:
+                return True
         h = self.bind.hwnd
         if not win32gui.IsWindow(h):
             return False
@@ -682,11 +944,16 @@ class WorkspaceDesktop(BaseDesktop):
         import win32api
         import win32gui
 
-        b = self.bind
+        b = self.active_binding
         if self._closed or (abort_check and abort_check()):
             raise InterruptedError("Segunda tela interrompida")
         if getattr(self, "fence", None):
             self.fence.check()
+        if hasattr(self, "_scope_lock"):
+            try:
+                self._checked_scope_window()
+            except TargetUnavailable as exc:
+                raise TouchInterrupted(str(exc)) from exc
         if (
             hwnd != b.hwnd
             or not win32gui.IsWindow(hwnd)
@@ -695,10 +962,16 @@ class WorkspaceDesktop(BaseDesktop):
             or win32gui.IsIconic(hwnd)
             or not win32gui.IsWindowVisible(hwnd)
         ):
+            if hasattr(self, "_scope_lock"):
+                self._invalidate_scope()
             raise TouchInterrupted("A janela foi fechada, movida ou minimizada")
         if not win32gui.IsWindowEnabled(hwnd):
+            if hasattr(self, "_scope_lock"):
+                self._invalidate_scope()
             raise TouchInterrupted("A janela foi desabilitada. Verifique se há um diálogo aberto.")
         if _monitor(hwnd) != (b.monitor, b.work):
+            if hasattr(self, "_scope_lock"):
+                self._invalidate_scope()
             raise TouchInterrupted("O monitor da janela mudou")
         # The legacy route requires a secondary monitor at selection and at
         # the start of each observation/stroke; this geometry check also
@@ -707,11 +980,11 @@ class WorkspaceDesktop(BaseDesktop):
         if getattr(self, "detached", False):
             if self.transport not in ("messages", "cdp", "blender") or not separate_desktop(hwnd):
                 raise TouchInterrupted("A área de trabalho de teste mudou")
-        elif not fg or fg == hwnd or self.input_in_scope(win32gui.GetCursorPos(), fg):
+        elif not fg or fg == hwnd or self.input_in_scope(None, fg) or self.input_in_scope(win32gui.GetCursorPos(), fg):
             raise TouchInterrupted("Aguardando você sair da janela do agente")
         if fg and window_pid(fg) == b.pid and win32gui.GetAncestor(fg, 3) == hwnd:
             raise TouchInterrupted("Um diálogo da janela vinculada está em primeiro plano")
-        if hasattr(self, "fence") and self._dialog_visible():
+        if hasattr(self, "fence") and not hasattr(self, "_scope_lock") and self._dialog_visible():
             raise TouchInterrupted("Ação suspensa por um diálogo da janela vinculada.")
         if point is not None:
             self._guard_point(hwnd, point)
@@ -719,13 +992,13 @@ class WorkspaceDesktop(BaseDesktop):
                 raise TouchInterrupted("Aguardando a liberação das teclas modificadoras")
 
     def _guard_point(self, hwnd, point):
-        if not contains(self.bind.monitor, point) or not contains(self._rect, point):
+        if not contains(self.active_binding.monitor, point) or not contains(self._rect, point):
             raise TouchInterrupted("Ponto fora da janela vinculada")
         if self._managed_contains(point):
             return  # A cooperative route targets its verified surface directly.
         if getattr(self, "blender", None) is not None:
             raise TargetUnavailable("The point lies outside the managed application's event surface.")
-        if getattr(self, "browser", None) is not None and getattr(self, "capture_route", None) == "cdp-page":
+        if self._managed_input() is not None and getattr(self, "capture_route", None) == "cdp-page":
             raise TargetUnavailable("A coordenada está fora da página visível. Use um controle acessível da janela.")
         if not WindowsDesktop.point_on_target(hwnd, *point):
             raise TouchInterrupted("Janela encoberta. Ação interrompida.")
@@ -745,6 +1018,8 @@ class WorkspaceDesktop(BaseDesktop):
                                   native_drag_limited=getattr(self, "_native_drag_limited", False))
 
     def _managed_input(self):
+        if self.active_binding.hwnd != self.bind.hwnd:
+            return None
         return getattr(self, "blender", None) or getattr(self, "browser", None)
 
     def _managed_rect(self):
@@ -918,7 +1193,9 @@ class WorkspaceDesktop(BaseDesktop):
                 and getattr(self, "blender", None) is None
                 and element is not None and button == "left" and count == 1
                 and not self._managed_contains((x, y))
-                and (getattr(self, "_native_drag_limited", False) or not WindowsDesktop.point_on_target(hwnd, x, y))):
+                and (getattr(self, "_native_drag_limited", False)
+                     or (self.transport == "messages" and background.state_pattern(element) == "SelectionItem")
+                     or not WindowsDesktop.point_on_target(hwnd, x, y))):
             self._guard(hwnd, None, abort_check)
             if not contains(self._rect, (x, y)):
                 raise TargetUnavailable("Controle fora da janela vinculada.")
@@ -1159,7 +1436,7 @@ class WorkspaceDesktop(BaseDesktop):
             self.touch.close()
         finally:
             try:
-                managed = self._managed_input()
+                managed = getattr(self, "blender", None) or getattr(self, "browser", None)
                 if managed is not None:
                     managed.close()
             finally:
@@ -1170,4 +1447,7 @@ class WorkspaceDesktop(BaseDesktop):
 
                     binding = getattr(self, "bind", None)
                     if binding is not None:
+                        active = self.active_binding
+                        if active.hwnd != binding.hwnd:
+                            release_window_capture(active.hwnd, active.pid)
                         release_window_capture(binding.hwnd, binding.pid)

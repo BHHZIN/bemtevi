@@ -153,6 +153,7 @@ def test_messages_path_does_not_release_to_reparented_receiver(monkeypatch):
 
 def test_message_workspace_checks_entire_path_before_press(monkeypatch):
     desk = object.__new__(workspace.WorkspaceDesktop)
+    desk.bind = SimpleNamespace(hwnd=7)
     desk.transport = "messages"
     desk.fence = None
     desk._closed = False

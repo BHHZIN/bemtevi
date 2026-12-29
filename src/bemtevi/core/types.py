@@ -58,6 +58,8 @@ class ElementInfo:
     automation_id: str = ""
     runtime_id: str = ""
     depth: int = 0
+    toggle_state: int | None = None
+    selected: bool | None = None
 
     @property
     def center(self) -> tuple[int, int]:
@@ -88,6 +90,8 @@ class ElementInfo:
             "enabled": self.enabled,
             "automation_id": self.automation_id,
             "depth": self.depth,
+            **({"toggle_state": self.toggle_state} if not self.password and self.toggle_state is not None else {}),
+            **({"selected": self.selected} if not self.password and self.selected is not None else {}),
         }
 
 
@@ -210,6 +214,10 @@ class Observation:
                     flags += " PASSWORD"
                 if not el.enabled:
                     flags += " disabled"
+                if not el.password and el.toggle_state in (0, 1, 2):
+                    flags += (" unchecked", " checked", " indeterminate")[el.toggle_state]
+                if not el.password and el.selected is not None:
+                    flags += " selected" if el.selected else " unselected"
                 name = "[protected]" if el.password else el.name[:70]
                 lines.append(
                     f" #{el.id} {el.role.replace('Control', '')} {name!r} img=({ix},{iy})-({ix2},{iy2}){flags}"

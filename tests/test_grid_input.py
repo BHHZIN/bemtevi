@@ -76,7 +76,7 @@ def calc(monkeypatch):
     desk.fence = Mock()
     desk._guard = Mock()
     desk._calc, desk._location = True, "Z9"
-    desk.bind = SimpleNamespace(class_name="SALFRAME")
+    desk.bind = SimpleNamespace(hwnd=window.hwnd, class_name="SALFRAME")
     obs = Observation(
         0,
         window.rect,

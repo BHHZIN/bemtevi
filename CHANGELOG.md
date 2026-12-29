@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.0rc16 · RC16 Windows preview
+
+- Revalidate the authorized window, process, thread, monitor and DPI at observation boundaries. Discard stale controls and cancel the rest of a batch when the input surface changes. Follow verified owned dialogs using the original window queue.
+- Resolve nested Win32 controls with identical bounds. Verify Select All and exact numeric replacements in supported native edit controls. Use selection patterns for identified list items without opening the document.
+- Report dispatch, selection changes, local visual evidence and inconclusive effects separately. Reject repeated ineffective actions and unsupported completion claims in scoped MCP sessions.
+- Keep an enabled managed page as the active target when a non-modal Chromium bubble appears. Preserve the independent cursor and existing confirmation requirements.
+- Add native task fixtures, a passive secondary-display preview, and a compatibility harness for ten Windows applications. Report macOS test progress and dump thread stacks if a test stalls.
+
 ## 0.24.0rc15.post7 · RC15.7 Windows preview
 
 - Use the same compact Codex desktop instructions in fresh and prepared sessions. Keep the selected model, reasoning effort and permissions in effect.

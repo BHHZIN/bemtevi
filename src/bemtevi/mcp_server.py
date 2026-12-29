@@ -20,6 +20,7 @@ from mcp import types as mcp_types
 from .app_ui import APP_URI, BEMTEVI_APP_HTML
 from .config import runs_dir
 from .core import speed as speed_mod
+from .core.action_feedback import ActionFeedback
 from .core.affinity import TargetUnavailable
 from .core.batches import arrows_only, parse_batch, refresh_navigation
 from .core.delta import ObservationDelta
@@ -78,7 +79,8 @@ BOUND_INSTRUCTIONS = (
     "Inspect receipt.status and replan only a certified unsent suffix from fresh metadata. Use yield refresh() when reading without local replanning. "
     "For time-sensitive visible conditions, use the bounded local reflex option instead of polling through model turns. "
     "Use ordinary commands for individual actions, confirmation and done. Batch predictable "
-    "steps, verify the result and stop on denial, a dialog, human input or uncertain delivery. "
+    "steps and verify the result. Reobserve after a layout change or owned dialog. Continue only on a "
+    "newly verified surface. Stop on denial, unverified dialogs, human input or uncertain delivery. "
     "Never approve, replay uncertain input, change focus or switch applications. Use regions for detail. "
     "If the observation identifies CDP, interact with the approved browser page through the same tools; browser and system shortcuts may be unavailable. "
     "If the observation identifies a cooperative Blender window, use the same ordinary pointer and key primitives; the locally approved event surface receives them directly. "
@@ -387,6 +389,7 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
     delta = ObservationDelta(allow_pinned_private=bool(automatic or local_bound and (getattr(runtime.desktop, "bind", None) or child_target)))
     batch_stop = threading.Event()
     batch_active = threading.Event()
+    action_feedback = ActionFeedback()
     # Bind references to the last view actually presented to this MCP client.
     # Do not keep screenshots, text input values or frames for other windows.
     presented = {}
@@ -422,6 +425,7 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
     def invalidate_automatic():
         nonlocal presented_document, presented_frame, delta
         close_notebook()
+        action_feedback.reset()
         presented.clear()
         presented_document = presented_frame = None
         delta = ObservationDelta(allow_pinned_private=True)
@@ -683,6 +687,24 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                         since = ""
                 if rebind:
                     runtime.rebind_affinity("rebind")
+                changed_surface = False
+                refresh = getattr(runtime, "refresh_workspace", None)
+                if scoped_client and callable(refresh):
+                    try:
+                        changed_surface = refresh()
+                    except (TargetUnavailable, RuntimeError, OSError, ValueError):
+                        stop_perception()
+                        forget_observation()
+                        close_notebook()
+                        raise
+                    if changed_surface:
+                        # A fresh client observation alone may adopt a new
+                        # geometry or owned surface. Never rebind in a batch.
+                        stop_perception()
+                        forget_observation()
+                        close_notebook()
+                        action_feedback.reset()
+                        since = ""
                 private = bool(private or scoped_client)
                 verify_previous = bool(compact_client and presented_frame and not include_image and not rebind)
                 need_image = (include_image or verify_previous or bool(regions) or comparison is not None or visual_gate is not None
@@ -703,6 +725,9 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
             # frame authorization only with fresh, exact local proof.
             same_frame = (verify_previous and presented_document == scoped_document(obs)
                           and delta.matches_presented_image(obs))
+            if changed_surface:
+                obs.notes.append("Window layout or owned dialog changed. Only references from this view are valid.")
+            action_feedback.observe(obs)
             remember_controls(obs, include_image=include_image or same_frame)
             if not include_image and not same_frame and scoped_client:
                 obs.notes.append("Call bemtevi_observe(include_image=true) before running a notebook cell.")
@@ -737,8 +762,8 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
             search_hint = ""
             pin_hint = (
                 (" Selected window. Use observe(target='list') to select another application. " if automatic else
-                 " Bound window only. Do not open dialogs or switch focus. ") +
-                "If a dialog blocks the window stop and wait for the operator. "
+                 " Bound window only. Never switch focus. ") +
+                "Reobserve after window changes. Stop if the new surface cannot be verified. "
                 "If a control moved, observe again before selecting a fresh reference."
             )
         def text(summary):
@@ -963,7 +988,8 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
         # without a reference needs the focused field's password flag.
         def needs_elements(items):
             return bool(presented_document and presented_document[-1] is not None) or any(
-                "ref" in c.args or c.kind in {"click", "double", "right", "drag", "type", "press", "seek_color", "visual_reflex"} for c in items
+                "ref" in c.args or c.kind in {"click", "double", "right", "drag", "type", "press", "seek_color", "visual_reflex"}
+                or c.kind == "done" and action_feedback.completion_pending() for c in items
             )
 
         try:
@@ -989,8 +1015,12 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                     visual_gate.check_request(comparison)
         except ValueError as exc:
             return [_text(f"INVALIDO: {exc}. Nenhum comando executado.")]
-        if lease and (not obs.foreground or lease.hwnd != obs.foreground.hwnd):
-            return [_text("DENIED: a janela mudou na fila. Observe novamente.")]
+        if lease:
+            try:
+                agent_link.check_target(lease, obs)
+            except TargetUnavailable:
+                forget_observation()
+                return [_text("DENIED: a janela mudou na fila. Observe novamente.")]
         if (presented_document and not rebind and scoped_document(obs) != presented_document
                 and any(c.kind not in ANNOTATION_KINDS and c.kind not in {"focus", "open"} for c in parsed)):
             return [_text("DENIED: janela, documento ou seleção mudou. Observe novamente. Nenhum comando executado.")]
@@ -1005,6 +1035,21 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                 if expected is None or live is None or not same_target(expected, live):
                     return [_text(f"DENIED: o controle #{ref} mudou. Observe a janela novamente. Nenhum comando executado.")]
         report: list[str] = []
+        feedback_targets = []
+        feedback_before = action_feedback.snapshot(obs, previous_image=True)
+        execution_mode = use_mode in (Mode.REVIEW, Mode.AUTO)
+
+        def report_effect(observed=None):
+            if not execution_mode:
+                return
+            receipt = (action_feedback.finish(feedback_targets, feedback_before, observed) if observed is not None
+                       else action_feedback.unobserved(feedback_targets, feedback_before))
+            feedback_targets.clear()
+            if receipt:
+                report.append("ACTION EFFECTS: " + json.dumps(receipt, separators=(",", ":")))
+                if notebook_result is not None:
+                    notebook_result["action_effects"] = receipt
+
         failed = 0
         interrupted = False
         attempted = 0
@@ -1060,12 +1105,20 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                             min_captured_at=time.perf_counter())
 
         def reflex_execute(command, observed):
+            nonlocal feedback_before
             if scoped_document(observed) != presented_document:
                 raise TargetUnavailable("Reflex document or selection changed.")
             if lease:
                 agent_link.verify(lease, observed)
             reflex_guard(observed)
+            target = action_feedback.target(command, observed)
+            if not feedback_targets:
+                feedback_before = action_feedback.snapshot(observed)
+                if action_feedback.deny_repeat(target):
+                    raise TargetUnavailable("Repeated input at the same target without observed progress.")
             policy, executed = runtime.executor.execute(command, observed, use_mode, allow_confirm=False, background=True)
+            if target is not None and executed.ok and not executed.denied and not executed.dry_run:
+                feedback_targets.append(target)
             try:
                 journal.add(
                     "command", kind=command.kind, raw=command.kind, args={},
@@ -1112,15 +1165,22 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                 failed += 1
                 report.append(f"- DENIED: {exc} {len(parsed) - idx} comando(s) cancelado(s)")
                 break
+            feedback_target = (action_feedback.target(cmd, obs, focus_known=not feedback_targets)
+                               if execution_mode else None)
+            if action_feedback.deny_repeat(feedback_target):
+                failed += 1
+                report.append(f"- DENIED: repeated input at the same target without observed progress. {len(parsed) - idx} command(s) cancelled without dispatch.")
+                break
             if visible_feedback and cmd.kind not in ANNOTATION_KINDS:
                 try:
                     progress = "digitando" if cmd.kind == "type" else progress_text(cmd, obs)
                     runtime.hud.status(f"bemtevi: {progress[:70]}", "working")
                 except Exception:
                     pass
-            if cmd.kind == "done" and (visual_gate is not None or cfg.get("safety.require_visual_verification", False)):
+            if cmd.kind == "done" and (visual_gate is not None or cfg.get("safety.require_visual_verification", False)
+                                       or execution_mode and (feedback_targets or action_feedback.completion_pending())):
                 decision = None
-                if visual_gate is None:
+                if visual_gate is None and cfg.get("safety.require_visual_verification", False):
                     result = ActionResult(False, cmd.kind, "Register visual comparison with verify_on_done=true using bemtevi_observe.", denied=True)
                     verification_denied = True
                 else:
@@ -1137,11 +1197,16 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                                          if lease else read_final(private=private, include_image=True))
                         if lease:
                             agent_link.check_target(lease, checked_final)
-                        comparison_result = visual_feedback(checked_final, None, check_gate=True)
                         if batch_stop.is_set() or _human_activity_since_batch():
-                            raise TargetUnavailable("Operator intervened during visual verification.")
-                        if not comparison_result.metrics["passed"]:
+                            raise TargetUnavailable("Operator intervened during completion verification.")
+                        if execution_mode:
+                            report_effect(checked_final)
+                        comparison_result = visual_feedback(checked_final, None, check_gate=True)
+                        if comparison_result is not None and not comparison_result.metrics["passed"]:
                             result = ActionResult(False, cmd.kind, "VISUAL VERIFICATION PENDING. Correct differences and verify again.", denied=True)
+                            verification_denied = True
+                        elif execution_mode and action_feedback.completion_pending() and comparison_result is None:
+                            result = ActionResult(False, cmd.kind, "ACTION VERIFICATION PENDING. Earlier input has no confirmed local effect; inspect the target before completion.", denied=True)
                             verification_denied = True
                         else:
                             decision, result = runtime.executor.execute(cmd, checked_final, use_mode, background=background)
@@ -1194,6 +1259,10 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                     simulated += 1
                 else:
                     delivered += 1
+                    if feedback_target is not None:
+                        feedback_targets.append(feedback_target)
+                    if execution_mode and cmd.kind == "done":
+                        action_feedback.reset()
             if result.dry_run:
                 state = "dry-run (type)" if cmd.kind == "type" else f"dry-run ({result.detail})"
                 log_kind = "chip_warn"
@@ -1202,12 +1271,20 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                 state = f"DENIED ({result.detail})"
                 log_kind = "chip_warn"
             elif result.ok and cmd.kind != "fail":
-                state = f"ok {result.ms}ms" + (f" ({result.detail})" if result.detail else "")
+                detail = result.detail
+                if feedback_target is not None or cmd.kind == "visual_reflex" and feedback_targets:
+                    detail = "dispatch acknowledged" + (f"; {detail}" if detail else "")
+                state = f"ok {result.ms}ms" + (f" ({detail})" if detail else "")
                 log_kind = "chip_ok"
             else:
                 failed += 1
-                state = f"FAILED ({result.detail})"
-                log_kind = "chip_err"
+                if getattr(runtime.desktop, "_scope_invalid", False) is True:
+                    state = ("VISUAL REFRESH REQUIRED (surface changed, remaining actions canceled. "
+                             "Do not repeat the last input. Call bemtevi_observe to verify the new surface.)")
+                    log_kind = "chip_warn"
+                else:
+                    state = f"FAILED ({result.detail})"
+                    log_kind = "chip_err"
             # Successful notebook primitives have a structured receipt. Keep
             # denials, errors and guard messages verbatim for recovery.
             if notebook_result is None or result.denied or not result.ok or result.dry_run:
@@ -1305,6 +1382,7 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
             notebook_result.update(attempted=attempted, delivered=delivered, simulated=simulated, failed=failed,
                                    interrupted=interrupted, refresh_required=refresh_required)
         if (vision or lease) and (failed or interrupted) and not (refresh_required or verification_denied and checked_final is not None):
+            report_effect()
             if compact_client:
                 forget_observation()
             return [_text("RESULTADOS:\n" + "\n".join(report) + "\nObserve novamente antes de continuar.")]
@@ -1331,6 +1409,7 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                 raise TargetUnavailable("Não foi possível validar a recuperação da janela.") from exc
 
         def rejected_refresh(exc):
+            report_effect()
             forget_observation()
             return [_text("RESULTADOS:\n" + "\n".join(report) + f"\nDENIED: {exc} Observe novamente antes de continuar.")]
 
@@ -1340,7 +1419,9 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
             if checked_final is not None:
                 fresh = checked_final
             else:
-                need_image = refresh_required or include_image or bool(regions) or comparison is not None or visual_gate is not None
+                need_image = (refresh_required or include_image or bool(regions) or comparison is not None
+                              or visual_gate is not None
+                              or bool(feedback_before.tiles and action_feedback.needs_image(feedback_targets)))
                 def read_after_batch(**options):
                     current = _observe(min_captured_at=time.perf_counter(), **options)
                     # A browser can acknowledge a click or wheel event before
@@ -1388,6 +1469,7 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                     with _frame(fresh):
                         pass  # the same fresh frame must decode before exposure
         except (TargetUnavailable, ValueError) as exc:
+            report_effect()
             if refresh_required:
                 return rejected_refresh(exc)
             if compact_client:
@@ -1414,6 +1496,8 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
             except TargetUnavailable as exc:
                 return rejected_refresh(exc)
             report.append("VISUAL REFRESH REQUIRED: Fresh authorized observation. Replan cancelled actions from this state; never replay an uncertain action.")
+        if checked_final is None:
+            report_effect(None if interrupted else fresh)
         remember_controls(fresh, include_image=include_image)
         if notebook_result is not None:
             # Intermediate frames belong only to the local cell. Do not advance
@@ -1536,7 +1620,9 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                                  "rect": [l, t, r, b], "enabled": bool(element.enabled), "password": bool(element.password),
                                  "visible": visible,
                                  "selectable": not redact and len(element.name) <= 80 and len(element.role) <= 48,
-                                 "focused": bool(element.focused)})
+                                 "focused": bool(element.focused),
+                                 "toggle_state": None if redact else element.toggle_state,
+                                 "selected": None if redact else element.selected})
             result = {"ok": True, "width": width, "height": height, "elements": controls,
                       "elements_complete": observed.elements_complete and len(observed.elements) <= element_limit}
             capabilities = getattr(runtime.desktop, "input_capabilities", None)
@@ -1587,6 +1673,8 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                             raise ValueError("Register the visual completion gate in bemtevi_observe before starting a notebook cell.")
                         visual_gate.check_request(comparison)
                 feedback = checkpoint_feedback(observed)
+                if use_mode in (Mode.REVIEW, Mode.AUTO):
+                    action_feedback.observe(observed)
                 return remember(observed, feedback)
             except (TargetUnavailable, ValueError, sqlite3.Error) as exc:
                 return {"ok": False, "detail": str(exc)}
@@ -1624,6 +1712,8 @@ def build_server(runtime: Runtime, *, client_mode: Mode | None = None, agent_lin
                 }
                 if "visual_samples" in outcome:
                     receipt.update(changed=outcome["visual_changes"], sampled=outcome["visual_samples"])
+                if "action_effects" in outcome:
+                    receipt["effects"] = outcome["action_effects"]
                 if outcome.get("safe_refresh") and count < len(parsed):
                     receipt["next"] = parsed[count].kind
                 groups.append(receipt)

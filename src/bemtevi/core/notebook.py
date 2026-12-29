@@ -139,6 +139,12 @@ def _metadata(raw: Any) -> dict:
             "visible": element.get("visible", True) is True and _pixel_rect(list(rect), width, height),
             "selectable": element.get("selectable", True) is True and len(role) <= 80 and len(name) <= 160,
         })
+        if not password:
+            if type(element.get("selected")) is bool:
+                result["elements"][-1]["selected"] = element["selected"]
+            state = element.get("toggle_state")
+            if type(state) is int and state in (0, 1, 2):
+                result["elements"][-1]["toggle_state"] = state
     if isinstance(raw.get("summary"), str):
         result["summary"] = raw["summary"][:8192]
     if isinstance(raw.get("capabilities"), dict):

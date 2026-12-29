@@ -125,6 +125,7 @@ class WindowWatch:
         self.private_window = isinstance(desktop, WindowsDesktop)
         self.pid = (window_pid(self.target.hwnd) if self.private_window and self.target
                     else getattr(getattr(desktop, "bind", None), "pid", None))
+        self.scope_generation = getattr(desktop, "scope_generation", None)
         self.stop = batch_stop if batch_stop is not None else threading.Event()
         self.human_activity = human_activity
         self.navigation = navigation
@@ -193,8 +194,8 @@ class WindowWatch:
 
     def _validate_target(self):
         w = self.target
-        if not w:
-            raise TargetUnavailable("Janela indisponível.")
+        if not w or getattr(self.desktop, "scope_generation", None) != self.scope_generation:
+            raise TargetUnavailable("Janela indisponível ou vínculo alterado.")
         live = _codex_window(w.hwnd, self.pid) if self.private_window else self.desktop._window()
         if (not w or not live or (w.hwnd, w.process, w.class_name, w.rect) !=
                 (live.hwnd, live.process, live.class_name, live.rect)

@@ -148,3 +148,21 @@ uv run python evals/windows_pilot.py --execute --model "provider/model" --window
 Use a different output folder each run. Short pilots can select --tasks focus,amend and --trials 1. Each attempt limits the child profile and tool permissions. This does not isolate the operating system. Use a disposable desktop. An unexpected input event on the protected test window or during its simulated pause invalidates the attempt.
 
 Process completion and tool calls alone cannot certify success. The final state, allowed tools, exit status and absence of interference must all pass. The report records actual task and completion times, costs when observable, environment, variants, order and git state. Include failures, unverified and skipped counts when presenting results. See [full historical harness notes](https://github.com/BHHZIN/bemtevi/blob/98ed33d/evals/README.md).
+
+## Windows native controls and application compatibility
+
+Use Windows 11 with an unlocked interactive desktop. The native task worker creates an inactive Win32 desktop, a disposable profile and a local application with genuine Windows controls. It never switches the input desktop. A separate display is optional for the passive preview. The preview mirrors the synthetic window and draws the pointer at its observed location. It hides when the user enters its monitor.
+
+```powershell
+uv run --no-sync python evals/native_windows_bench.py --task decimal --model luna --out dist/probe-one
+uv run --no-sync python evals/native_windows_bench.py --execute --task dialog --model terra --out dist/trial-one
+uv run --no-sync python evals/native_compatibility.py --launcher (Resolve-Path .venv/Scripts/bemtevi.exe) --out dist/apps-one --timeout 45
+```
+
+The first command is a calibration. Only `--execute` starts a paid model turn through the configured Codex CLI. Authorize the client locally first. Each trial requires a new directory. The goal contains the requested outcome and scope restrictions. Do not give the model a solution, verifier or coordinates. For paired runs keep model, effort, time limit, goal and initial fixture identical. Record the version, Git state, Windows build and all attempts.
+
+Score `toolbar`, `decimal`, `dialog`, `resize` and `toggle` by the committed application state, including the full decimal strings. Score `noop` separately. This control never connects. A correct response acknowledges the visible offline state. Report time to the first correct save on matched successes and wall time including failures. Do not present one pass as a speed distribution.
+
+For the optional preview, create a private, empty directory on local storage, start `python evals/benchmark_preview.py DIRECTORY` and add `--preview DIRECTORY` to the trial. Create a file named `close` in that directory to stop the viewer. Use only disposable synthetic targets. The viewer is not a physical input channel.
+
+The compatibility harness runs fixed MCP commands without a planner. It uses private sample documents, local native controls and disposable application profiles. Some cases are read-only. Count these, partial receipts, unsupported applications and failures separately. A successful state read does not establish autonomous task completion. Keep raw captures and local profiles outside source control.

@@ -1016,7 +1016,13 @@ class Executor:
         guarded = getattr(self.desktop, "isolated", False) or getattr(self.desktop, "shared_input_locked", False)
         if guarded and mode not in (Mode.GUIDE, Mode.DRY_RUN):
             from .focus import dialog_trigger
-            if decision.verdict != Verdict.DENY and dialog_trigger(kind, a, obs):
+            # A detached window cannot take the user's foreground. Permit
+            # a single click there only after re-checking desktop isolation.
+            # The regular policy and per-dispatch identity checks still apply.
+            can_open = getattr(self.desktop, "can_open_owned_dialog", None)
+            if (decision.verdict != Verdict.DENY and dialog_trigger(kind, a, obs)
+                    and not (kind == "click" and a.get("button", "left") == "left" and a.get("count", 1) == 1
+                             and callable(can_open) and can_open() is True)):
                 reason = T(
                     "Diálogo que pode assumir o foco. Abra-o manualmente ou use uma ação direta na janela.",
                     "This dialog can take focus. Open it manually or use an action within the window.",
@@ -1213,6 +1219,18 @@ class Executor:
                 sx, sy = self._resolve(obs, a)
                 button = a.get("button", "right" if kind == "right" else "left")
                 count = int(a.get("count", 2 if kind == "double" else 1))
+                if (el is None and bg and isolated and button == "left" and count == 1
+                        and getattr(self.desktop, "requested_transport", None) == "auto"
+                        and getattr(self.desktop, "transport", None) == "messages"
+                        and not getattr(self.desktop, "_office", False)):
+                    from .background import state_pattern
+
+                    # Use only an exact and unambiguous stateful control. The
+                    # scoped UIA path revalidates its identity before dispatch.
+                    hits = [e for e in obs.elements if e.rect[0] <= sx < e.rect[2]
+                            and e.rect[1] <= sy < e.rect[3] and state_pattern(e)]
+                    if len(hits) == 1 and obs.element_at(float(a["x"]), float(a["y"])) is hits[0]:
+                        el = hits[0]
                 target = self._point_target(sx, sy, el)
                 if bg or self._own_cursor() or self._overlay_cursor_mode() == "always":
                     tw, th = self._rect_dims(el)

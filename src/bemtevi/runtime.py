@@ -282,6 +282,19 @@ class Runtime:
             task_active = self.active_task() is not None
         return observe_with_affinity(self.desktop, self.affinity, task_active=bool(task_active), **kwargs)
 
+    def refresh_workspace(self) -> bool:
+        """Adopt safe workspace changes only before an explicit idle observation."""
+        refresh = getattr(self.desktop, "refresh_scope", None)
+        if not self.isolated or not callable(refresh):
+            return False
+        if self.active_task() or self.executor.batch_stop is not None or self._takeover_busy()[0]:
+            raise RuntimeError("Pare a tarefa atual antes de atualizar a janela.")
+        changed = refresh()
+        if changed:
+            self.executor._agent_cursor = None
+            self.affinity.release("workspace-scope")
+        return changed
+
     def attach_agent_pointer(self):
         """One native marker for the whole session, independent of the popup process."""
         from .core.workspace_pointer import WorkspacePointer
@@ -550,6 +563,11 @@ class Runtime:
             self.affinity.release("new_task")
         except Exception:
             pass
+        if self.isolated and agent_link is None:
+            try:
+                self.refresh_workspace()
+            except (RuntimeError, OSError, ValueError) as exc:
+                return {"status": "failed", "summary": str(exc)}
         mode_obj = mode if isinstance(mode, Mode) else mode_from_str(mode or self.config.get("safety.mode"), Mode.REVIEW)
         planner_spec = str(planner or self.config.role("planner"))
         decider_spec = str(decider or self.config.role("decider"))

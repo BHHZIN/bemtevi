@@ -19,6 +19,8 @@ class AgentLink:
         self.session = None
         self.snapshot = None
         self.pid_lookup = pid_lookup
+        self._observed_target = None
+        self._observed_scope = None
 
     def connect(self, client):
         if self.session is None:
@@ -32,6 +34,8 @@ class AgentLink:
             self.session.close()
             self.session = None
         self.snapshot = None
+        self._observed_target = None
+        self._observed_scope = None
 
     def _target(self, obs):
         hwnd = obs.foreground.hwnd if obs.foreground else 0
@@ -43,20 +47,30 @@ class AgentLink:
     def observe(self, desktop, read, *, private, include_image, include_elements=True):
         """Bracket the actual read. Never hand out a frame from inside another batch."""
         self.snapshot = None
+        self._observed_target = None
+        self._observed_scope = None
         try:
             binding = getattr(desktop, "bind", None)
             if binding:
                 key = binding.hwnd, binding.pid
+                surface = getattr(desktop, "active_binding", binding)
+                expected = surface.hwnd, surface.pid
             else:
                 # For an unbound session affinity resolves the target at read time.
                 key = self._target(read(private=True, include_image=False, include_elements=False))
+                expected = key
+            scope = getattr(desktop, "scope_generation", None)
             generation = self.session.observe(*key)
             if generation is None:
                 raise TargetUnavailable(_REOBSERVE)
             obs = read(private=private, include_image=include_image, include_elements=include_elements)
-            if self._target(obs) != key or self.session.generation(*key) != generation:
+            if (self._target(obs) != expected or self.session.generation(*key) != generation
+                    or getattr(desktop, "scope_generation", None) != scope
+                    or getattr(desktop, "_scope_invalid", False)):
                 raise TargetUnavailable(_REOBSERVE)
             self.snapshot = (*key, generation)
+            self._observed_target = expected
+            self._observed_scope = (desktop, scope)
             return obs
         except (sqlite3.Error, OSError) as exc:
             raise TargetUnavailable(_OFFLINE) from exc
@@ -64,6 +78,8 @@ class AgentLink:
     @contextmanager
     def reserve(self, stop, count):
         observed, self.snapshot = self.snapshot, None
+        target, self._observed_target = self._observed_target, None
+        scope, self._observed_scope = self._observed_scope, None
         if not observed:
             raise TargetUnavailable("Use bemtevi_observe antes de agir.")
         hwnd, pid, generation = observed
@@ -73,8 +89,13 @@ class AgentLink:
                     raise TargetUnavailable(_REOBSERVE)
                 if batch.cancelled:
                     raise TargetUnavailable("Lote cancelado pela central. Observe novamente.")
-                if self.pid_lookup(hwnd) != pid:
+                target = target or (hwnd, pid)
+                if (self.pid_lookup(hwnd) != pid or self.pid_lookup(target[0]) != target[1]
+                        or (scope and (getattr(scope[0], "scope_generation", None) != scope[1]
+                                       or getattr(scope[0], "_scope_invalid", False)))):
                     raise TargetUnavailable(_REOBSERVE)
+                batch.observed_target = target
+                batch.observed_scope = scope
                 batch.failed = True
                 yield batch
         except (sqlite3.Error, OSError) as exc:
@@ -82,7 +103,11 @@ class AgentLink:
             raise TargetUnavailable(_OFFLINE) from exc
 
     def check_target(self, batch, obs):
-        if batch.cancelled or self._target(obs) != (batch.hwnd, batch.pid):
+        expected = getattr(batch, "observed_target", (batch.hwnd, batch.pid))
+        scope = getattr(batch, "observed_scope", None)
+        if (batch.cancelled or self._target(obs) != expected
+                or (scope and (getattr(scope[0], "scope_generation", None) != scope[1]
+                                       or getattr(scope[0], "_scope_invalid", False)))):
             raise TargetUnavailable(_REOBSERVE)
 
     def verify(self, batch, obs):

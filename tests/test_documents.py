@@ -50,6 +50,7 @@ def test_only_address_inside_formula_toolbar_is_used():
 def test_stale_or_empty_address_blocks_before_post(monkeypatch, now):
     desk = object.__new__(workspace.WorkspaceDesktop)
     monkeypatch.setattr(uia, "IS_WINDOWS", False)
+    desk.bind = SimpleNamespace(hwnd=CALC.hwnd)
     desk._calc, desk._location, desk.fence = True, "C2", None
     desk._window = lambda: CALC
     monkeypatch.setattr(uia, "enumerate_bound_elements", lambda *a, **kw: [BAR, replace(BOX, name=now)] if now is not None else [])
@@ -63,6 +64,7 @@ def test_stale_or_empty_address_blocks_before_post(monkeypatch, now):
 def test_completed_click_can_change_cell_for_next_command(monkeypatch):
     desk = object.__new__(workspace.WorkspaceDesktop)
     monkeypatch.setattr(uia, "IS_WINDOWS", False)
+    desk.bind = SimpleNamespace(hwnd=CALC.hwnd)
     desk._calc, desk._location, desk.fence = True, "A1", None
     desk._window = lambda: CALC
     desk._guard = Mock()
@@ -264,7 +266,7 @@ def writer(monkeypatch):
     desk = object.__new__(workspace.WorkspaceDesktop)
     desk._window = lambda: replace(CALC, title="Texto — LibreOffice Writer")
     desk._rect = CALC.rect
-    desk.bind = SimpleNamespace(class_name="SALFRAME")
+    desk.bind = SimpleNamespace(hwnd=CALC.hwnd, class_name="SALFRAME")
     desk.fence = Mock()
     desk._guard = Mock()
     desk._office, desk._calc = True, False

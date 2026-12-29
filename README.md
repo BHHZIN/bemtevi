@@ -13,9 +13,11 @@
 
 ## Try it without an API key
 
-**0.24.0rc15.post7** is the latest Windows x64 preview. [Download RC15.7](https://github.com/BHHZIN/bemtevi/releases/download/v0.24.0rc15.post7/bemtevi-0.24.0rc15.post7-windows-x64.exe) or [check the release and SHA-256 digest](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc15.post7).
+**0.24.0rc16** is the latest Windows x64 preview. [Download RC16](https://github.com/BHHZIN/bemtevi/releases/download/v0.24.0rc16/bemtevi-0.24.0rc16-windows-x64.exe) or [check the release and SHA-256 digest](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc16).
 
 **With an installer**, check the SHA-256 digest, run the installer and choose the Bemtevi setup shortcut, then **Try without a key**. The installer is unsigned. The demo uses a simulated desktop.
+
+**RC16** adds verified window recovery and control-state checks on Windows. A fresh observation can follow a verified owned dialog or a resized window. [See the new receipts and limitations](docs/clients.md#window-changes-and-action-receipts).
 
 **From source**, open PowerShell at the repository root. Use [uv](https://docs.astral.sh/uv/) and Python 3.11 through 3.13.
 

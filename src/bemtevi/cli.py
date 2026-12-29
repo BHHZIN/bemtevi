@@ -650,6 +650,7 @@ def cmd_observe(args: argparse.Namespace) -> int:
 
     rt = Runtime(cfg, fake=bool(args.fake), headless=True, no_hooks=True)
     try:
+        rt.refresh_workspace()
         obs = rt.desktop.observe(
             private=bool(args.private),
             include_image=not args.no_image,

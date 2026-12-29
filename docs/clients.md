@@ -18,6 +18,14 @@ Codex, Hermes and other MCP clients receive images in ordinary tool results. The
 
 Use the image returned by `bemtevi_act` as the next observation. Use `since="start"` followed by the returned token to omit identical images and unchanged elements. Batch predictable actions while preserving confirmation and verification.
 
+### Window changes and action receipts
+
+RC16 keeps an authorized window and its verified owned dialog in one queue. When a resize, monitor change, DPI change or dialog invalidates a batch, pending commands are canceled. Call `bemtevi_observe` for a fresh view before continuing. Only use references and coordinates from that view. Inspect what changed before deciding the next action. Never replay an uncertain input.
+
+A dialog must have a verified ownership chain, the authorized process and a visible surface on the same monitor. An unrelated or ambiguous window stops the session. On the shared desktop, the existing focus guard still blocks actions known to steal focus. The inactive desktop benchmark does not establish that every application supports background dialogs.
+
+An `ok` receipt acknowledges dispatch. `ACTION EFFECTS` can report a verified selection change, local visual change, lack of local change or inconclusive evidence. A pixel change alone cannot establish that a form was saved. Verify the final state in the application. A blocked repeat or pending completion calls for new evidence, a different safe action, or a report that the task is blocked.
+
 ## Visual detail and completion
 
 Use `regions` on `bemtevi_observe` or `bemtevi_act` for up to four lossless detail crops of the current authorized screenshot. Coordinates are `[left, top, right, bottom]` in the full image. The crop keeps its native captured pixels; add its stated origin to local crop coordinates when acting. A bound Windows window is captured at its native resolution. Use `include_image=false` to return only the requested details and comparison output, avoiding the full image.
@@ -63,7 +71,7 @@ args = ["mcp", "--background", "--private", "--client-mode", "guide"]
 }
 ```
 
-## RC15.7 desktop sessions
+## Desktop sessions in RC16
 
 Fresh and prepared Codex desktop sessions share a short set of desktop instructions. The desktop connection uses the selected model and effort. Coding tools, personal skills and unrelated integrations stay outside this session. The launcher leaves the user's CLI configuration unchanged.
 

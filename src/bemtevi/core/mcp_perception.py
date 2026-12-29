@@ -69,6 +69,8 @@ class McpPerception:
         self.runtime = runtime
         self.desktop = runtime.desktop
         self.binding = self.desktop.bind
+        self.active_binding = getattr(self.desktop, "active_binding", self.binding)
+        self.scope_generation = getattr(self.desktop, "scope_generation", None)
         self.monitor = runtime.monitor
         self.interval = 1.0 / max(1.0, min(8.0, fps))
         self.max_age_s = max(0.05, min(0.5, max_age_s))
@@ -95,13 +97,15 @@ class McpPerception:
         if self._stop.is_set():
             raise TargetUnavailable(self._reason or "Continuous local perception stopped.")
         if (self.runtime.desktop is not self.desktop or self.runtime.executor.desktop is not self.desktop
-                or self.desktop.bind != self.binding or self.runtime.monitor is not self.monitor):
+                or self.desktop.bind != self.binding or self.runtime.monitor is not self.monitor
+                or getattr(self.desktop, "active_binding", self.binding) != self.active_binding
+                or getattr(self.desktop, "scope_generation", None) != self.scope_generation):
             raise TargetUnavailable("Continuous perception target changed. Restart the local session.")
         if (not self._hooks_ready(self.monitor) or self.runtime.human_paused.is_set()
                 or self.monitor.physical_activity_since(self._started_at)):
             raise TargetUnavailable("Continuous perception stopped for physical input or missing hooks.")
         window = self.desktop._window()
-        if window.hwnd != self.binding.hwnd or (self._rect is not None and window.rect != self._rect):
+        if window.hwnd != self.active_binding.hwnd or (self._rect is not None and window.rect != self._rect):
             raise TargetUnavailable("Continuous perception stopped because the bound window moved.")
         if window.foreground or self.desktop._dialog_visible():
             raise TargetUnavailable("Continuous perception stopped for operator focus or a dialog.")
@@ -262,7 +266,7 @@ class McpPerception:
     def _check_observation(self, obs: Observation) -> WindowInfo:
         window = self._checked_window()
         l, t, r, b = window.rect
-        ml, mt, mr, mb = self.binding.monitor
+        ml, mt, mr, mb = self.active_binding.monitor
         if (not obs.private or not obs.pinned or obs.foreground is None
                 or _window_key(obs.foreground) != _window_key(window)
                 or obs.capture != (l, t, r - l, b - t) or obs.image_size != (r - l, b - t)

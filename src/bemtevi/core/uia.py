@@ -303,6 +303,29 @@ class _CachedControls(list[ElementInfo]):
     complete = False
 
 
+def _cached_states(get, protected: bool) -> dict:
+    """Read discrete states only when the provider exposes the corresponding pattern."""
+    result = {}
+    if protected:
+        return result
+    # Checking pattern availability prevents unsupported UIA defaults (0, False)
+    # being interpreted as evidence of a real control state.
+    for available, prop, name in ((30041, 30086, "toggle_state"), (30036, 30079, "selected")):
+        try:
+            if get(available) is not True:
+                continue
+            state = get(prop)
+        except InterruptedError:
+            raise
+        except Exception:
+            continue
+        if name == "toggle_state" and type(state) is int and state in (0, 1, 2):
+            result[name] = state
+        if name == "selected" and type(state) is bool:
+            result[name] = state
+    return result
+
+
 def _cached_elements(array, role_names, limit, *, location_only=False):
     """Project one UIA snapshot only. Never request Value or Text patterns."""
     out = _CachedControls()
@@ -349,6 +372,7 @@ def _cached_elements(array, role_names, limit, *, location_only=False):
                 runtime_id=rid,
                 automation_id=(get(30011) or "")[:60],
                 depth=0 if i == 0 else 1,
+                **_cached_states(get, protected),
             )
         )
     else:
@@ -398,7 +422,8 @@ def enumerate_bound_elements(hwnd: int, *, max_elements: int = 120, calc_retry=F
 
             uia = _AutomationClient.instance().IUIAutomation
             request = uia.CreateCacheRequest()
-            for prop in (30000, 30001, 30003, 30005, 30008, 30010, 30011, 30019, 30022):
+            for prop in (30000, 30001, 30003, 30005, 30008, 30010, 30011, 30019, 30022,
+                         30036, 30041, 30079, 30086):
                 request.AddProperty(prop)
             element = auto.ControlFromHandle(hwnd).Element
             condition = uia.CreateTrueCondition()
@@ -536,6 +561,30 @@ def same_target(previous: ElementInfo, live: ElementInfo) -> bool:
     )
 
 
+def _state_control(hwnd: int, el: ElementInfo):
+    """Resolve a live control by cached runtime ID in one bounded window search."""
+    try:
+        import uiautomation as auto
+        from uiautomation.uiautomation import _AutomationClient
+
+        uia = _AutomationClient.instance().IUIAutomation
+        request = uia.CreateCacheRequest()
+        request.AddProperty(30000)
+        root = auto.ControlFromHandle(hwnd).Element
+        row = root.FindAllBuildCache(7, uia.CreateTrueCondition(), request)
+        key = runtime_key(el.runtime_id)
+        for i in range(min(600, row.Length)):
+            candidate = row.GetElement(i)
+            if runtime_key(candidate.GetCachedPropertyValue(30000)) == key:
+                return auto.Control.CreateControlFromElement(candidate)
+    except InterruptedError:
+        raise
+    except Exception:
+        # Providers without BuildCache support retain the scoped DFS lookup.
+        pass
+    return None
+
+
 def scoped_control(hwnd: int, el: ElementInfo, *, allow_provider_child=False):
     """Resolve and verify an exact element from the approved window tree.
 
@@ -546,11 +595,13 @@ def scoped_control(hwnd: int, el: ElementInfo, *, allow_provider_child=False):
     if not IS_WINDOWS or not hwnd or not el.enabled or not el.runtime_id:
         return None
     try:
-        from .background import _uia_find
+        from .background import _uia_find, state_pattern
         from .winapi import window_pid
 
         owner = window_pid(hwnd)
-        control = _uia_find(hwnd, el.runtime_id)
+        control = _state_control(hwnd, el) if state_pattern(el) else None
+        if control is None:
+            control = _uia_find(hwnd, el.runtime_id)
         if control is None or not owner or (not allow_provider_child and int(control.ProcessId) != owner):
             return None
         rect = _rect_tuple(control)
