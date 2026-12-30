@@ -6,7 +6,6 @@ wraps `sounddevice` (imported lazily) and emits utterance/partial events on work
 
 from __future__ import annotations
 
-import queue
 import threading
 import unicodedata
 from collections import deque
@@ -231,7 +230,11 @@ class ContinuousListener:
         self.on_partial = on_partial or (lambda _a: None)
         self.on_speech_start = on_speech_start or (lambda: None)
         self.on_error = on_error or (lambda _m: None)
-        self._q: queue.Queue = queue.Queue()
+        self._events: deque[tuple[int, str, Any]] = deque()
+        self._event_ready = threading.Condition()
+        self._generation = 0
+        self._capture_generation = 0
+        self._worker_event: tuple[int, str, Any] | None = None
         self._paused = threading.Event()
         self._stop = threading.Event()
         self._stream = None
@@ -255,8 +258,11 @@ class ContinuousListener:
         self._thread.start()
 
     def set_paused(self, paused: bool) -> None:
-        if paused:
+        if paused and not self._paused.is_set():
             self._paused.set()
+            self.cancel_pending()
+        elif paused:
+            return
         else:
             self._paused.clear()
 
@@ -276,41 +282,77 @@ class ContinuousListener:
             except Exception:
                 pass
             self._stream = None
-        self._q.put(None)
+        self.cancel_pending()
         if self._thread is not None:
             self._thread.join(timeout=1.5)
             self._thread = None
 
+    def cancel_pending(self) -> None:
+        """Discard queued audio and invalidate an in-flight STT result."""
+        with self._event_ready:
+            self._generation += 1
+            self._events.clear()
+            self._event_ready.notify_all()
+
+    def event_generation(self) -> int | None:
+        """Token for the callback currently on the worker; None if it became stale."""
+        with self._event_ready:
+            event = self._worker_event
+            if event is not None and event[0] != self._generation:
+                return None
+            if self._paused.is_set() or self._stop.is_set():
+                return None
+            return self._generation
+
+    def generation_is_current(self, generation: int) -> bool:
+        with self._event_ready:
+            return generation == self._generation and not self._paused.is_set() and not self._stop.is_set()
+
+    def _enqueue(self, kind: str, audio, generation: int) -> None:
+        with self._event_ready:
+            if generation != self._generation or self._paused.is_set() or self._stop.is_set():
+                return
+            # Slow STT needs only the newest queued hypothesis; a final consumes
+            # the pending partial of its utterance. Never cross a speech boundary.
+            if self._events and self._events[-1][:2] == (generation, "partial"):
+                if kind in ("partial", "utterance"):
+                    self._events.pop()
+            self._events.append((generation, kind, audio))
+            self._event_ready.notify()
+
     def _cb(self, indata, _frames, _time_info, status) -> None:  # sounddevice thread: keep it light
         try:
+            with self._event_ready:
+                generation = self._generation
+            if generation != self._capture_generation:
+                self.segmenter.reset()
+                self._was_active = False
+                self._capture_generation = generation
             if self._paused.is_set() or self._stop.is_set():
-                if self._was_active:
-                    self.segmenter.reset()
-                    self._was_active = False
                 return
             block = indata[:, 0].copy() if getattr(indata, "ndim", 1) > 1 else indata.copy()
             events = self.segmenter.feed(block)
             active = self.segmenter._active
             if active and not self._was_active:
-                self._q.put(("speech_start", None))
+                self._enqueue("speech_start", None, generation)
             self._was_active = active
             for kind, audio in events:
-                self._q.put((kind, audio))
+                self._enqueue(kind, audio, generation)
         except Exception:
             pass
 
     def _worker(self) -> None:
         while not self._stop.is_set():
+            with self._event_ready:
+                self._event_ready.wait_for(lambda: self._events or self._stop.is_set())
+                if self._stop.is_set():
+                    break
+                event = self._events.popleft()
+                self._worker_event = event
+            generation, kind, audio = event
             try:
-                item = self._q.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            if item is None:
-                break
-            kind, audio = item
-            if self._paused.is_set() and kind != "speech_start":
-                continue
-            try:
+                if not self.generation_is_current(generation):
+                    continue
                 if kind == "utterance":
                     self.on_utterance(audio)
                 elif kind == "partial":
@@ -319,6 +361,10 @@ class ContinuousListener:
                     self.on_speech_start()
             except Exception as exc:
                 try:
-                    self.on_error(str(exc))
+                    if self.generation_is_current(generation):
+                        self.on_error(str(exc))
                 except Exception:
                     pass
+            finally:
+                with self._event_ready:
+                    self._worker_event = None

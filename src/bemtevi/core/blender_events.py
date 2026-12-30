@@ -1,6 +1,7 @@
-"""Operator-managed Blender input through Blender's own scoped UI event queue."""
+"""Operator-managed Blender events and opt-in declarative scene creation."""
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
@@ -15,7 +16,11 @@ from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from PIL import Image
+
 from ..resources.blender.protocol import MAX_EVENTS, PROTOCOL, read, write
+from ..resources.blender.scene_capture import CAPTURE_SECONDS, capture_path, read_capture
+from ..resources.blender.scene_protocol import validate_primitives
 from .affinity import TargetUnavailable
 from .touch import TouchInterrupted
 
@@ -121,6 +126,7 @@ class BlenderBinding:
     session: str
     window: int
     token: str = field(repr=False)
+    allow_scene: bool = False
 
     @property
     def descriptor(self) -> Path:
@@ -151,6 +157,8 @@ class BlenderBinding:
                 and re.fullmatch(r"[0-9a-f]{32}", binding.session)
                 and re.fullmatch(r"[0-9a-f]{64}", binding.token)
                 and type(binding.window) is int and binding.window > 0
+                and type(binding.allow_scene) is bool
+                and (not binding.allow_scene or Path(binding.project) == profile.parent / "Untitled.blend")
             )
         except (TypeError, ValueError, AttributeError) as exc:
             raise TargetUnavailable("Invalid managed Blender registration.") from exc
@@ -168,6 +176,11 @@ class BlenderBinding:
             if (profile.resolve(strict=True) != profile or self.directory.resolve(strict=True) != self.directory
                     or self.descriptor.resolve(strict=True) != self.descriptor):
                 raise ValueError("registration moved")
+            if self.allow_scene:
+                project = Path(self.project)
+                if (project != profile.parent / "Untitled.blend" or project.resolve(strict=True) != project
+                        or not project.is_file() or project.is_symlink()):
+                    raise ValueError("scene project moved")
             stored = BlenderBinding.from_dict(json.loads(self.descriptor.read_text(encoding="utf-8")))
         except (OSError, ValueError) as exc:
             raise TargetUnavailable("Managed Blender registration unavailable.") from exc
@@ -191,14 +204,17 @@ def _ready(folder: Path, token: str, session: str, pid: int, project: str):
         )
     except (OSError, ValueError, TypeError) as exc:
         raise TargetUnavailable("Managed Blender event bridge unavailable.") from exc
-    if not valid:
+    if not valid or type(data.get("scene_allowed", False)) is not bool:
         raise TargetUnavailable("Blender event bridge scope is stale or invalid.")
     return data
 
 
 def launch_managed_blender(root: Path, *, blender: Path | None = None, project: Path | None = None,
-                           window_rect: Rect | None = None, timeout: float = 45.0) -> BlenderBinding:
+                           window_rect: Rect | None = None, timeout: float = 45.0,
+                           allow_scene: bool = False) -> BlenderBinding:
     """Explicit local operation only; the model cannot launch or authorize this bridge."""
+    if type(allow_scene) is not bool or allow_scene and project is not None:
+        raise ValueError("Scene creation requires an explicitly authorized new managed project.")
     if os.name != "nt":
         raise TargetUnavailable("Managed Blender input requires Windows.")
     import win32con
@@ -235,6 +251,8 @@ def launch_managed_blender(root: Path, *, blender: Path | None = None, project: 
     if project is None:
         project_path = str(folder / "Untitled.blend")
         prep["BTV_BLENDER_NEW_PROJECT"] = project_path
+        if allow_scene:
+            prep["BTV_BLENDER_EMPTY_SCENE"] = "1"
     try:
         subprocess.run([str(exe), "--background", "--factory-startup", "--disable-autoexec",
                         "--python-exit-code", "1", "--python", str(_RESOURCES / "prepare_profile.py")],
@@ -246,6 +264,8 @@ def launch_managed_blender(root: Path, *, blender: Path | None = None, project: 
         raise TargetUnavailable("Managed Blender project unavailable after setup.")
     env.update(BTV_BLENDER_EVENT_DIR=str(events), BTV_BLENDER_EVENT_TOKEN=token,
                BTV_BLENDER_SESSION=session, BTV_BLENDER_PROJECT=project_path.casefold())
+    if allow_scene:
+        env["BTV_BLENDER_ALLOW_SCENE"] = "1"
     argv = [str(exe), "--disable-autoexec", "--enable-event-simulate", "-noaudio"]
     if project_path:
         argv.append(project_path)
@@ -276,12 +296,14 @@ def launch_managed_blender(root: Path, *, blender: Path | None = None, project: 
                     with suppress(Exception):
                         win32gui.SetForegroundWindow(foreground)
                 info = _ready(events, token, session, proc.pid, project_path)
+                if info.get("scene_allowed", False) is not allow_scene:
+                    raise TargetUnavailable("Blender scene authorization was not verified.")
                 executable, created = _identity(proc.pid)
                 if Path(executable) != exe:
                     raise TargetUnavailable("Blender executable identity changed.")
                 binding = BlenderBinding.from_dict(dict(profile=str(profile), hwnd=hwnd, pid=proc.pid,
                     executable=executable, created=created, project=project_path, session=session,
-                    window=info["window"], token=token))
+                    window=info["window"], token=token, allow_scene=allow_scene))
                 binding.descriptor.write_text(json.dumps(binding.to_dict(), indent=2), encoding="utf-8")
                 try:
                     connection = BlenderEvents.connect(binding, hwnd, proc.pid)
@@ -404,6 +426,11 @@ class BlenderEvents:
         self._lock = threading.RLock()
         self._last: Point | None = None
         self._closed = False
+        self._scene_ready = False
+
+    @property
+    def scene_enabled(self) -> bool:
+        return self.binding.allow_scene and self._scene_ready and not self._closed
 
     @classmethod
     def connect(cls, binding: BlenderBinding, hwnd: int, pid: int) -> BlenderEvents:
@@ -441,6 +468,7 @@ class BlenderEvents:
                       self.binding.pid, self.binding.project)
         if info["window"] != self.binding.window:
             raise TargetUnavailable("Managed Blender internal window changed.")
+        self._scene_ready = info.get("scene_allowed", False)
         rect = self.native_viewport_rect()
         # Blender reports its client dimensions; allow DPI scale but no aspect
         # distortion or wrong native target during launch/resize.
@@ -457,8 +485,9 @@ class BlenderEvents:
             return viewport.point(*self._last)
         return viewport.width // 2, viewport.height // 2
 
-    def _send(self, viewport, events, abort_check=None, delay=0.0, samples=None, on_sample=None):
-        if not events:
+    def _send(self, viewport, events, abort_check=None, delay=0.0, samples=None, on_sample=None,
+              *, scene=False, capture=False):
+        if not events and not capture:
             return True, "No Blender UI input requested"
         if len(events) > MAX_EVENTS or not 0 <= delay <= .1:
             raise ValueError("Blender input event budget exceeded.")
@@ -466,6 +495,8 @@ class BlenderEvents:
         folder = binding.directory
         request = folder / "request.json"
         ident = uuid.uuid4().hex
+        frame_path = capture_path(folder, ident) if capture else None
+        expected_count = 1 if capture else len(events)
 
         def guard():
             if abort_check is not None and abort_check():
@@ -478,17 +509,37 @@ class BlenderEvents:
             guard()
             if request.exists() or request.is_symlink():
                 raise TargetUnavailable("A previous Blender request remains unacknowledged. Inspect the window.")
-            expiry = time.perf_counter_ns() + int(min(115, max(4, len(events)*max(.04, delay+.02) + 4))*1e9)
+            if scene or capture:
+                # Revalidate both the local registration and authenticated bridge
+                # after obtaining the same mutex used by ordinary UI events.
+                if self._viewport() != viewport or not self.scene_enabled:
+                    raise TargetUnavailable("Managed Blender scene authorization is unavailable.")
+                guard()
+            duration = min(115, max(4, len(events) * max(.04, delay + .02) + 4))
+            if capture:
+                duration = CAPTURE_SECONDS
+                if frame_path.exists() or frame_path.is_symlink():
+                    raise TargetUnavailable("Unexpected Blender capture path.")
+            elif scene:
+                duration = 30
+            expiry = time.perf_counter_ns() + int(duration * 1e9)
             body = {
                 "protocol": PROTOCOL, "session": binding.session, "pid": binding.pid,
                 "window": binding.window, "project": binding.project.casefold(), "id": ident,
-                "width": viewport.width, "height": viewport.height, "events": events,
-                "expires": expiry, "delay": delay,
+                "width": viewport.width, "height": viewport.height,
+                "expires": expiry,
             }
+            if capture:
+                body["capture"] = True
+            elif scene:
+                body["primitives"] = events
+            else:
+                body.update(events=events, delay=delay)
             try:
                 write(request, body, binding.token)
             except (OSError, ValueError) as exc:
-                raise TargetUnavailable("Could not queue the Blender UI request.") from exc
+                action = "capture" if capture else "scene" if scene else "UI"
+                raise TargetUnavailable(f"Could not queue the Blender {action} request.") from exc
             notified = 0
             try:
                 while time.perf_counter_ns() < expiry:
@@ -513,8 +564,11 @@ class BlenderEvents:
                         time.sleep(.015)
                         continue
                     if (result.get("protocol") != PROTOCOL or result.get("session") != binding.session
-                            or type(result.get("ok")) is not bool or type(result.get("completed")) is not int):
-                        raise TouchInterrupted("Managed Blender input receipt is unverified.")
+                            or type(result.get("ok")) is not bool or type(result.get("completed")) is not int
+                            or (scene and result.get("kind") != "scene")
+                            or (capture and result.get("kind") != "capture")):
+                        action = "capture" if capture else "scene" if scene else "input"
+                        raise TouchInterrupted(f"Managed Blender {action} receipt is unverified.")
                     # The bridge publishes its response before retiring the
                     # request. Do not overwrite a pending request even after an ack.
                     if request.exists():
@@ -522,15 +576,25 @@ class BlenderEvents:
                         continue
                     guard()
                     completed = result["completed"]
-                    if not result["ok"] or completed != len(events):
-                        raise TouchInterrupted("Blender UI action incomplete. Inspect before continuing. "
+                    if not result["ok"] or completed != expected_count:
+                        action = "capture" if capture else "scene" if scene else "UI action"
+                        raise TouchInterrupted(f"Blender {action} incomplete. Inspect before continuing. "
                                                + str(result.get("detail", ""))[:180])
                     if on_sample is not None and samples:
                         for index in range(notified, len(events)):
                             if index in samples:
                                 on_sample(samples[index])
+                    if capture:
+                        image = self._capture_image(viewport, frame_path, result.get("image"))
+                        guard()
+                        if self._viewport() != viewport or not self.scene_enabled:
+                            raise TouchInterrupted("Blender capture scope changed.")
+                        return image
+                    if scene:
+                        return {"status": "completed", "created": completed, "request_id": ident}
                     return True, "Managed Blender UI events acknowledged"
-                raise TouchInterrupted("Blender UI delivery timed out. Inspect before continuing.")
+                action = "capture" if capture else "scene" if scene else "UI delivery"
+                raise TouchInterrupted(f"Blender {action} timed out. Inspect before continuing.")
             except BaseException:
                 # No replay/reconnect. Even a vanished host cannot leave the
                 # bridge sending indefinitely: requests have a hard expiration.
@@ -538,6 +602,51 @@ class BlenderEvents:
                     write(folder / "cancel.json", {"session": binding.session, "id": ident}, binding.token)
                 self._closed = True
                 raise
+            finally:
+                if frame_path is not None:
+                    with suppress(OSError):
+                        frame_path.unlink(missing_ok=True)
+
+    @staticmethod
+    def _capture_image(viewport: _Viewport, frame_path: Path, expected: dict) -> Image.Image:
+        try:
+            payload, description = read_capture(frame_path)
+            if not isinstance(expected, dict) or description != expected:
+                raise ValueError("Blender capture receipt mismatch.")
+            left, top, right, bottom = viewport.rect
+            native_size = (right - left, bottom - top)
+            dimensions = (description["width"], description["height"])
+            if dimensions not in ((viewport.width, viewport.height), native_size):
+                raise ValueError("Blender capture size mismatch.")
+            with Image.open(io.BytesIO(payload), formats=["PNG"]) as source:
+                if source.size != dimensions or getattr(source, "n_frames", 1) != 1:
+                    raise ValueError("Invalid Blender capture image.")
+                source.load()
+                image = source.convert("RGB")
+            if not any(high > 5 for _low, high in image.getextrema()):
+                raise ValueError("Blender capture has no rendered content.")
+            if image.size != native_size:
+                image = image.resize(native_size, Image.Resampling.BILINEAR)
+            return image
+        except (OSError, ValueError, Image.DecompressionBombError) as exc:
+            raise TargetUnavailable("Managed Blender capture is invalid or unavailable.") from exc
+
+    def capture_scene(self, abort_check=None) -> Image.Image:
+        """Capture only the locally authorized disposable scene's visible client."""
+        with self._lock:
+            viewport = self._viewport()
+            if not self.scene_enabled:
+                raise TargetUnavailable("Managed Blender scene authorization is unavailable.")
+            return self._send(viewport, [], abort_check, capture=True)
+
+    def add_scene(self, primitives: list[dict], abort_check=None) -> dict:
+        """Add bounded primitives to an authorized new managed scene."""
+        normalized = validate_primitives(primitives)
+        with self._lock:
+            viewport = self._viewport()
+            if not self.scene_enabled:
+                raise TargetUnavailable("Managed Blender scene authorization is unavailable.")
+            return self._send(viewport, normalized, abort_check, scene=True)
 
     def move(self, x: int, y: int, abort_check=None):
         with self._lock:

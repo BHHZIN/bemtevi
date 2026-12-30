@@ -29,7 +29,12 @@ from .touch import TouchInterrupted
 
 Rect = tuple[int, int, int, int]
 Point = tuple[int, int]
-_BROWSER_EXES = {"msedge.exe", "chrome.exe"}
+_INSTALLED_BROWSERS = {
+    "msedge.exe": "Microsoft/Edge/Application/msedge.exe",
+    "chrome.exe": "Google/Chrome/Application/chrome.exe",
+    "brave.exe": "BraveSoftware/Brave-Browser/Application/brave.exe",
+}
+_BROWSER_EXES = set(_INSTALLED_BROWSERS)
 _IDENTIFIER = re.compile(r"[A-Za-z0-9-]{8,80}\Z")
 _REGISTER = "binding.json"
 _PROFILE = "profile"
@@ -219,20 +224,27 @@ def _single_page(port: int) -> dict:
     return page
 
 
+def installed_browser(name: str = "") -> Path:
+    """Resolve a supported browser locally, never an executable path supplied by a client."""
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if not base:
+            continue
+        for exe, relative in _INSTALLED_BROWSERS.items():
+            if name and name != exe:
+                continue
+            candidate = Path(base) / relative
+            if candidate.is_file() and candidate.resolve().name.casefold() == exe:
+                return candidate.resolve()
+    raise TargetUnavailable("No matching Edge, Chrome or Brave installation was found.")
+
+
 def _browser_exe(browser: Path | None) -> Path:
     if browser is not None:
         candidate = Path(browser).resolve(strict=True)
         if candidate.is_file() and candidate.name.casefold() in _BROWSER_EXES:
             return candidate
-        raise TargetUnavailable("Select an installed Edge or Chrome executable.")
-    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
-        if not base:
-            continue
-        for relative in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
-            candidate = Path(base) / relative
-            if candidate.is_file():
-                return candidate.resolve()
-    raise TargetUnavailable("Microsoft Edge or Google Chrome is not installed.")
+        raise TargetUnavailable("Select an installed Edge, Chrome or Brave executable.")
+    return installed_browser()
 
 
 class _Connection:
@@ -416,6 +428,11 @@ class BrowserCDP:
 
     def _rpc(self, method: str, params: dict | None = None) -> dict:
         return self._connection.call(method, params)
+
+    def document_identity(self) -> tuple[str, str]:
+        """The verified page loader, without its URL or document content."""
+        with self._lock:
+            return self._document()
 
     def _document(self) -> tuple[str, str]:
         frame = self._rpc("Page.getFrameTree").get("frameTree", {}).get("frame", {})

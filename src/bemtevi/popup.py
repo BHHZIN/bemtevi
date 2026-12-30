@@ -49,11 +49,14 @@ from .engines import (
     find_exe,
     prepare_opencode_engine,
 )
+from .local_actions import LocalActionRun, LocalResult, classify_local, local_intent
 from .mcp_clients import CodexStreamParser, claude_command, codex_command, desktop_command
 from .runtime import Runtime
+from .task_agenda import Goal, Intent, TaskAgenda, classify, reported_failure
 from .ui import palette, tr
 from .ui import tr3 as T
 from .voice.continuous import ContinuousListener, SegmenterConfig, fold, is_stop, split_wake
+from .voice.steering import SpeechRevision, SpeechSteerer, speech_intent
 
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _DETACHED = 0x00000008 if sys.platform == "win32" else 0
@@ -365,8 +368,11 @@ class PopupChat(BaseHUD):
         self._voice_unavailable = False
         self.continuous = None
         self._followup_until = 0.0
-        self._partial_sent = False
-        self._last_partial_text = ""
+        self._voice_steerer = SpeechSteerer()
+        self._voice_runner = None
+        self._voice_provisional = False
+        self._voice_addressed = False
+        self._voice_confirmation = None
         self._tts_pause_until = 0.0
         self._subtitle_win = None
         self._subtitle_job = None
@@ -376,8 +382,6 @@ class PopupChat(BaseHUD):
         self._caption = None
         self._presence = None
         self._speaking_until = 0.0
-        self._early_started = False
-        self._early_text = ""
         self._dive_memory: list[str] = []
         self._dive_goal_text = ""
         self._anim_job = None
@@ -398,6 +402,11 @@ class PopupChat(BaseHUD):
 
         # Runtime state
         self.busy = False
+        self._agenda = TaskAgenda()
+        self._local_run: LocalActionRun | None = None
+        self._agenda_blocked = False
+        self._agenda_emergency_stop = threading.Event()
+        self._dive_run_id = None
         self._engine_run: EngineRun | None = None
         self._engine_run_id = None
         self._active_runner = None
@@ -1196,6 +1205,54 @@ class PopupChat(BaseHUD):
                 command=lambda key=selector: self._choose_workspace(key),
             )
 
+        if not self.fake and os.name == "nt":
+            import tkinter as tk
+
+            from .core.focus_mode import authorized_identity, secondary_surface
+
+            menu.add_separator()
+            menu.add_command(
+                label=T("Modo cooperativo", "Cooperative mode", "Modo cooperativo"),
+                state="normal" if authorized_identity() else "disabled", command=self._set_focus_mode,
+            )
+            previous = getattr(self, "_focus_menu", None)
+            if previous is not None:
+                previous.destroy()
+            exclusive = self._focus_menu = tk.Menu(
+                menu, tearoff=0, bg=menu.cget("background"), fg=menu.cget("foreground"),
+                activebackground=menu.cget("activebackground"), activeforeground=menu.cget("activeforeground"),
+                font=menu.cget("font"),
+            )
+            for w in available:
+                try:
+                    pid = window_pid(w.hwnd)
+                    if not pid or not secondary_surface(w):
+                        continue
+                except Exception:
+                    continue
+                exclusive.add_command(label=w.process + "  ·  " + " ".join(w.title.split())[:46],
+                                      command=lambda win=w, owner=pid: self._set_focus_mode(win, owner))
+            menu.add_cascade(label=T("Foco exclusivo na segunda tela", "Exclusive focus on secondary display",
+                                     "Foco exclusivo en segunda pantalla"), menu=exclusive,
+                             state="normal" if exclusive.index("end") is not None else "disabled")
+
+    def _set_focus_mode(self, window=None, pid=0):
+        from .core.focus_mode import authorize_window, revoke
+
+        if self.busy or self._confirm_fut is not None:
+            return
+        try:
+            if window is None:
+                revoke()
+                self._set_status(T("Modo cooperativo", "Cooperative mode", "Modo cooperativo"))
+            else:
+                authorize_window(window, pid)
+                self._set_status(T("Foco exclusivo. Digitar interrompe o lote.",
+                                   "Exclusive focus. Typing stops the batch.",
+                                   "Foco exclusivo. Escribir interrumpe el lote."))
+        except (RuntimeError, ValueError, OSError) as exc:
+            self._set_status(str(exc), "error")
+
     def _choose_workspace(self, selector: str) -> None:
         if self.busy or self._confirm_fut is not None:
             return
@@ -1204,6 +1261,9 @@ class PopupChat(BaseHUD):
         except (RuntimeError, OSError, ValueError) as exc:
             self._set_status(str(exc), "error")
             return
+        agenda = getattr(self, "_agenda", None)
+        if agenda is not None:
+            agenda.stop()
         if not selector and self.cfg.get("desktop.workspace"):
             stored = Config.load()
             stored.set("desktop.workspace", "")
@@ -2383,7 +2443,7 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         self._sync_mini_composer()
-        self._send(text)
+        self._send(text, allow_local=True)
         self._paint_controls()
         self._yield_focus_to_app()
 
@@ -2611,6 +2671,9 @@ class PopupChat(BaseHUD):
 
     def _on_settings_saved(self, result: Any) -> None:
         """Apply what the popup can use right away after saving inside the in-app Settings screen."""
+        agenda = getattr(self, "_agenda", None)
+        if agenda is not None:
+            agenda.clear_pending()
         if isinstance(result, dict) and result.get("engine") in ENGINES and not self.busy:
             self.engine = result["engine"]
         try:
@@ -3245,6 +3308,10 @@ class PopupChat(BaseHUD):
             self.oc_continue = False
             self.hermes_continue = False
             self._client_context = {}
+            agenda = getattr(self, "_agenda", None)
+            if agenda is not None:
+                agenda.stop()
+            self._forget_routines()
         if eng in ENGINES and eng != self.engine and not self.busy:
             self.engine = eng
         if eng in ("codex", "claude-code") and not self.busy:
@@ -3307,6 +3374,9 @@ class PopupChat(BaseHUD):
                     profile_note = T(f" · perfil {nm}{suffix}", f" · profile {nm}{suffix}", f" · perfil {nm}{suffix}")
             except Exception:
                 pass
+        agenda = getattr(self, "_agenda", None)
+        if agenda is not None:
+            agenda.stop()
         self.engine = eng
         self._prepare_codex()
         try:
@@ -3393,7 +3463,8 @@ class PopupChat(BaseHUD):
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._add_chip(T("responda a confirmação primeiro (Enter = sim, Esc = não)", "answer the confirmation first (Enter = yes, Esc = no)", "responde primero a la confirmación (Enter = sí, Esc = no)"), "chip_warn")
             return
-        if getattr(self, "_review_draft", False):
+        review_draft = getattr(self, "_review_draft", False)
+        if review_draft:
             if self.busy or self._listening or self._transcribing:
                 return
             self._new_chat()
@@ -3404,56 +3475,116 @@ class PopupChat(BaseHUD):
         except Exception:
             pass
         self._sync_composer()
-        self._send(text)
+        if review_draft:
+            self._send(text)
+        else:
+            self._send(text, allow_local=True)
         self._yield_focus_to_app()
 
-    def _send(self, text: str) -> None:
+    def _send(self, text: str, *, allow_local: bool = False) -> None:
         text = (text or "").strip()
         if not text:
             return
         if is_stop(text):
-            if self.busy or self._listening or self._transcribing:
-                self._stop_current(T("Parado (voz)", "Stopped (voice)", "Detenido (voz)"))
-            else:
-                self._set_status(T("nada para parar", "nothing to stop", "nada que detener"), "info")
+            self._stop_current(T("Parado", "Stopped", "Detenido"))
             return
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._add_chip(T("responda a confirmação primeiro (Enter = sim, Esc = não)", "answer the confirmation first (Enter = yes, Esc = no)", "responde primero a la confirmación (Enter = sí, Esc = no)"), "chip_warn")
             return
         rt = getattr(self, "rt", None)
         if rt is not None and rt.human_paused.is_set():
-            try:
-                from .voice.intents import resume_intent
+            from .voice.intents import resume_intent
 
-                if not self.expanded:
-                    self._set_expanded(True)
-                # "continuar" (or a new instruction) gives control back to the agent; the text itself
-                # is then routed normally (steering update if a Dive task is running).
+            if resume_intent(text):
+                self._add_user(text)
                 rt.resume()
-                if resume_intent(text) and self.busy:
-                    self._add_user(text)
-                    return
-            except Exception:
-                pass
+                return
+            self._add_chip(T("Você está no controle. Diga “continuar” para retomar ou pare a tarefa.",
+                             "You are in control. Say “continue” to resume or stop the task.",
+                             "Tienes el control. Di “continuar” para retomar o detén la tarea."), "chip_warn")
+            return
         if not self.expanded and self._should_expand_on_send():
             self._set_expanded(True)
-        # Steering an active Dive task.
-        if self.busy:
-            if self.engine == "dive" and self._active_runner is not None and self._active_runner.running:
+        agenda = self._agenda
+        if self.engine in ("codex", "dive"):
+            intent, body = classify(text)
+            if intent == Intent.HOLD:
                 self._add_user(text)
-                try:
-                    self._active_runner.inject_user_update(text)
-                    self._add_chip(T("↪ redirecionando a tarefa em andamento…", "↪ steering the running task…", "↪ redirigiendo la tarea en curso…"), "chip_warn")
-                except Exception:
-                    pass
+                if self.busy and self.engine == "dive" and rt is not None and rt.request_takeover("user_hold"):
+                    return
+                if self.busy:
+                    self._stop_current()
                 return
+            if intent == Intent.CLEAR:
+                agenda.clear_pending()
+                self._add_user(text)
+                self._add_chip(T("Tarefas pendentes descartadas", "Pending tasks discarded", "Tareas pendientes descartadas"), "chip")
+                return
+            if intent == Intent.ACK and not self.busy and agenda.pending:
+                self._add_user(text)
+                return
+            if self.busy:
+                if agenda.switching or getattr(self, "_stopping", False):
+                    self._add_chip(T("Aguarde a tarefa encerrar", "Wait for the task to stop", "Espera a que se detenga la tarea"), "chip_warn")
+                    return
+                if agenda.active is None:  # an older or externally launched runner
+                    self._add_chip(T("ocupado — aguarde terminar ou clique em ■ parar", "busy — wait for it to finish or click ■ stop", "ocupado — espera a que termine o pulsa ■ parar"), "chip_warn")
+                    return
+                self._add_user(text)
+                if intent == Intent.ACK or agenda.active.repeats(text):
+                    return
+                if intent == Intent.RESUME:
+                    self._add_chip(T("Há uma tarefa em execução", "A task is running", "Hay una tarea en curso"), "chip")
+                    return
+                # An independent, final app launch during another task is
+                # a detour. Corrections ("instead", "use ...") keep their
+                # explicit meaning. No speculative action from speech.
+                if intent == Intent.UPDATE:
+                    launch = classify_local(text)
+                    if (launch and launch.kind == "open"
+                            and len(launch.target.split()) <= 4
+                            and launch.target.casefold() not in agenda.active.text.casefold()):
+                        intent = Intent.DETOUR
+                agenda.switch(intent, body)
+                self._add_chip(T("Interrompendo para atualizar a tarefa…", "Interrupting to update the task…", "Interrumpiendo para actualizar la tarea…"), "chip_warn")
+                self._stop_current(preserve_agenda=True)
+                return
+            if intent in (Intent.RESUME, Intent.RETURN):
+                self._add_user(text)
+                goal = agenda.resume_pending()
+                if goal is not None:
+                    self._launch_goal(goal)
+                else:
+                    self._add_chip(T("Nenhuma tarefa pendente", "No pending task", "Ninguna tarea pendiente"), "chip")
+                return
+        elif self.busy:
             self._add_chip(T("ocupado — aguarde terminar ou clique em ■ parar", "busy — wait for it to finish or click ■ stop", "ocupado — espera a que termine o pulsa ■ parar"), "chip_warn")
             return
+        agenda.clear_pending()
+        self._agenda_emergency_stop.clear()
         self._add_user(text)
+        self._launch_goal(Goal(text), allow_local=allow_local)
+
+    def _launch_goal(self, goal: Goal, *, allow_local: bool = False) -> None:
+        if self.engine in ("codex", "dive"):
+            self._agenda.start(goal)
+        self._agenda_blocked = False
         self.busy = True
         self._turn_text = ""
         self._turn_error = False
         self._stream_open = False
+        if (allow_local and self.engine in ("codex", "dive") and not goal.continued
+                and self._agenda.active is goal and not self._agenda.pending):
+            intent = local_intent(getattr(self, "rt", None), self.mode, goal.text)
+            if intent is not None:
+                self._start_local_action(goal, intent)
+                return
+        self._start_planned_goal(goal)
+
+    def _start_planned_goal(self, goal: Goal) -> None:
+        text = goal.prompt()
+        if self.engine in ("codex", "dive") and self._agenda.pending:
+            text += "\nTrabalhe apenas na tarefa atual. As tarefas anteriores estão pausadas e serão retomadas pela agenda."
         if self.engine == "dive":
             self._start_dive(text)
         elif self.engine in ("hermes", "opencode", "codex", "claude-code"):
@@ -3461,19 +3592,82 @@ class PopupChat(BaseHUD):
         else:
             self._start_engine("opencode", text)
 
+    def _start_local_action(self, goal, intent):
+        rt, mode, engine = self.rt, self.mode, self.engine
+        run = LocalActionRun(
+            rt, mode, intent, lambda action, result: self.q.put(("local_action", (action, goal, result))),
+            allowed=lambda: (not self._closed and self.rt is rt and self.mode == mode and self.engine == engine
+                             and self._agenda.active is goal
+                             and not self.confirm_pending() and not self._agenda_emergency_stop.is_set()),
+        )
+        self._local_run = run
+        self._set_status(T("Executando comando local…", "Executing local command…", "Ejecutando comando local…"), "working")
+        self._sync_buttons()
+        try:
+            run.start()
+        except Exception:
+            self._on_local_action(run, goal, LocalResult("blocked"))
+
+    def _on_local_action(self, run, goal, result):
+        if run is not getattr(self, "_local_run", None):
+            return
+        self._local_run = None
+        if result.outcome == "fallback" and not (run.stop_event.is_set() or self._closed
+                or self._agenda_emergency_stop.is_set() or self.confirm_pending()
+                or self._agenda.active is not goal or self.rt.human_paused.is_set()):
+            self._start_planned_goal(goal)
+            return
+        if self._closed:
+            return
+        stopped = run.stop_event.is_set() or self._agenda_emergency_stop.is_set()
+        outcome = "cancelled" if stopped and result.outcome in ("fallback", "cancelled", "blocked") else result.outcome
+        if outcome == "done":
+            if result.detail == "already_open":
+                message = T("O aplicativo já está aberto.", "The application is already open.", "La aplicación ya está abierta.")
+            elif result.detail == "opened":
+                message = T("Aplicativo aberto.", "Application opened.", "Aplicación abierta.")
+            else:
+                message = T("Comando local executado com efeito observado.", "Local command completed with an observed effect.", "Comando local ejecutado con efecto observado.")
+        elif outcome == "uncertain":
+            message = T("Comando solicitado, resultado não confirmado. Confira o aplicativo antes de tentar novamente.",
+                        "Command requested, result unconfirmed. Check the application before trying again.",
+                        "Comando solicitado, resultado sin confirmar. Revisa la aplicación antes de reintentar.")
+        elif outcome == "cancelled":
+            message = T("Comando local cancelado.", "Local command cancelled.", "Comando local cancelado.")
+        else:
+            message = T("Comando local bloqueado. Confira o alvo e a política antes de continuar.",
+                        "Local command blocked. Check the target and policy before continuing.",
+                        "Comando local bloqueado. Revisa el objetivo y la política antes de continuar.")
+        if self.engine == "codex":
+            conversation = self._client_context.setdefault("codex", ClientConversation())
+            conversation.begin(goal.text)
+            conversation.finish("local command " + outcome, message)
+        elif self.engine == "dive":
+            self._dive_memory.append(f'- User request: "{goal.text[:160]}" → {outcome}: {message[:160]}')
+            self._dive_memory = self._dive_memory[-6:]
+        self._add_assistant(message)
+        self._set_status(message, "ok" if outcome == "done" else "info" if outcome == "cancelled" else "error")
+        self._arm_followup()
+        self._finish_busy(outcome=outcome if outcome in ("done", "cancelled") else "failed")
+
     # ------------------------------------------------------------------ dive engine
-    def _start_dive(self, text: str) -> None:
-        self._dive_goal_text = text
+    def _start_dive(self, text: str, *, voice_revision: SpeechRevision | None = None) -> None:
+        active = getattr(getattr(self, "_agenda", None), "active", None)
+        self._dive_goal_text = "" if voice_revision is not None else active.text if active is not None else text
         self._set_status(T("bemtevi pensando…", "bemtevi thinking…", "bemtevi pensando…"), "working")
 
+        run_id = uuid.uuid4().hex
+        self._dive_run_id = run_id
+
         def cb(ev: dict[str, Any]) -> None:
-            self.q.put(("dive_event", ev))
+            self.q.put(("dive_event", {**ev, "_run_id": run_id}))
 
         try:
             res = self.rt.run_goal(
                 text, background=True, mode=self.mode, planner=self.planner, decider=self.decider,
-                use_instant=True, interactive=False, on_event=cb, label=text[:40],
+                use_instant=not (active and active.continued), interactive=False, on_event=cb, label=text[:40],
                 context=self._dive_memory[-6:],
+                **({"voice_revision": voice_revision} if voice_revision is not None else {}),
             )
         except Exception as exc:
             self._finish_busy()
@@ -3496,6 +3690,8 @@ class PopupChat(BaseHUD):
         self._sync_buttons()
 
     def _on_dive_event(self, ev: dict[str, Any]) -> None:
+        if ev.get("_run_id") and ev["_run_id"] != getattr(self, "_dive_run_id", None):
+            return
         t = ev.get("type")
         if t == "say":
             txt = str(ev.get("text", ""))
@@ -3509,6 +3705,7 @@ class PopupChat(BaseHUD):
             if ev.get("dry_run"):
                 self._add_chip(f"dry-run · {raw}")
             elif ev.get("denied"):
+                self._agenda_blocked = True
                 detail = str(ev.get("detail", ""))
                 if "confirmação" in detail.lower() or "confirmation" in detail.lower():
                     self._add_chip(T(f"não confirmado · {raw}", f"not confirmed · {raw}", f"no confirmado · {raw}"), "chip_warn")
@@ -3517,6 +3714,7 @@ class PopupChat(BaseHUD):
             elif ev.get("ok"):
                 self._add_chip(f"› {raw} · ok {int(ev.get('ms', 0))}ms", "chip_ok")
             else:
+                self._agenda_blocked = True
                 self._add_chip(T(f"falhou · {raw} — {str(ev.get('detail', ''))[:80]}", f"failed · {raw} — {str(ev.get('detail', ''))[:80]}", f"falló · {raw} — {str(ev.get('detail', ''))[:80]}"), "chip_err")
         elif t == "note":
             self._add_chip(str(ev.get("text", ""))[:160], "chip")
@@ -3549,14 +3747,15 @@ class PopupChat(BaseHUD):
                 self._add_chip(summary or T("parado", "stopped", "detenido"), "chip_warn")
                 self._set_status(T("parado", "stopped", "detenido"), "info")
             self._last_say = ""
-            if status in ("done", "failed") and self._dive_goal_text:
+            if status in ("done", "failed", "stopped") and self._dive_goal_text:
                 goal_txt = self._dive_goal_text[:160].replace('"', "'")
                 summ = (summary or status)[:160].replace('"', "'")
                 self._dive_memory.append(f'- Usuário pediu: "{goal_txt}" → {status}: {summ}')
                 self._dive_memory = self._dive_memory[-6:]
             self._dive_goal_text = ""
             self._arm_followup()
-            self._finish_busy()
+            outcome = "done" if status == "done" and not self._turn_error else "cancelled" if status == "stopped" else "failed"
+            self._finish_busy(outcome=outcome)
 
     # ------------------------------------------------------------------ hermes / opencode engines
     def _preobserve_screen(self) -> tuple[str, str] | None:
@@ -3626,6 +3825,12 @@ class PopupChat(BaseHUD):
             and os.environ.get("BEMTEVI_CODEX_WARM", "1") == "1"
         )
 
+    def _forget_routines(self):
+        previous = getattr(self, "_conversation_routines", None)
+        if previous is not None:
+            self._conversation_routines = None
+            previous.close()
+
     def _codex_launch(self, exe):
         runtime = getattr(self, "rt", None)
         server = desktop_command(self.mode, fake=bool(self.fake), private=bool(self.cfg.get("safety.private")))
@@ -3636,6 +3841,16 @@ class PopupChat(BaseHUD):
             selector, transport = runtime.desktop.bind.selector, runtime.desktop.transport
             server.extend(["--workspace", selector, "--workspace-input", transport])
             env.update(BEMTEVI_WORKSPACE=selector, BEMTEVI_WORKSPACE_INPUT=transport)
+        if os.name == "nt" and not self.fake:
+            from .core.routine_session import ENV, ConversationRoutines
+
+            try:
+                if getattr(self, "_conversation_routines", None) is None:
+                    self._conversation_routines = ConversationRoutines()
+                env[ENV] = self._conversation_routines.token
+            except OSError:
+                # The ordinary in-connection notebook remains available.
+                pass
         cmd = codex_command(exe, self._client_model("codex"), server, effort=self._codex_effort())
         return cmd, env
 
@@ -3850,8 +4065,14 @@ class PopupChat(BaseHUD):
         if kind == "hermes" and self.hermes_home:
             env_extra["HERMES_HOME"] = self.hermes_home
         options = {}
-        if kind == "codex" and self._can_preobserve():
-            options["initial_observe"] = True
+        active = getattr(getattr(self, "_agenda", None), "active", None)
+        if kind == "codex":
+            if active and active.continued:
+                # A unique environment value prevents reuse of a warm server
+                # from a previous task; both transports pass the gate to MCP.
+                env_extra["BEMTEVI_FRESH_TURN"] = uuid.uuid4().hex
+            elif self._can_preobserve():
+                options["initial_observe"] = True
         if kind in ("codex", "claude-code"):
             options["prompt_stdin"] = prompt
             options["require_client_consent"] = not (self.fake or self.assume_yes)
@@ -3994,6 +4215,14 @@ class PopupChat(BaseHUD):
                 self._add_chip(T(f"{ENGINE_LABEL[kind]} terminou sem texto de resposta", f"{ENGINE_LABEL[kind]} finished without a text reply", f"{ENGINE_LABEL[kind]} terminó sin texto de respuesta"), "chip")
             cap = getattr(self, "_caption", None)
             final_text = (self._last_engine_text or self._turn_text or "").strip()
+            trace = getattr(getattr(getattr(self, "_engine_run", None), "parser", None), "desktop_trace", None)
+            if trace is not None and (trace.blocked_actions or getattr(trace, "unconfirmed_results", 0) or
+                    trace.last_result in ("denied, failed or requires fresh observation", "tool failed or returned no confirmed result")):
+                self._agenda_blocked = True
+            if trace is not None and not cancelled and any(trace.pending.values()):
+                self._agenda_blocked = True
+            if not cancelled and reported_failure(final_text):
+                self._agenda_blocked = True
             conversation = getattr(self, "_client_context", {}).get(kind)
             if conversation is not None:
                 parser = getattr(getattr(self, "_engine_run", None), "parser", None)
@@ -4021,7 +4250,9 @@ class PopupChat(BaseHUD):
             self._engine_run = None
             self._engine_run_id = None
             self._arm_followup()
-            self._finish_busy()
+            outcome = ("cancelled" if cancelled and not self._turn_error else
+                       "done" if code == 0 and final_text and not self._turn_error else "failed")
+            self._finish_busy(outcome=outcome)
             if kind == "codex" and code == 0:
                 self._prepare_codex()
             self._schedule_idle_status(7000)
@@ -4072,6 +4303,13 @@ class PopupChat(BaseHUD):
 
     def _on_takeover(self, paused: bool, reason: str = "") -> None:
         if paused:
+            local = getattr(self, "_local_run", None)
+            if local is not None:
+                local.stop()
+            self._agenda_blocked = True
+            agenda = getattr(self, "_agenda", None)
+            if agenda is not None:
+                agenda.clear_pending()
             self._add_chip(T("✋ você assumiu o controle — agente pausado (diga “continuar” ou ▶ para retomar)", "✋ you took over — agent paused (say “continue” or ▶ to resume)", "✋ tomaste el control — agente en pausa (di “continuar” o ▶ para retomar)"), "chip_warn")
             self._set_status(T("pausado — você está no controle (diga “continuar” ou ▶)", "paused — you are in control (say “continue” or ▶)", "en pausa — tienes el control (di “continuar” o ▶)"), "confirm")
         else:
@@ -4089,7 +4327,7 @@ class PopupChat(BaseHUD):
     def _sync_buttons(self) -> None:
         self._paint_controls()
 
-    def _finish_busy(self) -> None:
+    def _finish_busy(self, *, outcome: str = "failed") -> None:
         conversation = getattr(self, "_client_context", {}).get(getattr(self, "engine", ""))
         if conversation is not None and conversation.active is not None:
             parser = getattr(getattr(self, "_engine_run", None), "parser", None)
@@ -4099,21 +4337,40 @@ class PopupChat(BaseHUD):
         self.busy = False
         self._active_runner = None
         self._active_task_id = None
+        self._dive_run_id = None
         self._update_drawer_header()
         self._turn_text = ""
-        self._early_started = False
-        self._early_text = ""
         self._sync_buttons()
         self._sync_listen_pause()
         self._sync_presence()
+        agenda = getattr(self, "_agenda", None)
+        if agenda is not None:
+            paused = getattr(getattr(self, "rt", None), "human_paused", None)
+            emergency = getattr(self, "_agenda_emergency_stop", None)
+            blocked = (getattr(self, "_agenda_blocked", False) or bool(paused and paused.is_set())
+                       or bool(emergency and emergency.is_set()))
+            next_goal = agenda.finish("failed" if blocked else outcome)
+            if next_goal is not None and not getattr(self, "_closed", False):
+                self._add_chip(T("Retomando a agenda · nova observação", "Resuming agenda · fresh observation", "Retomando la agenda · nueva observación"), "chip")
+                self._launch_goal(next_goal)
+            elif agenda.pending:
+                self._add_chip(T("Há tarefas pendentes. Diga “retome a tarefa anterior” para continuar.",
+                                 "Tasks are pending. Say “resume previous task” to continue.",
+                                 "Hay tareas pendientes. Di “retoma la tarea anterior” para continuar."), "chip_warn")
 
-    def _stop_current(self, reason: str | None = None) -> None:
+    def _stop_current(self, reason: str | None = None, *, preserve_agenda: bool = False) -> None:
+        agenda = getattr(self, "_agenda", None)
+        if agenda is not None and not preserve_agenda:
+            agenda.stop()
         self._stop_epoch = getattr(self, "_stop_epoch", 0) + 1
+        self._cancel_voice_utterance(stop=True)
+        if getattr(self, "continuous", None) is not None:
+            self.continuous.cancel_pending()
         self._stopping = bool(self.busy)
         if reason is None:
             reason = T("parado", "stopped", "detenido")
         rt = getattr(self, "rt", None)
-        if rt is not None:
+        if rt is not None and not preserve_agenda:
             try:
                 rt.clear_takeover()
             except Exception:
@@ -4121,8 +4378,6 @@ class PopupChat(BaseHUD):
         if self._confirm_fut is not None and not self._confirm_fut.done():
             self._resolve_confirm(False)
         self._interrupt_speech()
-        self._early_started = False
-        self._early_text = ""
         self._hide_subtitle()
         if self._listening or self._transcribing:
             self.q.put(("cancel_record", None))
@@ -4131,6 +4386,12 @@ class PopupChat(BaseHUD):
                 self._active_runner.stop()
             except Exception:
                 pass
+        local = getattr(self, "_local_run", None)
+        if local is not None:
+            local.stop()
+            self._set_status(T("Parando…", "Stopping…", "Deteniendo…"), "info")
+            self._sync_buttons()
+            return
         run = self._engine_run
         if run is not None:
             try:
@@ -4190,13 +4451,18 @@ class PopupChat(BaseHUD):
         self.hermes_session = None
         self.oc_session = None
         self._client_context = {}
+        agenda = getattr(self, "_agenda", None)
+        if agenda is not None:
+            agenda.stop()
+        self._forget_routines()
         self._engine_input_text = ""
         self.oc_continue = False
         self.hermes_continue = False
+        self._cancel_voice_utterance()
+        if getattr(self, "continuous", None) is not None:
+            self.continuous.cancel_pending()
         self._dive_memory = []
         self._dive_goal_text = ""
-        self._early_started = False
-        self._early_text = ""
         self._clear_transcript()
         if getattr(self, "_conversation", None):
             self._conversation.set_idle(True)
@@ -4336,6 +4602,11 @@ class PopupChat(BaseHUD):
             self._confirm_tick_job = None
 
     def _begin_confirm(self, text: str, fut: Future, timeout_s: float, anchor: tuple[int, int] | None = None) -> None:
+        if getattr(self, "_stopping", False):
+            self._agenda_blocked = True
+            if not fut.done():
+                fut.set_result(False)
+            return
         win = self._ensure_confirm_win()
         self._confirm_fut = fut
         self._confirm_anchor = anchor
@@ -4377,6 +4648,11 @@ class PopupChat(BaseHUD):
 
     def _resolve_confirm(self, answer: bool) -> None:
         fut = self._confirm_fut
+        if not answer:
+            self._agenda_blocked = True
+            agenda = getattr(self, "_agenda", None)
+            if agenda is not None:
+                agenda.clear_pending()
         self._confirm_fut = None
         self._confirm_anchor = None
         self._confirm_paused = False
@@ -4741,6 +5017,8 @@ class PopupChat(BaseHUD):
         elif kind == "engine_event":
             eng, ev = payload
             self._on_engine_event(eng, ev)
+        elif kind == "local_action":
+            self._on_local_action(*payload)
         elif kind == "takeover":
             self._on_takeover(*payload)
         elif kind == "listen_toggle":
@@ -4784,18 +5062,27 @@ class PopupChat(BaseHUD):
             self._set_status(str(payload)[:120], "error")
             self._add_assistant(T(f"voz: {payload}", f"voice: {payload}", f"voz: {payload}"), "error")
             self._sync_listen_pause()
-        elif kind == "speech_start":
-            self._partial_sent = False
-            self._last_partial_text = ""
-            if self._interrupt_speech():
-                self._arm_followup()
-                self._set_status(T("Ouvindo… (interrompeu a fala)", "Listening… (interrupted speech)", "Escuchando… (interrumpió el habla)"), "listening")
+        elif kind in ("speech_start", "continuous_text", "continuous_partial_text", "continuous_error"):
+            if isinstance(payload, tuple):
+                generation, payload = payload
+                if self.continuous is None or not self.continuous.generation_is_current(generation):
+                    return
+            if kind == "speech_start":
+                self._begin_voice_utterance()
+                if self._interrupt_speech():
+                    self._arm_followup()
+                    self._voice_addressed = True
+                    self._set_status(T("Ouvindo… (interrompeu a fala)", "Listening… (interrupted speech)", "Escuchando… (interrumpió el habla)"), "listening")
+                else:
+                    self._set_status(T("Ouvindo…", "Listening…", "Escuchando…"), "listening")
+            elif kind == "continuous_text":
+                self._on_continuous_text(str(payload or ""))
+            elif kind == "continuous_partial_text":
+                self._on_continuous_partial(str(payload or ""))
             else:
-                self._set_status(T("Ouvindo…", "Listening…", "Escuchando…"), "listening")
-        elif kind == "continuous_text":
-            self._on_continuous_text(str(payload or ""))
-        elif kind == "continuous_partial_text":
-            self._on_continuous_partial(str(payload or ""))
+                self._cancel_voice_utterance()
+                self._hide_subtitle()
+                self._set_status(str(payload)[:120], "error")
         elif kind == "voice_text":
             self._transcribing = False
             try:
@@ -4808,7 +5095,7 @@ class PopupChat(BaseHUD):
                 self._set_status(T("não entendi — tente de novo", "I did not catch that — try again", "no entendí — inténtalo de nuevo"), "error")
                 return
             self._set_status(f'🎤 "{text[:70]}"', "info")
-            self._send(text)
+            self._send(text, allow_local=True)
         elif kind == "ctl_session":
             action, acknowledged = payload
             if acknowledged.set_running_or_notify_cancel():
@@ -4836,7 +5123,7 @@ class PopupChat(BaseHUD):
             text = str(payload or "").strip()
             if text:
                 self._show(expand=False, focus=False)
-                self._send(text)
+                self._send(text, allow_local=True)
         elif kind == "ctl_open":
             try:
                 self._apply_open_context(dict(payload or {}))
@@ -4893,6 +5180,12 @@ class PopupChat(BaseHUD):
             pass
 
     def _hook_kill(self) -> None:
+        emergency = getattr(self, "_agenda_emergency_stop", None)
+        if emergency is not None:
+            emergency.set()
+        local = getattr(self, "_local_run", None)
+        if local is not None:
+            local.stop()
         self.q.put(("kill", None))
 
     # ------------------------------------------------------------------ annotations (AnnotationLayer)
@@ -5110,6 +5403,8 @@ class PopupChat(BaseHUD):
         if self.continuous is None:
             return
         paused = (not self.listen_enabled) or self._listening or self._transcribing
+        if paused:
+            self._cancel_voice_utterance()
         try:
             self.continuous.set_paused(bool(paused))
         except Exception:
@@ -5126,9 +5421,13 @@ class PopupChat(BaseHUD):
     def _start_continuous(self) -> None:
         if not self.listen_enabled:
             return
+        from .voice.stt import parse_stt_role
+
+        locally_transcribed = parse_stt_role(self.cfg.role("stt"))[0] == "local"
         cfg = SegmenterConfig(
             sample_rate=int(self.cfg.get("voice.sample_rate", 16000)),
             speech_rms=float(self.cfg.get("voice.speech_rms", 0.014)),
+            partial_interval_s=0.65 if locally_transcribed else 0,
         )
         try:
             self.continuous = ContinuousListener(
@@ -5136,8 +5435,8 @@ class PopupChat(BaseHUD):
                 cfg=cfg,
                 on_utterance=lambda audio: self._continuous_utterance(audio),
                 on_partial=lambda audio: self._continuous_partial(audio),
-                on_speech_start=lambda: self.q.put(("speech_start", None)),
-                on_error=lambda m: self.q.put(("voice_error", m)),
+                on_speech_start=lambda: self._queue_voice_event("speech_start", None),
+                on_error=lambda m: self._queue_voice_event("continuous_error", m),
             )
             self.continuous.start()
             self._sync_listen_pause()
@@ -5156,155 +5455,163 @@ class PopupChat(BaseHUD):
             lang = str(self.cfg.get("voice.language", "pt") or "") or None
             return stt_mod.transcribe(audio, self.cfg.role("stt"), lang, self.cfg).strip()
 
+    def _queue_voice_event(self, kind: str, value: Any) -> None:
+        listener = self.continuous
+        if listener is None:
+            return
+        generation = listener.event_generation()
+        if generation is not None:
+            self.q.put((kind, (generation, value)))
+
     def _continuous_utterance(self, audio) -> None:
         try:
             text = self._stt_text(audio)
         except Exception as exc:
-            self.q.put(("voice_error", str(exc)))
+            self._queue_voice_event("continuous_error", str(exc))
             return
-        if text:
-            self.q.put(("continuous_text", text))
+        # Even an empty final closes any provisional request.
+        self._queue_voice_event("continuous_text", text)
 
     def _continuous_partial(self, audio) -> None:
-        if self._partial_sent:
+        from .voice.stt import parse_stt_role
+
+        if parse_stt_role(self.cfg.role("stt"))[0] != "local":
             return
         try:
             text = self._stt_text(audio)
         except Exception:
             return
         if text:
-            self.q.put(("continuous_partial_text", text))
+            self._queue_voice_event("continuous_partial_text", text)
+
+    def _cancel_voice_utterance(self, *, stop: bool = False) -> None:
+        steerer = getattr(self, "_voice_steerer", None)
+        runner = getattr(self, "_voice_runner", None)
+        self._voice_runner = None
+        self._voice_provisional = False
+        if steerer is not None:
+            steerer.cancel()
+            if runner is not None:
+                if stop:
+                    runner.stop()
+                runner.cancel_voice(steerer.utterance_id)
+
+    def _begin_voice_utterance(self) -> None:
+        self._cancel_voice_utterance()
+        self._voice_steerer.start()
+        self._voice_addressed = bool((self.busy and not getattr(self, "_stopping", False))
+                                     or time.time() < self._followup_until)
+        self._voice_confirmation = self._confirm_fut if self.confirm_pending() else None
+
+    def _voice_control(self, revision: SpeechRevision) -> bool:
+        if revision.intent == "stop":
+            self._stop_current(T("Parado (voz)", "Stopped (voice)", "Detenido (voz)"))
+            return True
+        if revision.intent == "hold":
+            if self.confirm_pending():
+                self._resolve_confirm(False)
+            elif self._voice_provisional:
+                self._cancel_voice_utterance()
+            elif self.busy:
+                if self.engine == "dive" and self.rt is not None:
+                    self.rt.request_takeover("voice_hold")
+                else:
+                    self._stop_current(T("Pausado (voz)", "Paused (voice)", "Pausado (voz)"))
+            return True
+        return False
 
     def _on_continuous_text(self, text: str) -> None:
         text = (text or "").strip()
-        if not text:
-            return
-        if is_stop(text):
-            self._partial_sent = False
-            self._early_started = False
-            self._early_text = ""
-            self._stop_current(T("Parado (voz)", "Stopped (voice)", "Detenido (voz)"))
-            return
-        if self._confirm_fut is not None and not self._confirm_fut.done():
-            from .voice.intents import confirm_intent
-
-            intent = confirm_intent(text)
-            if intent is not None:
-                self._resolve_confirm(intent)
+        if not self._voice_steerer.active:
             return
         has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
-        now = time.time()
-        if has_wake:
-            self._arm_followup()
-            if not rest:
+        command = rest if has_wake else text
+        revision = self._voice_steerer.update(command, final=True)
+        self._hide_subtitle()
+        try:
+            if revision is not None and self._voice_control(revision):
+                return
+            if self.confirm_pending():
+                from .voice.intents import confirm_intent
+
+                # A response must belong to a confirmation that was present when speech began.
+                if self._confirm_fut is self._voice_confirmation and revision is not None:
+                    intent = confirm_intent(command)
+                    if intent is not None:
+                        self._resolve_confirm(intent)
+                return
+            if self._voice_confirmation is not None or getattr(self, "_stopping", False):
+                return
+            if has_wake and not command:
+                self._arm_followup()
                 self._set_status("pode falar…", "listening")
                 self._show_subtitle('Pode falar… ("oi bemtevi" ativado)', ttl_s=2.5)
                 return
-            command = rest
-        elif now < self._followup_until or (self.busy and self.engine == "dive") or self._early_started:
-            command = text
-        else:
-            self._hide_subtitle()
-            self._set_status('ignorado (diga "oi bemtevi")', "info")
-            return
-        self._followup_until = 0.0
-        self._hide_subtitle()
-        # Early-start coordination: a provisional Dive task was already launched from a partial transcript.
-        if self._early_started:
-            early = self._early_text
-            self._early_started = False
-            self._early_text = ""
-            self._partial_sent = False
-            self._last_partial_text = ""
-            if self.busy and self.engine == "dive" and self._active_runner is not None:
-                ff, ef = fold(command), fold(early)
-                if ff.startswith(ef) and len(ff) > len(ef):
-                    delta = command[len(early):].strip(" ,.!?;:-—")
-                    update = f'complemento da fala do usuário (ele continuou falando): "{delta}" — fala completa: "{command}"'
-                elif ff != ef:
-                    update = f'fala completa do usuário (completa/corrige o que você ouviu antes): "{command}"'
-                else:
-                    update = ""
-                if update:
-                    self._add_user(command)
-                    self._dive_goal_text = command
-                    try:
-                        self._active_runner.inject_user_update(update)
-                        self._add_chip("↪ complemento enviado ao planejador", "chip_warn")
-                    except Exception:
-                        pass
+            if revision is None or not (has_wake or self._voice_addressed):
                 return
-            if fold(command) == fold(early):
-                return
-            self._add_chip("tarefa provisória terminou; enviando a fala completa", "chip")
-            self._send(command)
-            return
-        if self._partial_sent and fold(command).strip(" .!?") == self._last_partial_text:
-            self._partial_sent = False
-            self._last_partial_text = ""
-            return
-        self._partial_sent = False
-        self._last_partial_text = ""
-        self._send(command)
+            self._followup_until = 0.0
+            if self._voice_provisional and self._voice_runner is not None:
+                if self._voice_runner.steer_voice(revision):
+                    self._agenda.start(Goal(revision.text))
+                    self._add_user(revision.text)
+                    self._dive_goal_text = revision.text
+                    self._voice_runner = None
+                    return
+            # The agenda receives just the full instruction. Existing work remains
+            # gated during routing, so a correction can never release an old batch.
+            if self.busy:
+                self._send(revision.text)
+            else:
+                self._send(revision.text, allow_local=True)
+        finally:
+            self._cancel_voice_utterance()
 
     def _on_continuous_partial(self, text: str) -> None:
         text = (text or "").strip()
-        if not text or self._partial_sent:
-            return
-        # Live dictation caption under the pill while the user is still talking.
-        tail = text if len(text) <= 110 else "…" + text[-108:]
-        self._show_subtitle("🎤 " + tail, ttl_s=0)
-        if is_stop(text):
-            if self.busy or self._listening or self._transcribing:
-                self._stop_current(T("Parado (voz)", "Stopped (voice)", "Detenido (voz)"))
+        if not text or not self._voice_steerer.active:
             return
         has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
-        in_followup = time.time() < self._followup_until
-        cand = (rest if has_wake else (text if in_followup else "")).strip(" ,.!?")
-        if self.rt is not None and self.rt.human_paused.is_set():
-            try:
-                from .voice.intents import resume_intent
-
-                if (has_wake or in_followup) and resume_intent(cand or text):
-                    self._partial_sent = True
-                    self._last_partial_text = fold(cand or text)
-                    self.rt.resume()
-                    self._add_chip(T("▶ retomando (voz)…", "▶ resuming (voice)…", "▶ retomando (voz)…"), "chip_ok")
-                    return
-            except Exception:
-                pass
-        if len(cand) < 4 or self.rt is None:
+        command = rest if has_wake else text
+        control = speech_intent(command) in ("stop", "hold")
+        if not (has_wake or self._voice_addressed or control):
             return
-        if not self.busy:
-            cmds = None
-            if bool(self.cfg.get("voice.partial_commands", True)):
-                try:
-                    cmds = self.rt.grammar.match(cand, pointer=self.rt.desktop.cursor_pos(), screen_size=self.rt.desktop.mon_rect()[2:4])
-                except Exception:
-                    cmds = None
-            if cmds:
-                self._partial_sent = True
-                self._last_partial_text = fold(cand).strip(" .!?")
-                self._followup_until = 0.0
-                self._hide_subtitle()
-                self._add_chip(T("⚡ executei enquanto você ainda falava", "⚡ ran while you were still speaking", "⚡ ejecuté mientras aún hablabas"), "chip_ok")
-                self._send(cand)
+        if control:
+            revision = self._voice_steerer.update(command)
+            if revision is not None:
+                self._voice_control(revision)
+            return
+        if self.confirm_pending() or self._voice_confirmation is not None:
+            return
+        tail = text if len(text) <= 110 else "…" + text[-108:]
+        self._show_subtitle("🎤 " + tail, ttl_s=0)
+        if not bool(self.cfg.get("voice.early_start", True)):
+            return
+        if self.rt is None or self.rt.human_paused.is_set() or getattr(self, "_stopping", False):
+            return
+        revision = self._voice_steerer.update(command)
+        if revision is None:
+            return
+        if self._voice_runner is not None:
+            self._voice_runner.steer_voice(revision)
+        elif self.busy and self.engine == "dive" and revision.intent != "append":
+            runner = self._active_runner
+            if runner is not None and runner.steer_voice(revision):
+                self._voice_runner = runner
+        elif not self.busy and self.engine == "dive" and revision.intent == "request":
+            # Leave direct commands for the local router once speech is final.
+            if classify_local(revision.text) is not None or self._agenda.pending:
                 return
-            # "Starts working while you are still talking": launch the planner on a plausible partial request.
-            if (
-                bool(self.cfg.get("voice.early_start", True))
-                and len(cand.split()) >= 4
-                and _looks_like_request(cand)
-                and not self._early_started
-                and self.engine == "dive"
-            ):
-                self._early_started = True
-                self._early_text = cand
-                self._last_partial_text = fold(cand).strip(" .!?")
-                self._followup_until = 0.0
-                self._hide_subtitle()
-                self._add_chip(T("⚡ comecei a agir enquanto você fala — pode continuar", "⚡ started acting while you speak — you can keep talking", "⚡ empecé a actuar mientras hablas — puedes seguir"), "chip_ok")
-                self._send(cand)
+            self.busy = True
+            self._turn_text = ""
+            self._turn_error = False
+            self._stream_open = False
+            self._start_dive(revision.text, voice_revision=revision)
+            if self.busy and self._active_runner is not None:
+                self._voice_runner = self._active_runner
+                self._voice_provisional = True
+                self._add_chip(T("Preparando pedido enquanto você fala", "Preparing request while you speak", "Preparando solicitud mientras hablas"), "chip")
+        elif not self.busy and self.engine == "codex":
+            self._prepare_codex()
 
     # ------------------------------------------------------------------ lifecycle
     def _quit(self) -> None:
@@ -5314,6 +5621,7 @@ class PopupChat(BaseHUD):
         from .codex_warm import close as close_codex
 
         close_codex()
+        self._forget_routines()
         icon = getattr(self, '_tray_icon', None)
         self._tray_icon = None
         if icon is not None:

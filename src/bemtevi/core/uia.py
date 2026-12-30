@@ -310,7 +310,7 @@ def _cached_states(get, protected: bool) -> dict:
         return result
     # Checking pattern availability prevents unsupported UIA defaults (0, False)
     # being interpreted as evidence of a real control state.
-    for available, prop, name in ((30041, 30086, "toggle_state"), (30036, 30079, "selected")):
+    for available, prop, name in ((30041, 30086, "toggle_state"), (30036, 30079, "selected"), (30028, 30070, "expanded")):
         try:
             if get(available) is not True:
                 continue
@@ -321,6 +321,8 @@ def _cached_states(get, protected: bool) -> dict:
             continue
         if name == "toggle_state" and type(state) is int and state in (0, 1, 2):
             result[name] = state
+        if name == "expanded" and type(state) is int and state in (0, 1):
+            result[name] = bool(state)
         if name == "selected" and type(state) is bool:
             result[name] = state
     return result
@@ -423,7 +425,7 @@ def enumerate_bound_elements(hwnd: int, *, max_elements: int = 120, calc_retry=F
             uia = _AutomationClient.instance().IUIAutomation
             request = uia.CreateCacheRequest()
             for prop in (30000, 30001, 30003, 30005, 30008, 30010, 30011, 30019, 30022,
-                         30036, 30041, 30079, 30086):
+                         30028, 30036, 30041, 30070, 30079, 30086):
                 request.AddProperty(prop)
             element = auto.ControlFromHandle(hwnd).Element
             condition = uia.CreateTrueCondition()
@@ -561,7 +563,7 @@ def same_target(previous: ElementInfo, live: ElementInfo) -> bool:
     )
 
 
-def _state_control(hwnd: int, el: ElementInfo):
+def _cached_control(hwnd: int, el: ElementInfo):
     """Resolve a live control by cached runtime ID in one bounded window search."""
     try:
         import uiautomation as auto
@@ -595,11 +597,15 @@ def scoped_control(hwnd: int, el: ElementInfo, *, allow_provider_child=False):
     if not IS_WINDOWS or not hwnd or not el.enabled or not el.runtime_id:
         return None
     try:
-        from .background import _uia_find, state_pattern
+        from .background import _is_chromium_window, _uia_find, state_pattern
         from .winapi import window_pid
 
         owner = window_pid(hwnd)
-        control = _state_control(hwnd, el) if state_pattern(el) else None
+        # Browser UIA trees frequently include deeply nested groups. Match
+        # the runtime ID across the scoped cache before the shallow fallback.
+        web = el.role in {"ButtonControl", "HyperlinkControl", "CheckBoxControl",
+                          "RadioButtonControl", "ListItemControl"} and _is_chromium_window(hwnd)
+        control = _cached_control(hwnd, el) if web or state_pattern(el) else None
         if control is None:
             control = _uia_find(hwnd, el.runtime_id)
         if control is None or not owner or (not allow_provider_child and int(control.ProcessId) != owner):
@@ -622,6 +628,32 @@ def scoped_control(hwnd: int, el: ElementInfo, *, allow_provider_child=False):
         raise
     except Exception:
         return None
+
+
+def chromium_web_control(hwnd: int, el: ElementInfo):
+    """Resolve a web control by exact identity, excluding browser chrome."""
+    control = scoped_control(hwnd, el)
+    if control is None:
+        return None
+    try:
+        if control.IsOffscreen:
+            return None
+        # A browser toolbar can expose the same UIA role, but invoking it
+        # may activate the window or open native UI. Require page ancestry.
+        current = control.GetParentControl()
+        for _ in range(32):
+            if current is None:
+                break
+            if current.ControlTypeName == "DocumentControl":
+                return control
+            if current.ControlTypeName == "WindowControl":
+                break
+            current = current.GetParentControl()
+    except InterruptedError:
+        raise
+    except Exception:
+        pass
+    return None
 
 
 def validate_scoped_element(hwnd: int, el: ElementInfo, *, allow_provider_child=False) -> bool:

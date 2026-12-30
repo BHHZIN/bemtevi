@@ -1,13 +1,13 @@
 # Install and validate Bemtevi
 
-RC16 is the unsigned Windows x64 preview. [Download it from GitHub Releases](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc16) or follow the [source instructions](../README.md#try-it-without-an-api-key).
+RC16.3 is the unsigned Windows x64 preview. [Download it from GitHub Releases](https://github.com/BHHZIN/bemtevi/releases/tag/v0.24.0rc16.post3) or follow the [source instructions](../README.md#try-it-without-an-api-key).
 
 ## Verify the download
 
 Download the executable and SHA256SUMS.txt from the same release. Open PowerShell in the download directory.
 
 ```powershell
-$file = 'bemtevi-0.24.0rc16-windows-x64.exe'
+$file = 'bemtevi-0.24.0rc16.post3-windows-x64.exe'
 $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $expected = Get-Content -LiteralPath .\SHA256SUMS.txt | Where-Object {
     $_ -match ('^[a-fA-F0-9]{64}\s+\*?' + [regex]::Escape($file) + '$')
@@ -45,15 +45,15 @@ Close Bemtevi and its MCP connections. Remove the previous version from Windows 
 Use PowerShell, uv, MSVC, stable Rust and NSIS 3. The first build requires network access for dependencies and Python. The generated installer works offline.
 
 ```powershell
-# Build the RC16 Windows package
+# Build the RC16.3 Windows package
 uv sync --locked --extra dev --extra voice
 .\scripts\build-native.ps1
 uv run --no-sync ruff check src tests evals scripts
 uv run --no-sync pytest
-uv build --out-dir dist/rc16
-uv run --no-sync python scripts/check_release.py dist/rc16
-uv run --no-sync python scripts/build_windows.py --out dist/rc16 --makensis (Get-Command makensis.exe).Source
-uv run --no-sync python scripts/verify_windows.py dist/rc16/bemtevi-0.24.0rc16-windows-x64.exe --slow-start
+uv build --out-dir dist/rc16-3
+uv run --no-sync python scripts/check_release.py dist/rc16-3
+uv run --no-sync python scripts/build_windows.py --out dist/rc16-3 --makensis (Get-Command makensis.exe).Source
+uv run --no-sync python scripts/verify_windows.py dist/rc16-3/bemtevi-0.24.0rc16.post3-windows-x64.exe --slow-start
 ```
 
 The verifier uses a temporary path with spaces and accented characters. It checks MCP, refusal to overwrite an occupied installation, busy uninstall, reinstallation and preservation of unrelated files. The slow-start case delays response reads by 31 seconds with three concurrent callers. Portable mode omits registration and shortcuts. Add --hermes to check the installed plugin manifest.

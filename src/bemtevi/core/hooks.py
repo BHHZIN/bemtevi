@@ -183,6 +183,7 @@ class InputMonitor:
         self.last_activity_ts = 0.0
         self.last_mouse_move_ts = 0.0
         self.last_global_input_ts = 0.0
+        self.last_keyboard_ts = 0.0
         self.last_injected_mouse_ts = 0.0
         self._combo_active = False
         self._mods_down: set[str] = set()
@@ -314,6 +315,7 @@ class InputMonitor:
                 except Exception:
                     pass
         self._kbd_hook = self._mouse_hook = None
+        self.hooked = False
 
     def _kbd_proc_fn(self, n_code, w_param, l_param):
         try:
@@ -340,6 +342,7 @@ class InputMonitor:
         handler = self.key_decision_handler
         confirm_key = handler is not None and vk in (0x0D, VK_ESCAPE)
         if not confirm_key:
+            self.last_keyboard_ts = now
             self.last_global_input_ts = now
         if self._in_scope(None) and not confirm_key:
             self._mark_activity(now)

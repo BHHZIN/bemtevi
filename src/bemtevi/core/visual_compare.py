@@ -31,6 +31,8 @@ class VisualComparison:
     metrics: dict[str, Any]
     heatmap_png: bytes | None = None
     detail_regions: tuple[tuple[str, Rect, bytes], ...] = ()
+    # Used only to bind a local notebook routine to its visual reference.
+    reference_id: str = ""
 
 
 def _rectangle(rect: Rect, size: tuple[int, int], label: str) -> Rect:
@@ -441,4 +443,4 @@ def compare_regions(
         ImageOps.colorize(heatmap, black="#101827", mid="#f59e0b", white="#ef4444").save(buf, format="PNG", compress_level=1)
         heatmap_png = buf.getvalue()
     details = _detail_regions(reference_crop, target_crop, reference, target, issues) if include_details else ()
-    return VisualComparison(metrics, heatmap_png, details)
+    return VisualComparison(metrics, heatmap_png, details, hashlib.sha256(ref.tobytes()).hexdigest())

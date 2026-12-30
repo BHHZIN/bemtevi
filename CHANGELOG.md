@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.24.0rc16.post3 · RC16.3 Windows preview
+
+- Route complete, unambiguous local app launches, explicit web addresses and supported bound navigation without a model turn in the Windows panel. Keep policy, observation, cancellation and window queues on the local path.
+- Pause a goal for a detour and resume from a new observation in Codex and Dive. A correction updates the original goal. Stop clears pending work.
+- Process stable local voice revisions while speech continues. Hold stale Dive actions, prioritize stop, and submit only final requests for new actions.
+- Prepare bounded conversation summaries at turn completion. Retain recent corrections, unconfirmed delivery and task outcomes without another provider call.
+- Select guarded UI commands, bounded notebook plans or optional additive Blender geometry through `bemtevi_act(workflow=...)`. Scene automation requires a new, locally authorized managed project.
+
+## 0.24.0rc16.post2 · RC16.2 local preview
+
+- Allow a locally chosen window on a secondary display to keep keyboard focus. The agent pointer remains independent, physical typing interrupts a batch and cooperative mode stays the default.
+- Use managed Chromium for new browser and URL requests, including Brave. Keep existing tabs and their logins separate.
+- Return incremental Hermes observations, including metadata-only responses. Inspect verified state changes after a focus interruption without retrying the click.
+- Synchronize existing Hermes plugins across profiles without enabling new integrations or changing user YAML.
+- Resolve nested web controls through a scoped cache and use Expand or Collapse when a disclosure button has no Invoke pattern.
+
+## 0.24.0rc16.post1 · RC16.1 local preview
+
+- Prevent raw mouse clicks and drags from activating shared Chromium windows. Resolve supported page controls through verified accessibility patterns. Route browser canvas input through a locally managed page.
+- Learn and reuse short sequences of controls in the local notebook. Each step needs a new verified state. Stop before sending an already satisfied, uncertain or mismatched step.
+- Keep checked routines available when the Windows Codex panel reconnects to the same application in the same conversation. Clear them with a new conversation. Notebook scripts, screenshots and free-form typed text are excluded.
+- Add private Windows probes for Chromium focus and routine replay across MCP restarts.
+
 ## 0.24.0rc16 · RC16 Windows preview
 
 - Revalidate the authorized window, process, thread, monitor and DPI at observation boundaries. Discard stale controls and cancel the rest of a batch when the input surface changes. Follow verified owned dialogs using the original window queue.

@@ -2,7 +2,7 @@
   "name": "bemtevi",
   "label": "bemtevi",
   "description": "Open the Bemtevi floating bar for this Hermes profile",
-  "version": "0.24.0-rc.16",
+  "version": "0.24.0-rc.16.3",
   "icon": "Sparkles",
   "api": "plugin_api.py"
 }

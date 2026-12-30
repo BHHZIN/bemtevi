@@ -1096,13 +1096,27 @@ class Executor:
             ms = int(a.get("ms", 0))
             seconds = min(ms, 30000) / 1000.0
             event = self.batch_stop
-            if event is None:
-                time.sleep(seconds)
-            elif event.wait(seconds):
-                return decision, ActionResult(
-                    ok=False, kind=kind, detail=T("espera interrompida", "wait interrupted", "espera interrumpida"),
-                    ms=int((time.perf_counter() - t0) * 1000),
-                )
+            deadline = time.monotonic() + seconds
+            while True:
+                paused = False
+                if self.pause_check is not None:
+                    try:
+                        paused = bool(self.pause_check())
+                    except Exception:
+                        pass
+                if paused or (event is not None and event.is_set()):
+                    return decision, ActionResult(
+                        ok=False, kind=kind, detail=T("espera interrompida", "wait interrupted", "espera interrumpida"),
+                        ms=int((time.perf_counter() - t0) * 1000),
+                    )
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                step = min(remaining, .05) if self.pause_check is not None else remaining
+                if event is None:
+                    time.sleep(step)
+                else:
+                    event.wait(step)
             return decision, ActionResult(ok=True, kind=kind, detail=f"{ms}ms", ms=int((time.perf_counter() - t0) * 1000))
 
         if kind in ("point", "circle", "highlight", "callout"):
@@ -1223,12 +1237,16 @@ class Executor:
                         and getattr(self.desktop, "requested_transport", None) == "auto"
                         and getattr(self.desktop, "transport", None) == "messages"
                         and not getattr(self.desktop, "_office", False)):
-                    from .background import state_pattern
+                    from .background import shared_chromium_window, state_pattern
 
-                    # Use only an exact and unambiguous stateful control. The
-                    # scoped UIA path revalidates its identity before dispatch.
+                    # A pixel over a unique web control can use the same
+                    # verified pattern as a reference. Never promote a canvas,
+                    # an overlapping control or arbitrary text to a button.
+                    web = shared_chromium_window(fg_hwnd)
                     hits = [e for e in obs.elements if e.rect[0] <= sx < e.rect[2]
-                            and e.rect[1] <= sy < e.rect[3] and state_pattern(e)]
+                            and e.rect[1] <= sy < e.rect[3] and (state_pattern(e)
+                            or web and e.enabled and not e.password and e.runtime_id
+                            and e.role in {"ButtonControl", "HyperlinkControl"})]
                     if len(hits) == 1 and obs.element_at(float(a["x"]), float(a["y"])) is hits[0]:
                         el = hits[0]
                 target = self._point_target(sx, sy, el)

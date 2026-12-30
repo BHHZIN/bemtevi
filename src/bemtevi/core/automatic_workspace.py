@@ -29,10 +29,18 @@ def windows_catalog():
 
 def target_selector(target: str) -> str:
     key = target.strip().casefold()
-    matches = [selector for selector, w in windows_catalog()
+    choices = windows_catalog()
+    matches = [selector for selector, w in choices
                if key in (selector.casefold(), w.title.casefold(), w.process.casefold(),
                           w.process.casefold().removesuffix(".exe"))
                or (key in ("taskbar", "barra de tarefas") and w.class_name == "Shell_TrayWnd")]
+    if len(matches) > 1:
+        from .focus_mode import active_selector
+
+        # Only a local operator choice can disambiguate an application name.
+        approved = active_selector(choices)
+        if approved in matches:
+            return approved
     if len(matches) != 1:
         raise TargetUnavailable("Select exactly one current window using its listed target ID.")
     return matches[0]
@@ -76,6 +84,26 @@ def authorize_open(policy, target: str, mode: Mode):
         raise TargetUnavailable(decision.reason or "This launch requires separate local approval.")
 
 
+def browser_request(target: str):
+    """A request to open a new browser never adopts an existing account."""
+    from .browser_cdp import _http_url
+
+    value = target.strip()
+    if _http_url(value):
+        return "", value
+    head, sep, url = value.partition(" ")
+    aliases = {"brave": "brave.exe", "chrome": "chrome.exe", "edge": "msedge.exe",
+               "browser": "", "navegador": ""}
+    if value.casefold() in ("managed browser", "google chrome", "microsoft edge", "brave browser"):
+        return {"google chrome": "chrome.exe", "microsoft edge": "msedge.exe",
+                "brave browser": "brave.exe"}.get(value.casefold(), ""), "https://example.com/"
+    if head.casefold() not in aliases:
+        return None
+    if sep and not _http_url(url.strip()):
+        raise TargetUnavailable("Provide one public HTTP(S) address to open a managed page.")
+    return aliases[head.casefold()], url.strip() if sep else "https://example.com/"
+
+
 def launch(runtime, target: str, mode: Mode) -> str | None:
     """Apply the normal open policy; return a selector only for verified launches."""
     from ..config import data_dir
@@ -93,11 +121,14 @@ def launch(runtime, target: str, mode: Mode) -> str | None:
         binding = launch_managed_blender(data_dir() / "managed-blenders", blender=exe,
                                          window_rect=preferred_managed_rect())
         return f"hwnd:{binding.hwnd}:pid:{binding.pid}"
-    if key in {"browser", "navegador", "managed browser"} or key.startswith(("https://", "http://")):
-        from .browser_cdp import launch_managed_browser
+    page = browser_request(target)
+    if page is not None:
+        from .browser_cdp import installed_browser, launch_managed_browser
 
-        url = target if key.startswith(("https://", "http://")) else "https://example.com/"
-        binding = launch_managed_browser(data_dir() / "managed-browsers", url, window_rect=preferred_managed_rect())
+        name, url = page
+        options = {"browser": installed_browser(name)} if name else {}
+        binding = launch_managed_browser(data_dir() / "managed-browsers", url,
+                                         window_rect=preferred_managed_rect(), **options)
         return f"hwnd:{binding.hwnd}:pid:{binding.pid}"
     app = resolve_app(target, installed_apps())
     authorize_open(runtime.policy, app.name, mode)

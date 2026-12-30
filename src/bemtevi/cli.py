@@ -624,7 +624,8 @@ def cmd_blender(args: argparse.Namespace) -> int:
         configured = args.executable or Config.load().get("desktop.blender_executable")
         exe = find_blender(Path(configured) if configured else None)
         binding = launch_managed_blender(data_dir() / "managed-blenders", blender=exe,
-                                         project=args.project, window_rect=preferred_managed_rect())
+                                         project=args.project, window_rect=preferred_managed_rect(),
+                                         **({"allow_scene": True} if getattr(args, "allow_scene", False) else {}))
         selector = f"hwnd:{binding.hwnd}:pid:{binding.pid}"
         apply_workspace_setup(selector, authorized=True, blender_executable=exe)
     except (RuntimeError, OSError, ValueError) as exc:
@@ -1509,6 +1510,47 @@ def cmd_trace(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_focus_mode(args: argparse.Namespace) -> int:
+    """Permit focus only from a local operator command, never an MCP argument."""
+    from .core import focus_mode
+    from .core.winapi import enable_dpi_awareness, window_pid
+    from .core.workspace import _display_stamp, _process_created, select_window, workspace_windows
+
+    try:
+        if args.focus_mode == "cooperative":
+            focus_mode.revoke()
+            _out("cooperative")
+        elif not args.workspace:
+            if args.focus_mode == "exclusive":
+                _err("Exclusive focus requires --workspace with a visible secondary window.")
+                return 2
+            _out("exclusive window configured" if focus_mode.authorized_identity() else "cooperative")
+        else:
+            enable_dpi_awareness()
+            target = select_window(args.workspace, workspace_windows())
+            pid = window_pid(target.hwnd)
+            if args.focus_mode == "exclusive":
+                focus_mode.authorize_window(target, pid)
+            allowed = focus_mode.matches(target, pid, _process_created(pid), _display_stamp(target.hwnd))
+            _out("exclusive" if allowed else "cooperative")
+        return 0
+    except (OSError, RuntimeError, ValueError) as exc:
+        _err(str(exc))
+        return 2
+
+
+def cmd_sync_hermes(args: argparse.Namespace) -> int:
+    from .integrations import sync_hermes_plugins
+
+    try:
+        result = sync_hermes_plugins(args.home, write=args.write)
+    except (OSError, RuntimeError, ValueError) as exc:
+        _err(str(exc))
+        return 2
+    _out(json.dumps(result, ensure_ascii=False))
+    return 1 if result["failed"] else 0
+
+
 def cmd_workspace_setup(args: argparse.Namespace) -> int:
     from .workspace_setup_ui import open_workspace_setup_window
 
@@ -1547,6 +1589,15 @@ def build_parser() -> argparse.ArgumentParser:
             "--foreground", dest="background", action="store_false",
             help="Allow physical mouse and keyboard input for this local invocation",
         )
+
+    focus = sub.add_parser("focus-mode", help="Allow focus on one secondary window or restore cooperative mode")
+    focus.add_argument("focus_mode", choices=("status", "cooperative", "exclusive"), nargs="?", default="status")
+    focus.add_argument("--workspace", metavar="WINDOW", help="Exact title, process or hwnd:N:pid:M")
+    focus.set_defaults(func=cmd_focus_mode)
+    sync = sub.add_parser("sync-hermes", help="Check or update existing native Bemtevi plugins across Hermes profiles")
+    sync.add_argument("--home", type=Path, help="Root Hermes home containing profiles/")
+    sync.add_argument("--write", action="store_true", help="Update installed copies without changing enabled tools")
+    sync.set_defaults(func=cmd_sync_hermes)
 
     d = sub.add_parser("doctor", help="Check environment, dependencies, provider, permissions and integrations")
     d.add_argument("--ping", action="store_true", help="Make a short planner request")
@@ -1589,6 +1640,8 @@ def build_parser() -> argparse.ArgumentParser:
     blender = sub.add_parser("blender", help="Open and authorize a managed Blender window with independent app events")
     blender.add_argument("--project", type=Path, help="Existing local .blend project (default: new project)")
     blender.add_argument("--executable", type=Path, help="Local Blender executable (default: automatic discovery)")
+    blender.add_argument("--allow-scene", action="store_true",
+                         help="Authorize additive geometry in a new empty managed scene only. Cannot be combined with --project.")
     blender.set_defaults(func=cmd_blender)
     parallel = sub.add_parser("parallel", help="Execute concurrent batches in secondary-monitor windows (Windows)")
     parallel.add_argument("--hwnd", type=int, action="append", required=True, help="Repeat for each window")

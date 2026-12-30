@@ -151,6 +151,15 @@ class PolicyEngine:
         return PolicyDecision(Verdict.ALLOW)
 
     # -- main --------------------------------------------------------------
+    def scene_creation(self, ctx: PolicyContext, *, authorized: bool) -> PolicyDecision:
+        """Local opt-in applies only to additive primitives in a new disposable Blender project."""
+        fg = ctx.observation.foreground if ctx.observation else None
+        if (authorized is not True or ctx.mode not in (Mode.AUTO, Mode.REVIEW)
+                or not fg or not ctx.observation.pinned or ctx.target_elevated
+                or fg.process.casefold() != "blender.exe" or self.app_denied(fg.process)):
+            return PolicyDecision(Verdict.DENY, "A new authorized, non-elevated Blender scene is required.", "high")
+        return PolicyDecision(Verdict.ALLOW)
+
     def evaluate(self, cmd: Command, ctx: PolicyContext) -> PolicyDecision:
         mode = ctx.mode
         kind = cmd.kind

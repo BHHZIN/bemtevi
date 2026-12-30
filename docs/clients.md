@@ -38,6 +38,73 @@ The comparison includes matching reference and result bounds for the largest loc
 
 For a fast response to a visible change in a bound window, observe first, then call `bemtevi_act` with `commands=""` and a `reflex` object. For example, `{ "region":[L,T,R,B], "condition":"color", "color":"#17a9ae", "action":"click_match", "timeout_ms":5000, "repeat":1 }` watches a bounded region and clicks a uniquely matched color component. `condition="change"` detects a change from the observed region and accepts a single fixed click, an unmodified key, or `action="observe"`. For color conditions, later reactions require a distinct appearance. The rule expires after its time or repeat limit and returns the resulting observation. The same independent-input policy, window checks, human takeover and confirmation requirements apply to each reaction. A confirmation-required action stops the rule for explicit review.
 
+## Interruptions and local commands
+
+With the Codex or Dive panel, say “Before that, open Calculator” to interrupt a goal. After the second task succeeds the agent reobserves the original window and continues only the remaining work. “Use blue instead” is a correction. “Cancel this task and go back” discards the current task. “Clear pending tasks” removes suspended goals. “Resume previous task” requests a return after a pause. The stack holds up to four suspended goals. Failures, operator intervention and pending confirmations block automatic resumption. Sensitive requests may require an explicit return. Stop or double Escape cancels pending work.
+
+For a new complete request the panel can launch a uniquely identified app or a fully specified HTTP(S) address locally. In an independently bound window it can resolve a named button, a short navigation shortcut or a scroll. A missing match may return to the planner before input is sent. An uncertain dispatch stops instead of triggering a second attempt. Guide, dry run, provisional speech and resumed tasks do not use this fast path.
+
+Continuous local transcription compares consecutive partial hypotheses. Stable phrases can prepare the Codex client or pause stale Dive work while the rest of the request arrives. Stop and hold take priority. Codex acts on the finalized request. An incomplete phrase cannot authorize a new action. Provider-backed speech transcription does not send extra partial audio. The bounded conversation cache compacts older turns after each response and keeps the recent tail distinct. It is local to this panel conversation.
+
+## Choosing the execution path
+
+`bemtevi_act` accepts an optional `workflow` array in an observed, independently bound workspace. Omit commands, program, reflex and rebind. A simple selector with a single exact match uses its live UI reference. Dependent control steps use the bounded notebook, re-resolve targets and honor optional preconditions and postconditions. An ordinary command list stays on the normal UI path. The server never falls back after dispatch.
+
+```json
+{"workflow":[{"click":{"role":"ButtonControl","name":"Options"},"verify":{"role":"ButtonControl","name":"Close"}}]}
+```
+
+Each group can include one click, double or right action and optional `waitFor` and `verify` selectors. Do not mix group types. A locally enabled [new Blender project](background.md#optional-scene-creation) can instead receive declarative creation requests. Always inspect the result before claiming completion.
+
+## Secondary window focus
+
+Cooperative mode is the default. On Windows, open **Agent window → Exclusive focus on secondary display** and choose one application window. The local choice is shared by clients using that Bemtevi profile. The choice allows that exact window to take or keep keyboard focus while the independent pointer works. It does not borrow the system mouse or disable confirmation, privacy checks, the stop shortcut or the window queue.
+
+The first physical key goes to whichever window Windows has focused. Typing on either display interrupts the current batch and new input waits for a quiet keyboard. Click your own window before typing. If the target is hidden, a dialog opens, the tab title changes, the monitor changes or the application restarts, reobserve and select the appropriate window again if needed. The local choice matches the process instance, handle, title and display. It does not grant access to unrelated tabs or windows by process name. It cannot distinguish two tabs with identical titles in the same native window, so use a dedicated window for a game.
+
+Select **Cooperative mode** in the same menu to revoke the choice. The local CLI offers the equivalent commands. Replace the sample window identifier with one from your own machine.
+
+```powershell
+bemtevi focus-mode exclusive --workspace hwnd:1234:pid:5678
+bemtevi focus-mode status --workspace hwnd:1234:pid:5678
+bemtevi focus-mode cooperative
+```
+
+For a new web session ask the agent to open the website. The automatic window selector recognizes a standalone `open "Brave https://example.com/"`, `open "https://example.com/"`, or a supported browser name. The new page uses a dedicated managed profile. The agent can operate its content without taking focus. The profile does not import cookies from existing windows. For an existing login, select the original window by its exact ID. Use a fresh observation after any change. Never retry an uncertain click.
+
+### Hermes profile updates
+
+Use `bemtevi sync-hermes` to preview and `bemtevi sync-hermes --write` to update only existing native plugins in the default Hermes home and its profiles. Use `--home PATH` for a custom root. The command preserves configuration and unrelated plugin files. Restart the client or open a fresh session to pick up changed tool descriptions.
+
+The native plugin requests compact responses for stable targets. With `include_image=false`, accessible references still work after observing. Use `since="start"` for a full list. Geometry changes, interruptions and periodic refreshes end the delta chain. A local notebook or visual reflex still needs an authorized image. After a focus interruption, the server cancels the pending suffix and tries one read under the existing lease. A reported menu transition is evidence about that control only.
+
+## Teaching controls
+
+Tell the agent what you want to achieve and how to recognize success. You can teach a control in plain language, for example “W moves the blue square forward. Try it once, stop when it reaches the green tile and remember how it works.” Ask the agent to list or forget routines whenever needed. The model chooses whether it has enough evidence to learn one.
+
+The Windows Codex panel keeps the last verified window's routine records in volatile memory within the current chat. A new chat or closing the panel clears them. Switching windows, documents, modes, page loaders or geometry invalidates reuse. External MCP connections retain routines in their current notebook only. An interrupted or invalid cell can reset the notebook. This does not train model weights.
+
+### Window focus in Chromium
+
+An ordinary browser window on the shared desktop may report `coordinate_input=accessible_control_only`. Use visible, exact web control references. Direct mouse messages can activate the browser even with a separate cursor, so unsupported clicks and drags stop before dispatch. An application may still change focus on its own. The existing focus guard monitors the action and cancels pending input if that happens.
+
+For canvas work, use locally authorized exclusive focus on a secondary window, ask Bemtevi to open the public URL in its managed browser, or choose **New browser** in window setup. That browser has an independent profile. It cannot inherit account access from an existing tab. Sign in yourself when needed. For a requested existing session, ask before switching to a different browser or profile.
+
+### Notebook routines
+
+A cell can learn a sequence of one to six steps. Learning performs those steps once. Each step requires an initially unmet condition and a fresh confirmed effect. Names use up to 48 ASCII letters, digits, underscores or hyphens and begin with a letter. Up to 12 routines and two routine invocations per cell are supported.
+
+```js
+return yield* learnRoutine("enableLabels", [{
+  click: {role: "CheckBoxControl", name: "Include labels"},
+  verify: {target: {role: "CheckBoxControl", name: "Include labels"}, state: "checked"}
+}]);
+```
+
+Use `return listRoutines(true);` to inspect names and comparison areas. Reobserve the same window, then use `return yield* runRoutine("enableLabels");` or `return forgetRoutine("enableLabels");`. An already checked box pauses without toggling. Other supported states are `expanded`, `collapsed`, `unchecked`, `selected`, `unselected`, `visible` and `focused`.
+
+For directional keys, use a step such as `{press:"w", verify:{metric:"similarity",min:0.95}}` with the same explicit `comparison` on both calls. Choose two distinct, meaningful regions of the same image. WASD and coordinate steps require visual evidence. Coordinate routines require the verified viewport of either a managed page or an explicitly authorized secondary Chromium window. A change elsewhere on an animated screen proves nothing about the requested action. Inspect the new observation when a routine returns `needs_observation`. Never replay an uncertain step. Routine definitions cannot contain free-form typing or executable helpers. Normal policy, cancellation, target and confirmation checks remain in force.
+
 ## Local UI notebook
 
 The optional `program` string on `bemtevi_act` is the preferred interface for multi-step UI tasks in a locally bound independent window. Omit `commands` or pass `commands=""`. Use the notebook's UI primitives to calculate points, group actions and evaluate fresh authorized metadata. For example, `const before = ui(); click(x, y); const after = yield refresh(); return after.width;` uses model-proposed coordinates from a current observation. `state` and `define(name, fn)` retain local notebook data and helper functions within the same connection. `stroke(points)`, `curve(points)`, `drag(points)`, `key(keys)`, `type(text)`, `scroll(...)` and other UI primitives generate ordinary desktop commands. `yield refresh()` flushes the queued actions and obtains a checked result before continuing. The final tool response includes a screenshot and action receipts. Individual ordinary commands remain available, and completion still uses the registered visual gate and ordinary `done`.

@@ -117,6 +117,7 @@ const TOOLS = [
         ...VISUAL,
         reflex: REFLEX,
         program: PROGRAM,
+        workflow: { type: "array", maxItems: 64, items: { type: "object" }, description: "Bound UI commands, checked control groups or authorized Blender primitives. Use instead of commands and program." },
         background: { ...BOOL, description: "Use supported background input without moving the physical pointer" },
       },
       additionalProperties: false,
@@ -219,6 +220,7 @@ function v1Tools() {
       ...visualArgs(),
       reflex: reflexArgs(),
       program: z.string().max(32768).optional().describe(PROGRAM.description),
+      workflow: z.array(z.object({}).passthrough()).max(64).optional().describe("Checked control steps or authorized scene additions."),
       background: z.boolean().optional().describe("Use supported background input without moving the physical pointer"),
     }),
     bemtevi_run_task: v1Tool("bemtevi_run_task", RUN_DESC, {

@@ -1,6 +1,6 @@
 [project]
 name = "bemtevi"
-version = "0.24.0rc16"
+version = "0.24.0rc16.post3"
 description = "Windows desktop control for Codex, Hermes and other MCP clients, with a visual pointer and per-window queues."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

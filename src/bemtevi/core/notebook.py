@@ -142,6 +142,8 @@ def _metadata(raw: Any) -> dict:
         if not password:
             if type(element.get("selected")) is bool:
                 result["elements"][-1]["selected"] = element["selected"]
+            if type(element.get("expanded")) is bool:
+                result["elements"][-1]["expanded"] = element["expanded"]
             state = element.get("toggle_state")
             if type(state) is int and state in (0, 1, 2):
                 result["elements"][-1]["toggle_state"] = state
@@ -150,15 +152,23 @@ def _metadata(raw: Any) -> dict:
     if isinstance(raw.get("capabilities"), dict):
         allowed = {}
         options = {"transport": {"messages", "cdp", "touch", "blender"},
-                   "coordinate_input": {"page_cdp_or_window", "legacy_touch", "accessibility_or_messages", "blender_events"},
+                   "coordinate_input": {"page_cdp_or_window", "legacy_touch", "accessibility_or_messages", "blender_events", "accessible_control_only"},
                    "continuous_path": {"page_cdp", "legacy_touch", "window_messages", "unavailable", "blender_events"}}
         for name, choices in options.items():
             value = raw["capabilities"].get(name)
             if isinstance(value, str) and value in choices:
                 allowed[name] = value
+        if raw["capabilities"].get("focus_mode") == "exclusive":
+            allowed["focus_mode"] = "exclusive"
         independent = raw["capabilities"].get("physical_pointer_independent")
         if type(independent) is bool:
             allowed["physical_pointer_independent"] = independent
+        detached = raw["capabilities"].get("detached")
+        if type(detached) is bool:
+            allowed["detached"] = detached
+        page_rect = raw["capabilities"].get("page_rect")
+        if _pixel_rect(page_rect, width, height):
+            allowed["page_rect"] = page_rect[:]
         if allowed:
             result["capabilities"] = allowed
     if isinstance(raw.get("comparison"), dict):
@@ -170,6 +180,14 @@ def _metadata(raw: Any) -> dict:
                 continue
             if type(value) is bool or type(value) in (float, int) and math.isfinite(value):
                 metrics[key] = value
+            elif key == "request" and isinstance(value, dict):
+                reference, target = value.get("reference"), value.get("target")
+                tolerance, threshold = value.get("tolerance"), value.get("threshold")
+                if (_pixel_rect(reference, width, height) and _pixel_rect(target, width, height)
+                        and type(tolerance) is int and 0 <= tolerance <= 255
+                        and type(threshold) in (int, float) and 0 <= threshold <= 1):
+                    metrics[key] = {"reference": reference[:], "target": target[:], "tolerance": tolerance,
+                                    "threshold": threshold, "verify_on_done": value.get("verify_on_done") is True}
             elif key == "reference_digest" and isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{64}", value):
                 metrics[key] = value
             elif key == "worst_target_regions" and isinstance(value, list):
@@ -351,6 +369,9 @@ class Notebook:
         self._scratch: tempfile.TemporaryDirectory | None = None
         self._responses: queue.Queue | None = None
         self._cells = 0
+        # Only the host can opt in to a conversation-owned, volatile table.
+        # This is never part of the cell result sent to the model.
+        self.routine_table: dict | None = None
 
     def _terminate(self):
         with self._lifecycle:
@@ -526,7 +547,10 @@ class Notebook:
             self._check(deadline, stop)
             observation = _metadata(raw)
             self._await_ready(responses, deadline, stop)
-            response = self._exchange({"op": "start", "source": source, "observation": observation}, deadline, stop)
+            request = {"op": "start", "source": source, "observation": observation}
+            if self.routine_table is not None:
+                request["routineTable"] = self.routine_table if self._cells == 1 else {}
+            response = self._exchange(request, deadline, stop)
             wait_ms = command_bytes = 0
             while True:
                 self._check(deadline, stop)
@@ -567,6 +591,11 @@ class Notebook:
                     observation = _metadata(raw)
                 self._check(deadline, stop)
                 if kind == "completed":
+                    if self.routine_table is not None and "routineTable" in response:
+                        data = response["routineTable"]
+                        if not isinstance(data, dict) or len(data) > 12 or len(_json(data)) > MAX_STATE_BYTES:
+                            raise NotebookError("Invalid session routine table.")
+                        self.routine_table = data
                     result.update(status="completed", value=response.get("value"), detail="Notebook cell completed.")
                     return result
                 if recover:
@@ -575,6 +604,8 @@ class Notebook:
                     # into the interpreter or get submitted by the host again.
                     observation["receipt"] = {"status": "replan" if replan else "completed",
                                               "completed": completed, "cancelled": len(lines)-completed}
+                    if isinstance(raw, dict) and type(raw.get("simulated")) is bool:
+                        observation["receipt"]["simulated"] = raw["simulated"]
                     result["replans"] += int(replan)
                 result["refreshes"] += 1
                 response = self._exchange({"op": "resume", "observation": observation}, deadline, stop)

@@ -160,3 +160,17 @@ For interdependent controls, use `findControl({role,name})` with exact labels fr
 - Esc twice in one second stops the active work when hooks are available. Physical input in the agent's scope takes priority.
 - Use `private=true` to limit capture scope. External clients may retain observations. Review provider consent.
 - If images are unavailable, check `include_image=true`, `bemtevi doctor` and local consent.
+
+## Teach and reuse controls
+
+When the user teaches a control or asks you to explore, inspect one reversible action at a time and identify the result that matters. Never learn from an unrelated animation. In a bound notebook use `return yield* learnRoutine('labels',[{click:{role:'CheckBoxControl',name:'Labels'},verify:{target:{role:'CheckBoxControl',name:'Labels'},state:'checked'}}]);` with actual exact selectors. It runs once. Use `return listRoutines(true);` to discover available routines, `return yield* runRoutine('labels');` to reuse one, or `return forgetRoutine('labels');` to remove it. For WASD use a step such as `{press:'w',verify:{metric:'similarity',min:0.95}}` with matching visible comparison regions on learn and run. Pause on uncertain effects. Never teach credentials, external commitments or destructive actions.
+
+For a new URL, request a managed browser using one standalone command, such as `open "Brave https://example.com/"`. To work in an existing tab use its exact listed window ID. A local `focus_mode=exclusive` choice allows that secondary window to keep keyboard focus and supports coordinates inside the verified content area. Never request a physical focus change. Stop if the operator intervenes. A focus interruption cancels remaining input. Inspect the returned observation and never retry uncertain input. Keep unlisted controls when reading a delta. Use `since="start"` to request a full list.
+
+If the window reports `accessible_control_only`, use supported web controls. For pixel input on a canvas, use a managed browser when authorized. Ask before changing the user's existing session. Do not transfer logins or switch to physical input.
+
+## Declarative workflows
+
+In a bound execution session, `bemtevi_act(workflow=[...])` chooses a route before dispatch. Use one kind per request. Use `{"command":"press down"}` for direct inputs or a control step like `{"click":{"role":"ButtonControl","name":"Options"},"verify":{"role":"ButtonControl","name":"Close"}}` to check a transition locally. Resolve exact visible labels. Do not repeat failed, cancelled or uncertain inputs. A movement between apps or a resumed task always requires observing the new target first.
+
+Only a new, explicitly authorized managed Blender scene exposing `scene_creation=true` supports `{"create":{"kind":"box","dimensions":[1,2,3]}}`. Use this only when assisted geometry is allowed. Never enable scene mode yourself or submit source code. Inspect the result and use ordinary guarded UI controls for save.

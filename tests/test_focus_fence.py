@@ -274,3 +274,42 @@ def test_winui_icon_detected_even_when_missing_from_snapshot(monkeypatch):
     monkeypatch.setitem(sys.modules, "uiautomation", SimpleNamespace(ControlFromPoint=lambda *p: icon))
     assert focus.live_dialog_button((-500, 72), 99)
     assert not focus.live_dialog_button((-500, 72), 30)
+
+
+def test_exclusive_window_can_keep_focus_but_dialog_cannot(fence):
+    guard, state = fence
+    guard.exclusive = True
+    guard.monitor.last_keyboard_ts = 0
+    guard.arm()
+    state.fg = 30
+    guard.finish()
+    assert state.fg == 30 and not state.restores and guard.focus_interruptions == 0
+    guard.arm()
+    guard.finish()
+    state.fg = 10
+    guard.arm()
+    state.fg = state.modal
+    with pytest.raises(TouchInterrupted):
+        guard.finish()
+    assert state.restores == [10] and guard.focus_interruptions == 1
+
+
+def test_exclusive_window_yields_to_typing_even_on_the_other_monitor(fence):
+    guard, state = fence
+    guard.exclusive = True
+    guard.monitor.last_keyboard_ts = time.perf_counter()
+    with pytest.raises(TouchInterrupted, match="Teclado"):
+        guard.arm()
+    assert not guard.busy
+    guard.monitor.last_keyboard_ts -= 1.1
+    guard.arm()
+    state.fg = 30
+    guard.monitor.last_keyboard_ts = time.perf_counter()
+    state.moved = True
+    with pytest.raises(TouchInterrupted):
+        guard.finish()
+    assert not state.restores
+    guard.consume()
+    guard.monitor.hooked = False
+    with pytest.raises(TouchInterrupted, match="Teclado"):
+        guard.arm()

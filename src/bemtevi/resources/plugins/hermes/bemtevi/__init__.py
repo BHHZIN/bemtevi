@@ -85,6 +85,7 @@ class _Bridge:
             if key.startswith("PYTHON") or key in ("VIRTUAL_ENV", "CONDA_PREFIX", "__PYVENV_LAUNCHER__", "UV_PROJECT_ENVIRONMENT"):
                 env.pop(key, None)
         env["BEMTEVI_NO_AUTO_UPDATE"] = env.get("BEMTEVI_NO_AUTO_UPDATE", "1")
+        env.setdefault("BEMTEVI_HERMES_DELTAS", "1")
         args = [bin_path, "mcp"]
         if self._fake:
             args.extend(["--fake", "--headless", "--no-hooks"])
@@ -188,7 +189,7 @@ class _Bridge:
                     "initialize",
                     {
                         "protocolVersion": "2025-06-18", "capabilities": {},
-                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.16"},
+                        "clientInfo": {"name": "hermes-bemtevi-plugin", "version": "0.24.0-rc.16.3"},
                     },
                     _INITIALIZE_TIMEOUT_S,
                 )
@@ -319,6 +320,8 @@ TOOLS: list[tuple[str, dict, str]] = [
             "bemtevi_observe",
             "Observe the desktop or bound window, returning a screenshot and numbered UI Automation elements "
             "(#N) in image coordinates. Observe when there is no current image or after a target change. Use the next observation returned by act. "
+            "Stable bound windows return incremental observations. Keep unlisted references on a delta. "
+            "Use since='start' to force a full observation. Metadata-only observations support click #N. "
             "In automatic sessions use target='list' to discover windows, target='apps' for installed apps, and target='<listed ID>' to select the requested window. "
             "A fixed session remains restricted to its original window. Open a registered app using a standalone open command in bemtevi_act. "
             "For visible reference reproduction register comparison with verify_on_done=true; regions provides detail crops.",
@@ -346,6 +349,13 @@ TOOLS: list[tuple[str, dict, str]] = [
             "draw a continuous path. Regions and comparison use the resulting frame; done requires a passing registered gate. "
             "In a bound window, set commands=\"\" and reflex to react to a unique color or visual change locally. "
             "For complex grouped interaction, use commands=\"\" and program to calculate geometry and queue UI primitives in a bounded JavaScript notebook. "
+            "A new browser URL opens a managed session. For a specific browser use open \"Brave https://example.com/\" "
+            "as a standalone command. Never send focus plus an action. Use exact IDs for existing windows. "
+            "focus_mode=exclusive permits the selected secondary window to keep focus, never the physical mouse. "
+            "If a click changes focus, check its effects and never replay uncertain input. "
+            "For controls taught by the user, learn short verified notebook routines using yield* learnRoutine(name,steps), "
+            "inspect listRoutines(true), and use yield* runRoutine(name) only on a fresh matching screen. "
+            "When coordinate_input is accessible_control_only use exact web controls. A canvas requires a managed browser or explicit local exclusive focus. "
             "Refine discrepancies in a pending gate until verified or the task budget ends. Explain outcomes simply (ELI5).",
             {
                 "commands": {**_STR, "default": "", "description": "One desktop command per line; omit when using the notebook."},
@@ -357,6 +367,8 @@ TOOLS: list[tuple[str, dict, str]] = [
                 **_VISUAL,
                 "reflex": _REFLEX,
                 "program": _PROGRAM,
+                "workflow": {"type": "array", "maxItems": 64, "items": {"type": "object"},
+                             "description": "One route per call. Use {command} for UI, {click:{role,name},verify:{role,name}} for checked controls, or {create:{kind,dimensions,position,color}} only with scene_creation enabled in an authorized new Blender scene."},
                 "background": {**_BOOL, "description": "Use supported background input without moving the physical pointer"},
             },
         ),

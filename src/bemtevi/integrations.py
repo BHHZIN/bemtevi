@@ -605,6 +605,62 @@ def gui_launch_command() -> dict[str, Any]:
     return {"program": sys.executable, "args": ["-m", "bemtevi"]}
 
 
+def sync_hermes_plugins(home: Path | None = None, *, write: bool = False) -> dict:
+    """Upgrade existing native copies only. Never opt another profile in or edit YAML."""
+    from .core.hermes_profile import hermes_default_root
+
+    def linked(folder):
+        info = folder.lstat()
+        return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+    root = Path(home or hermes_default_root()).expanduser().absolute()
+    if not root.is_dir() or linked(root):
+        raise ValueError("Choose an existing Hermes home directory, without a link.")
+    profiles = root / "profiles"
+    homes = [root]
+    if profiles.is_dir() and not linked(profiles):
+        homes.extend(p for p in sorted(profiles.iterdir()) if not p.name.startswith(".")
+                     and p.is_dir() and not linked(p))
+    src = native_plugin_source("hermes")
+    shipped = [f.relative_to(src) for f in src.rglob("*") if f.is_file()
+               and "__pycache__" not in f.parts and f.suffix not in (".pyc", ".pyo")]
+    if not shipped:
+        raise ValueError("No packaged Hermes plugin available.")
+    result = {"current": [], "updated": [], "pending": [], "failed": []}
+    for profile in homes:
+        label = "default" if profile == root else profile.name
+        dest = profile / "plugins" / "bemtevi"
+        try:
+            if not dest.parent.is_dir() or linked(dest.parent) or not dest.is_dir():
+                continue
+            if linked(dest):
+                raise ValueError("Linked plugin")
+            _plugin_snapshot(dest)
+            if not (dest / "plugin.yaml").is_file():
+                continue
+            _check_plugin_owner("hermes", src, dest)
+            binary = bundled_launcher()
+            correct = all((dest / f).is_file() and (src / f).read_bytes() == (dest / f).read_bytes()
+                          for f in shipped)
+            if correct and binary:
+                try:
+                    launcher = json.loads((dest / "launcher.json").read_text(encoding="utf-8"))
+                    correct = (isinstance(launcher, dict) and launcher.get("bin") == str(binary)
+                               and launcher.get("gui") == str(bundled_launcher(gui=True) or binary))
+                except (ValueError, OSError):
+                    correct = False
+            if correct:
+                result["current"].append(label)
+            elif write:
+                install_native_plugin("hermes", dest)
+                result["updated"].append(label)
+            else:
+                result["pending"].append(label)
+        except (ValueError, RuntimeError, OSError) as exc:
+            result["failed"].append({"profile": label, "error": type(exc).__name__})
+    return result
+
+
 def install_native_plugin(app: str, dest: Path) -> Path:
     src = native_plugin_source(app)
     if not src.is_dir():

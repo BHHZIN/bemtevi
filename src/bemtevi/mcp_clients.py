@@ -146,7 +146,7 @@ def codex_command(exe: str, model: str, server: list[str], *, effort: str = "med
             "BEMTEVI_HOME", "BEMTEVI_NO_AUTOSTART", "BEMTEVI_NO_VOICE", "BEMTEVI_NATIVE", "PYTHONUTF8",
             "BEMTEVI_AGENT_CURSOR", "BEMTEVI_NO_POPUP", "BEMTEVI_MCP_UI",
             "BEMTEVI_WORKSPACE", "BEMTEVI_WORKSPACE_INPUT", "BEMTEVI_SESSION_MODE",
-            "BEMTEVI_MCP_TIMINGS",
+            "BEMTEVI_MCP_TIMINGS", "BEMTEVI_ROUTINE_SESSION", "BEMTEVI_FRESH_TURN",
         ],
         "mcp_servers.bemtevi.startup_timeout_sec": 30,
         "mcp_servers.bemtevi.tool_timeout_sec": 180,

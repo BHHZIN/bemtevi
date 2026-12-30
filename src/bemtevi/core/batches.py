@@ -38,6 +38,8 @@ def parse_batch(lines: list[str]) -> list[Command]:
                 }, line))
             except ValueError as exc:
                 raise CommandParseError("duração, passo, barra ou região inválidos") from exc
+        elif parts[0].casefold() in {"act", "bemtevi_act"}:
+            raise CommandParseError(f"linha {index}: envie apenas os comandos, sem o nome da ferramenta")
         elif parts and parts[0].lower() == "keys":
             if (len(parts) < 3 or not re.fullmatch(r"[1-9][0-9]?", parts[1])
                     or any(k.lower() not in ARROWS for k in parts[2:])):

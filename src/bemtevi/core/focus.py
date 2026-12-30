@@ -133,6 +133,8 @@ class FocusFence:
         self.bind = binding
         self.monitor = monitor
         self.restore = restore
+        self.exclusive = False
+        self.focus_interruptions = 0
         self._lock = threading.RLock()
         self.stop = threading.Event()
         self.ready = threading.Event()
@@ -169,6 +171,11 @@ class FocusFence:
             if not self._ours(now):
                 # The operator or an unrelated program selected a third window.
                 return
+            if (self.exclusive and now == self.bind.hwnd and window_pid(now) == self.bind.pid
+                    and self.keyboard_clear()):
+                # Only the approved root can keep focus. No dialog inherits it.
+                return
+            self.focus_interruptions += 1
             self.notice = "O aplicativo assumiu o foco. Lote interrompido."
             moved = getattr(self.monitor, "global_input_since", None)
             if (
@@ -230,6 +237,13 @@ class FocusFence:
             self.available = False
             api.UnhookWinEvent(hook)
 
+    def keyboard_clear(self):
+        """No physical keystroke data is retained, only a monotonic timestamp."""
+        if not getattr(self.monitor, "hooked", False) or getattr(self.monitor, "_mods_down", None):
+            return False
+        stamp = getattr(self.monitor, "last_keyboard_ts", None)
+        return stamp is not None and (stamp == 0 or time.perf_counter() - stamp >= 1.0)
+
     def arm(self):
         if not self.worker:
             self.worker = threading.Thread(target=self._watch, name="bemtevi-focus-watch", daemon=True)
@@ -241,7 +255,8 @@ class FocusFence:
         with self._lock:
             h = self.gui.GetForegroundWindow()
             pid = window_pid(h)
-            if self.busy or not pid or self._ours(h) or self.notice:
+            authorized = self.exclusive and h == self.bind.hwnd and pid == self.bind.pid
+            if self.busy or not pid or (self._ours(h) and not authorized) or self.notice:
                 raise TouchInterrupted("Aguardando a janela principal do usuário")
             self.busy = True
             self.prior = Prior(h, pid, time.perf_counter())
@@ -258,6 +273,8 @@ class FocusFence:
         with self._lock:
             if self.notice:
                 raise TouchInterrupted(self.notice)
+            if self.exclusive and not self.keyboard_clear():
+                raise TouchInterrupted("Teclado em uso ou indisponível. Lote interrompido. Observe novamente.")
             if self.worker and not self.available:
                 raise TouchInterrupted("Monitor de foco interrompido")
 

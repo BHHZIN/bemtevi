@@ -21,8 +21,10 @@ import time
 from typing import Any
 
 from ..config import Config
-from .continuous import ContinuousListener, SegmenterConfig, fold, is_stop, split_wake
+from .continuous import ContinuousListener, SegmenterConfig, fold, split_wake
 from .intents import confirm_intent
+from .steering import SpeechSteerer, speech_intent
+from .stt import parse_stt_role
 
 
 class OverlayVoice:
@@ -35,6 +37,10 @@ class OverlayVoice:
         self._followup_until = 0.0
         self._started = False
         self._last_partial_ts = 0.0
+        self._steerer = SpeechSteerer()
+        self._voice_runner = None
+        self._speech_addressed = False
+        self._speech_confirmation = False
 
     # -- lifecycle ------------------------------------------------------------
     def can_start(self) -> tuple[bool, str]:
@@ -73,6 +79,7 @@ class OverlayVoice:
         seg = SegmenterConfig(
             sample_rate=int(self.cfg.get("voice.sample_rate", 16000)),
             speech_rms=float(self.cfg.get("voice.speech_rms", 0.014)),
+            partial_interval_s=0.65 if parse_stt_role(self.cfg.role("stt"))[0] == "local" else 0,
         )
         try:
             self._listener = ContinuousListener(
@@ -101,6 +108,14 @@ class OverlayVoice:
                 listener.stop()
             except Exception:
                 pass
+
+        self._cancel_speech()
+
+    def _cancel_speech(self) -> None:
+        runner, self._voice_runner = self._voice_runner, None
+        self._steerer.cancel()
+        if runner is not None:
+            runner.cancel_voice(self._steerer.utterance_id)
 
     # -- helpers --------------------------------------------------------------
     def _status(self, text: str, state: str = "info") -> None:
@@ -144,38 +159,91 @@ class OverlayVoice:
 
     # -- listener callbacks (worker threads) ----------------------------------
     def _on_speech_start(self) -> None:
-        try:
-            if self._confirm_pending():
-                self._status("Ouvindo resposta… (sim/não)", "listening")
-        except Exception:
-            pass
+        self._cancel_speech()
+        self._steerer.start()
+        self._speech_addressed = bool(self._active_task() is not None or time.time() < self._followup_until)
+        self._speech_confirmation = self._confirm_pending()
+        if self._speech_confirmation:
+            self._status("Ouvindo resposta… (sim/não)", "listening")
 
     def _on_partial(self, audio) -> None:
-        # Live caption only when the speech is plausibly ours (wake word / follow-up / active task), and
-        # never over a pending confirmation pill.
+        if parse_stt_role(self.cfg.role("stt"))[0] != "local":
+            return
         try:
-            if self._confirm_pending() or time.time() - self._last_partial_ts < 0.25:
-                return
             text = self._stt_text(audio)
-            if not text:
+            listener = self._listener
+            if not text or listener is None or listener.event_generation() is None:
                 return
-            has_wake, _ = split_wake(text, self.cfg.get("voice.wake_words"))
-            if not (has_wake or time.time() < self._followup_until or self._active_task() is not None):
+            has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
+            command = rest if has_wake else text
+            intent = speech_intent(command)
+            if intent == "stop":
+                if self._steerer.update(command) is not None:
+                    self.on_text(command)
+                    self._cancel_speech()
                 return
-            self._last_partial_ts = time.time()
-            tail = text if len(text) <= 80 else "…" + text[-78:]
-            self._status("🎤 " + tail, "listening")
+            if self._confirm_pending() or self._speech_confirmation:
+                return
+            if not (has_wake or self._speech_addressed):
+                return
+            if time.time() - self._last_partial_ts >= .25:
+                self._last_partial_ts = time.time()
+                tail = text if len(text) <= 80 else "…" + text[-78:]
+                self._status("🎤 " + tail, "listening")
+            if not self.cfg.get("voice.early_start", True):
+                return
+            task = self._active_task()
+            if intent == "hold" and task is not None:
+                if self._steerer.update(command) is not None:
+                    self.rt.request_takeover("voice_hold")
+                return
+            revision = self._steerer.update(command)
+            paused = getattr(self.rt, "human_paused", None)
+            if revision is not None and task is not None and revision.intent != "append" and (
+                paused is None or not paused.is_set()
+            ):
+                if task.runner.steer_voice(revision):
+                    self._voice_runner = task.runner
         except Exception:
             pass
 
     def _on_utterance(self, audio) -> None:
         try:
             text = self._stt_text(audio)
+            listener = self._listener
+            if listener is None or listener.event_generation() is None:
+                return
+            has_wake, rest = split_wake(text, self.cfg.get("voice.wake_words"))
+            command = rest if has_wake else text
+            revision = self._steerer.update(command, final=True)
+            if self._confirm_pending():
+                if self._speech_confirmation and revision is not None:
+                    self.on_text(command)
+                return
+            if self._speech_confirmation:
+                return
+            if has_wake and not command:
+                self.on_text(text)
+                return
+            if revision is None:
+                return
+            if revision.intent == "stop":
+                self.on_text(command)
+                return
+            if revision.intent == "hold":
+                if self._active_task() is not None:
+                    self.rt.request_takeover("voice_hold")
+                return
+            if self._voice_runner is not None and (has_wake or self._speech_addressed):
+                if self._voice_runner.steer_voice(revision):
+                    self._voice_runner = None
+                    self._followup_until = 0
+                    return
+            self.on_text(text)
         except Exception as exc:
             self._status(f"voz: {exc}", "error")
-            return
-        if text:
-            self.on_text(text)
+        finally:
+            self._cancel_speech()
 
     # -- routing (public for unit tests) --------------------------------------
     def on_text(self, text: str) -> None:
@@ -185,14 +253,14 @@ class OverlayVoice:
         confirm_pending = self._confirm_pending()
         if confirm_pending:
             intent = confirm_intent(text)
-            if intent is None and is_stop(text):
+            if intent is None and speech_intent(text) == "stop":
                 intent = False
             if intent is None:
                 return
             self._resolve_confirm(intent)
             self._status("Confirmado por voz." if intent else "Negado por voz.", "ok" if intent else "info")
             return
-        if is_stop(text):
+        if speech_intent(text) == "stop":
             task = self._active_task()
             if task is None:
                 return

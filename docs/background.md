@@ -43,7 +43,21 @@ bemtevi blender
 bemtevi blender --project C:\work\model.blend
 ```
 
-Blender starts with disposable preferences and an authenticated local UI-event bridge using Blender's event simulation API. The bridge accepts only bounded input events for the bound project and window. It cannot execute model-proposed Python, read scene geometry for the model, or invoke arbitrary modeling operators. A new project is saved in its managed folder so that ordinary Save works. The operator can keep using another window and the physical mouse. A Blender window launched outside this explicit managed setup uses the existing independent Windows input route. Code editors and file dialogs remain outside protected input. Reopen an existing project through the managed launcher to bind its identity.
+Blender starts with disposable preferences and an authenticated local UI-event bridge using Blender's event simulation API. By default the bridge accepts only bounded input events for the bound project and window. It cannot execute model-proposed Python, read scene geometry for the model, or invoke arbitrary modeling operators. A new project is saved in its managed folder so that ordinary Save works. The operator can keep using another window and the physical mouse. A Blender window launched outside this explicit managed setup uses the existing independent Windows input route. Code editors and file dialogs remain outside protected input. Reopen an existing project through the managed launcher to bind its identity.
+
+### Optional scene creation
+
+For new projects only, run `bemtevi blender --allow-scene` locally. This opens an empty disposable project. Existing files and the normal UI-only mode do not grant this permission. Loading another file revokes scene creation. For UI-only comparisons, do not pass this flag.
+
+After observing a window that reports `scene_creation=true`, an agent can send a single declarative batch through `bemtevi_act`.
+
+```json
+{"workflow":[{"create":{"kind":"box","dimensions":[4,3,2],"position":[0,0,1],"color":[1,0.8,0.3]}}]}
+```
+
+Supported kinds are box, sphere, cylinder, triangular_prism and pyramid. Dimensions are local XYZ sizes, positions are world coordinates, rotations use degrees and colors use components in the range 0–1. The per-request limit is 64 primitives or the lower local action budget. The session can add at most 512. Both endpoints check the entire request before adding geometry. The bridge can roll back only its own in-progress additions. It accepts no model-proposed Python, paths or general operator names. Saving remains a separate UI action and requires a fresh check. When a private test desktop cannot capture an OpenGL viewport, the bridge can provide an authenticated, temporary image of its own authorized Blender window.
+
+### Other application limitations
 
 Modern Microsoft Paint's WinUI canvas rejects message-based drags. Protected MCP and agent sessions use independent input even if an older profile selected touch. Windows can promote injected touch to mouse events and suppress the system cursor, so the legacy global touch transport is available only to a locally authorized exclusive CLI session. It requires the exact saved window selector, `desktop.workspace_input="touch"`, and `desktop.allow_legacy_global_touch=true`. Esc twice stops pending actions when hooks are active.
 

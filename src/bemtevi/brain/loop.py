@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
 from typing import Any
 
 from ..config import Config
@@ -24,6 +25,7 @@ from ..core.types import (
     Verdict,
     format_command,
 )
+from ..voice.steering import SpeechRevision
 from .decider import BaseDecider, LocalDecider
 from .prompts import build_turn_messages
 from .providers.base import ChatProvider, ProviderError
@@ -75,6 +77,8 @@ class DiveRunner:
         reactive: bool | None = None,
         background_mode: bool | None = None,
         affinity: Any | None = None,
+        voice_revision: SpeechRevision | None = None,
+        prepare_provider: Callable[[], tuple[ChatProvider, BaseDecider]] | None = None,
     ):
         self.goal = (goal or "").strip()
         self.instant_commands = instant_commands
@@ -118,6 +122,16 @@ class DiveRunner:
         self._sensitive: set[str] = set()
         self._pending_window: tuple[str, int, int] | None = None
         self.takeover_count = 0
+        self._voice_revision = voice_revision
+        self._voice_initial = voice_revision is not None and not voice_revision.final
+        self._voice_pending = threading.Event()
+        self._voice_interrupt = threading.Event()
+        self._voice_deadline = 0.0
+        self._voice_epoch = 0
+        self._prepare_provider = prepare_provider
+        if self._voice_initial:
+            self._voice_pending.set()
+            self._voice_deadline = time.monotonic() + 30
 
     # -- control -------------------------------------------------------------
     def inject_user_update(self, text: str) -> None:
@@ -127,6 +141,65 @@ class DiveRunner:
         with self._lock:
             self._updates.append(t)
             self._wake.set()
+
+    @property
+    def voice_pending(self) -> bool:
+        return self._voice_initial
+
+    @property
+    def voice_interrupted(self) -> bool:
+        """True while a spoken revision invalidates an executing batch."""
+        return self._voice_interrupt.is_set()
+
+    def steer_voice(self, revision: SpeechRevision) -> bool:
+        """Keep only the newest hypothesis; execution waits for final text."""
+        with self._lock:
+            if self.stop_event.is_set() or self.status not in ("running", "pending"):
+                return False
+            current = self._voice_revision
+            if self._voice_initial and current is not None and revision.utterance_id != current.utterance_id:
+                return False
+            if current is not None and (
+                revision.utterance_id < current.utterance_id
+                or (revision.utterance_id == current.utterance_id
+                    and (current.final or revision.revision <= current.revision))
+            ):
+                return False
+            self._voice_revision = revision
+            self._voice_epoch += 1
+            if self._voice_initial:
+                self.goal = revision.text
+            else:
+                self._voice_interrupt.set()
+                self._wake.set()
+                if revision.final:
+                    self._updates.append(revision.text)
+            if revision.final:
+                self._voice_pending.clear()
+            else:
+                self._voice_deadline = time.monotonic() + 30
+                self._voice_pending.set()
+            return True
+
+    def cancel_voice(self, utterance_id: int) -> bool:
+        """Release a superseded hypothesis; a provisional task has no prior goal."""
+        with self._lock:
+            current = self._voice_revision
+            if current is None or current.utterance_id != utterance_id or current.final:
+                return False
+            self._voice_revision = replace(current, text="", final=True)
+            self._voice_epoch += 1
+            if self._voice_initial:
+                self.stop_event.set()
+            self._voice_pending.clear()
+            return True
+
+    def _wait_voice(self) -> None:
+        while self._voice_pending.is_set() and not self.stop_event.is_set():
+            if time.monotonic() >= self._voice_deadline:
+                self.stop_event.set()
+                break
+            self.stop_event.wait(.05)
 
     @property
     def paused(self) -> bool:
@@ -201,7 +274,9 @@ class DiveRunner:
         with self._lock:
             ups = list(self._updates)
             self._updates.clear()
-            self._wake.clear()
+            if not self._voice_pending.is_set():
+                self._wake.clear()
+                self._voice_interrupt.clear()
         return ups
 
     # -- observation helpers -------------------------------------------------
@@ -363,7 +438,7 @@ class DiveRunner:
         return None
 
     def _interrupted(self) -> bool:
-        return self.stop_event.is_set() or self.paused or self._wake.is_set()
+        return self.stop_event.is_set() or self.paused or self._wake.is_set() or self._voice_pending.is_set()
 
     def _motion(self, before: bytes, after: bytes, line: str, score: float):
         try:
@@ -483,6 +558,17 @@ class DiveRunner:
             self.status, self.summary = "failed", "objetivo vazio"
             return {"status": self.status, "summary": self.summary}
         self.status = "running"
+        if self._voice_initial:
+            self._wait_voice()
+            self._wait_if_paused()
+            if self.stop_event.is_set():
+                self.status, self.summary = "stopped", "parado pelo usuário"
+                return {"status": self.status, "summary": self.summary}
+            self._voice_initial = False
+            if self.journal:
+                self.journal.meta["goal"] = self.goal
+                self.journal.meta["label"] = self.goal[:40]
+                self.journal.add("voice_final", goal=self.goal)
         if self.hud:
             self.hud.status(f"bemtevi: {self.goal[:56]}", "working")
 
@@ -496,11 +582,19 @@ class DiveRunner:
             except Exception:
                 instant_cmds = None
         if instant_cmds:
+            if self.journal:
+                self.journal.meta["planner"] = "instant"
             # Preserve geometry, protected-field checks and opt-in frame replay.
             obs = self._observe(include_image=self.private or bool(self.journal and self.config.get("console.store_frames", False)))
             self._log_obs(obs, 0)
             return self._run_instant(instant_cmds, obs)
 
+        if self.provider is None and self._prepare_provider is not None:
+            try:
+                self.provider, self.decider = self._prepare_provider()
+            except Exception as exc:
+                self.status, self.summary = "failed", str(exc)
+                return {"status": self.status, "summary": self.summary}
         if self.provider is None:
             self.status, self.summary = "failed", "nenhum modelo planejador configurado"
             return {"status": self.status, "summary": self.summary}
@@ -512,14 +606,17 @@ class DiveRunner:
         completed = False
         motion = None
         while turn <= self.max_turns:
+            self._wait_voice()
             self._wait_if_paused()
             if self.stop_event.is_set():
                 self.status, self.summary = "stopped", "parado pelo usuário"
                 break
             generation = self.takeover_count
+            voice_epoch = self._voice_epoch
             obs = self._observe()
             updates = self._drain_updates()
-            if self.paused or generation != self.takeover_count or self.stop_event.is_set():
+            if (self.paused or generation != self.takeover_count or self.stop_event.is_set()
+                    or voice_epoch != self._voice_epoch or self._voice_pending.is_set()):
                 with self._lock:
                     self._updates[:0] = updates
                 continue
@@ -550,6 +647,7 @@ class DiveRunner:
             verify = getattr(self.decider, "name", "local") != "local" and self.mode != Mode.DRY_RUN
             probes = probe_bytes = 0
             stream = None
+            terminal_denial = False
             try:
                 stream = self.provider.stream_chat(
                     messages, max_tokens=max_tokens, reasoning_effort=eff, timeout_s=timeout_s,
@@ -640,7 +738,13 @@ class DiveRunner:
                         self._emit("say", text=text)
                     else:
                         self._emit_action(line, cmd, result)
-                    if not result.ok or result.denied:
+                    if result.denied:
+                        terminal_denial = True
+                        self.status, self.summary = "failed", result.detail or "comando negado"
+                        break
+                    if self.voice_interrupted:
+                        break
+                    if not result.ok:
                         self.status, self.summary = "failed", result.detail or "comando falhou"
                         break
                     if self._interrupted():
@@ -717,6 +821,12 @@ class DiveRunner:
             if self.stop_event.is_set():
                 self.status, self.summary = "stopped", "parado pelo usuário"
                 break
+            if terminal_denial:
+                break
+            if self.voice_interrupted:
+                self.status, self.summary, completed = "running", "", False
+                turn += 1
+                continue
             if completed or self.status == "failed":
                 break
             turn += 1

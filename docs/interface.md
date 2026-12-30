@@ -8,7 +8,7 @@ Screenshots show real application windows or a test MCP card with synthetic data
 
 ## Task panel
 
-On Windows, choose **Agent window** or Alt+2 to select a window. The process name and selection indicator identify the target. The selector is unavailable during tasks or confirmations. In the saved window setup, choose **New browser** to start a managed web window with automatic independent input.
+On Windows the **Agent window** submenu also controls [exclusive focus](clients.md#secondary-window-focus) for one secondary window. Choose **Agent window** or Alt+2 to select a window. The process name and selection indicator identify the target. The selector is unavailable during tasks or confirmations. In the saved window setup, choose **New browser** to start a managed web window with automatic independent input.
 
 ![Task panel](media/popup.png)
 

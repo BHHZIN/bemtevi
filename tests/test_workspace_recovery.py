@@ -241,3 +241,72 @@ def test_dialog_opening_still_requires_an_inactive_desktop(scoped, monkeypatch):
     assert desk.can_open_owned_dialog()
     monkeypatch.setattr(workspace, "separate_desktop", lambda hwnd: False)
     assert not desk.can_open_owned_dialog()
+
+
+def test_focus_is_local_revocable_and_never_passes_to_a_dialog(scoped, monkeypatch):
+    from bemtevi.core import focus_mode
+
+    desk = scoped.desk
+    desk.fence = SimpleNamespace(monitor=SimpleNamespace(hooked=True), exclusive=False,
+                                 busy=False, check=lambda: None)
+    allowed = [True]
+    monkeypatch.setattr(focus_mode, "matches", lambda *args: allowed[0])
+    assert desk.refresh_scope() and desk.fence.exclusive
+    assert desk.input_in_scope(None, 201)
+    assert not desk.input_in_scope((500, 300), 201)
+    assert desk.input_capabilities()["focus_mode"] == "exclusive"
+    monkeypatch.setattr(scoped.gui, "GetForegroundWindow", lambda: ROOT.hwnd)
+    desk._guard(ROOT.hwnd, None, None)
+    allowed[0] = False
+    with pytest.raises(TouchInterrupted, match="autorização"):
+        desk._guard(ROOT.hwnd, None, None)
+    assert desk.refresh_scope() and not desk.fence.exclusive
+    with pytest.raises(TouchInterrupted):
+        desk._guard(ROOT.hwnd, None, None)
+    allowed[0] = True
+    assert desk.refresh_scope()
+    scoped.show_popup()
+    assert desk.refresh_scope() and not desk.fence.exclusive
+
+
+def test_two_exclusive_clicks_in_one_window_with_simulated_focus_handoff(scoped, monkeypatch):
+    from bemtevi.core import browser_cdp, focus, focus_mode
+    from bemtevi.core.hooks import InputMonitor
+
+    desk = scoped.desk
+    monitor = InputMonitor()
+    monitor.hooked = True
+    monitor.scope_fn = desk.input_in_scope
+    current = [201]
+    clicks = []
+    monkeypatch.setattr(scoped.gui, "GetForegroundWindow", lambda: current[0])
+    monkeypatch.setattr(focus, "window_pid", lambda h: 42 if h == ROOT.hwnd else 20)
+    monkeypatch.setattr(focus_mode, "matches", lambda *a: True)
+    monkeypatch.setattr(background, "_is_chromium_window", lambda h: h == ROOT.hwnd)
+    monkeypatch.setattr(background, "IS_WINDOWS", True)
+    monkeypatch.setattr(browser_cdp, "_renderer_rect", lambda h: (-1480, 160, -720, 670))
+    monkeypatch.setattr(background, "_mouse_target", lambda h, x, y: (h, 123))
+    monkeypatch.setattr(background, "_post", lambda *a: pytest.fail("Unexpected retry"))
+
+    def send(hwnd, message, flags, where, *args):
+        assert hwnd == ROOT.hwnd
+        if message == background.WM_LBUTTONDOWN:
+            clicks.append(hwnd)
+            current[0] = hwnd
+        return True
+
+    monkeypatch.setattr(background, "_sendmsg", send)
+    desk.fence = focus.FocusFence(desk.bind, monitor)
+    desk.fence.worker = object()
+    desk.fence.available = True
+    assert desk.refresh_scope() and desk._exclusive()
+    for x in [-1200, -1020]:
+        assert desk.click_background(ROOT.hwnd, x, 300)[0]
+    assert clicks == [ROOT.hwnd, ROOT.hwnd]
+    assert current[0] == ROOT.hwnd and not desk.fence.notice
+    with pytest.raises(TargetUnavailable, match="conteúdo"):
+        desk.click_background(ROOT.hwnd, -1200, 120)
+    monitor._on_key(0x41, True, False, False)
+    with pytest.raises(TouchInterrupted, match="Teclado"):
+        desk.click_background(ROOT.hwnd, -1100, 360)
+    assert len(clicks) == 2

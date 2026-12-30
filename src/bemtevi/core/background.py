@@ -81,9 +81,10 @@ def _lparam_xy(x: int, y: int) -> int:
 
 
 def _sendmsg(hwnd: int, msg: int, wparam: int = 0, lparam: int = 0, timeout_ms: int = 260) -> bool:
-    """Synchronous window message with a timeout (Chrome/Electron process WM_LBUTTON* without moving the cursor).
+    """Synchronous window message with a timeout; a return acknowledges the handler.
 
-    PostMessage is ignored by Chromium content; SendMessageTimeoutW is handled and returns. Abort on hang.
+    Chromium handles WM_LBUTTON* but can activate its window, so shared-desktop
+    pointer actions must be refused before reaching this transport.
     """
     return _message_result(hwnd, msg, wparam, lparam, timeout_ms) is not None
 
@@ -110,6 +111,28 @@ def _is_chromium_window(hwnd: int) -> bool:
         return cls.startswith("Chrome_WidgetWin") or cls.startswith("Chrome_RenderWidgetHost")
     except Exception:
         return False
+
+
+def shared_chromium_window(hwnd: int) -> bool:
+    """Chromium pointer messages can activate the receiving top-level window."""
+    if not _is_chromium_window(hwnd):
+        return False
+    from .workspace import separate_desktop
+
+    return not separate_desktop(hwnd)
+
+
+_CHROMIUM_POINTER_UNAVAILABLE = (
+    "O Chromium pode tomar o foco ao receber eventos de mouse nesta área de trabalho. "
+    "Use uma janela de navegador gerenciada pelo Bemtevi para ações por coordenadas e arrastos."
+)
+
+
+def refuse_chromium_pointer(hwnd: int) -> None:
+    from .affinity import TargetUnavailable
+
+    if shared_chromium_window(hwnd):
+        raise TargetUnavailable(_CHROMIUM_POINTER_UNAVAILABLE)
 
 
 def _winui_content_window(hwnd: int) -> bool:
@@ -163,8 +186,8 @@ def _point_on_window(hwnd: int, x: int, y: int) -> bool:
 def _mouse_target(hwnd: int, x: int, y: int) -> tuple[int, int | None]:
     """(target hwnd, client lparam) for a background pointer message.
 
-    Chromium/Electron top-level windows (Chrome_WidgetWin_1) route synthetic mouse messages to web content
-    themselves, so the top-level HWND is the right target; classic Win32 controls need the deepest child.
+    Chromium's top-level HWND receives mouse messages on a positively verified
+    detached desktop. Classic Win32 controls use the deepest child HWND.
     """
     hwnd = int(hwnd or 0)
     if not hwnd:
@@ -374,6 +397,59 @@ def click_bound_element(hwnd: int, element: Any, x: int, y: int, abort_check=Non
     return _uia_click(control, abort_check, include_legacy=False)
 
 
+def click_chromium_control(hwnd: int, element: Any, x: int, y: int, abort_check=None) -> str | None:
+    """Use a single non-pointer pattern on a live, exact Chromium web control."""
+    from .affinity import TargetUnavailable
+    from .uia import chromium_web_control
+
+    if not (IS_WINDOWS and element is not None and getattr(element, "runtime_id", "")
+            and getattr(element, "enabled", False) and not getattr(element, "password", True)):
+        return None
+    if not (element.rect[0] <= x < element.rect[2] and element.rect[1] <= y < element.rect[3]):
+        raise TargetUnavailable("O ponto não pertence ao controle acessível.")
+    pattern = {
+        "ButtonControl": "Invoke",
+        "HyperlinkControl": "Invoke",
+        "CheckBoxControl": "Toggle",
+        "RadioButtonControl": "SelectionItem",
+        "ListItemControl": "SelectionItem",
+    }.get(element.role)
+    if pattern is None:
+        return None
+    control = chromium_web_control(hwnd, element)
+    if control is None:
+        return None
+    method = "Select" if pattern == "SelectionItem" else pattern
+    state = None
+    try:
+        provider = getattr(control, f"Get{pattern}Pattern")()
+        if provider is None and element.role == "ButtonControl":
+            # Chromium exposes disclosure buttons via ExpandCollapse instead
+            # of Invoke. Resolve the intended transition before any dispatch.
+            provider = control.GetExpandCollapsePattern()
+            if provider is not None:
+                state = provider.ExpandCollapseState
+                if type(state) is not int or state not in (0, 1):
+                    return None
+                if element.expanded is not None and element.expanded != bool(state):
+                    raise TargetUnavailable("O estado do menu mudou. Observe novamente.")
+                pattern = method = "Expand" if state == 0 else "Collapse"
+    except (InterruptedError, TargetUnavailable):
+        raise
+    except Exception:
+        return None
+    if provider is None:
+        return None
+    if abort_check is not None and abort_check():
+        raise InterruptedError("Accessible action interrupted")
+    if state is not None and provider.ExpandCollapseState != state:
+        raise TargetUnavailable("O menu mudou antes da ação. Observe novamente.")
+    # Never try another pattern or a mouse message after an ambiguous call.
+    if getattr(provider, method)(waitTime=0) is False:
+        raise RuntimeError("Accessible action delivery uncertain")
+    return pattern
+
+
 def _uia_click_or_ancestor(ctrl: Any, abort_check=None) -> str | None:
     cur = ctrl
     for _ in range(4):
@@ -395,13 +471,21 @@ def _uia_click_or_ancestor(ctrl: Any, abort_check=None) -> str | None:
 
 def click_background(
     hwnd: int, x: int, y: int, button: str = "left", count: int = 1, element: Any = None, abort_check=None,
-    *, patterns: bool = True, calc_selection: bool = False,
+    *, patterns: bool = True, calc_selection: bool = False, exclusive: bool = False,
 ) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "background requer Windows"
     x, y = int(x), int(y)
     if abort_check is not None and abort_check():
         return False, "background interrompido"
+    if not (exclusive and not patterns and callable(abort_check)) and shared_chromium_window(hwnd):
+        from .affinity import TargetUnavailable
+
+        if patterns and element is not None and button == "left" and count == 1:
+            used = click_chromium_control(hwnd, element, x, y, abort_check)
+            if used:
+                return True, f"UIA {used}"
+        raise TargetUnavailable(_CHROMIUM_POINTER_UNAVAILABLE)
     ctrl = None
     if patterns and element is not None and getattr(element, "runtime_id", ""):
         ctrl = _uia_find(hwnd, element.runtime_id)
@@ -764,13 +848,15 @@ def scroll_background(hwnd: int, x: int, y: int, dx: int, dy: int, *, abort_chec
 
 def drag_background(
     hwnd: int, x1: int, y1: int, x2: int, y2: int, abort_check=None, *, on_sample=None,
-    path=None, delay: float = 0.007,
+    path=None, delay: float = 0.007, exclusive: bool = False,
 ) -> tuple[bool, str]:
     if not IS_WINDOWS:
         return False, "background requer Windows"
     x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
     if abort_check is not None and abort_check():
         return False, "background interrompido"
+    if not (exclusive and callable(abort_check) and callable(on_sample)):
+        refuse_chromium_pointer(hwnd)
     if _winui_content_window(hwnd):
         # Paint/WinUI content ignores synthetic mouse messages (SendMessage returns TRUE without
         # drawing). Do not claim success or silently switch to physical input.

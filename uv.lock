@@ -79,7 +79,7 @@ wheels = [
 
 [[package]]
 name = "bemtevi"
-version = "0.24.0rc16"
+version = "0.24.0rc16.post3"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },

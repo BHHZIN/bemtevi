@@ -27,6 +27,7 @@ from .core.overlay import BaseHUD, NullHUD, TkHUD, create_hud
 from .core.policy import PolicyEngine, mode_from_str
 from .core.types import Mode
 from .ui import tr3 as T
+from .voice.steering import SpeechRevision
 
 
 def _eprint(*args: Any) -> None:
@@ -67,7 +68,7 @@ class Task:
         r = self.runner
         return {
             "task_id": self.id,
-            "goal": self.goal,
+            "goal": self.goal if r.voice_pending else r.goal,
             "status": r.status,
             "summary": r.summary or self.error,
             "mode": self.mode.value,
@@ -258,6 +259,7 @@ class Runtime:
         self.session_id = new_session_id()
         self.tasks: dict[str, Task] = {}
         self._lock = threading.Lock()
+        self._local_task = threading.local()
         self._started = False
         # Hands-on takeover: physical input pauses the agent and hands control back to the human.
         self.human_paused = threading.Event()
@@ -265,7 +267,7 @@ class Runtime:
         self.takeover_watch: Any = None  # callable -> bool (additional local work)
         self._takeover_reason = ""
         try:
-            self.executor.pause_check = self.human_paused.is_set
+            self.executor.pause_check = self._input_paused
         except Exception:
             pass
         try:
@@ -273,6 +275,12 @@ class Runtime:
             self.monitor.on_activity = self._on_activity
         except Exception:
             pass
+
+    def _input_paused(self) -> bool:
+        if self.human_paused.is_set():
+            return True
+        runner = getattr(self._local_task, "runner", None)
+        return runner is not None and (runner.voice_interrupted or runner.stop_event.is_set())
 
     def observe(self, *, task_active: bool | None = None, **kwargs: Any):
         """Observe through monitor affinity (pinned target when the human uses another monitor)."""
@@ -555,10 +563,14 @@ class Runtime:
         context: list[str] | None = None,
         background_mode: bool | None = None,
         agent_link=None,
+        voice_revision: SpeechRevision | None = None,
     ) -> dict[str, Any]:
         goal = (goal or "").strip()
         if not goal:
             return {"status": "failed", "summary": "objetivo vazio"}
+        provisional = voice_revision is not None and not voice_revision.final
+        if provisional and not background:
+            return {"status": "failed", "summary": "provisional voice requires a background task"}
         try:
             self.affinity.release("new_task")
         except Exception:
@@ -573,7 +585,7 @@ class Runtime:
         decider_spec = str(decider or self.config.role("decider"))
 
         instant_cmds = None
-        if use_instant:
+        if use_instant and not provisional:
             try:
                 instant_cmds = self.grammar.match(
                     goal, pointer=self.desktop.cursor_pos(), screen_size=self.desktop.mon_rect()[2:4]
@@ -581,11 +593,13 @@ class Runtime:
             except Exception:
                 instant_cmds = None
 
+        journal_goal = "" if provisional else goal
+        journal_label = "voice" if provisional else (label or goal or "task")
         journal = new_run(
             runs_dir(),
-            label or goal or "task",
+            journal_label,
             {
-                "goal": goal,
+                "goal": journal_goal,
                 "mode": mode_obj.value,
                 "planner": "instant" if instant_cmds else planner_spec,
                 "decider": decider_spec,
@@ -594,25 +608,28 @@ class Runtime:
             },
         )
 
+        def prepare_provider():
+            assume = self.assume_yes or (interactive is False)
+            if not ensure_consent(planner_spec, config=self.config, assume_yes=self.assume_yes, interactive=interactive):
+                _ = assume
+                raise ProviderError(
+                    T(
+                        f"consentimento não registrado para enviar tela/texto ao provedor ({planner_spec}). "
+                        "Rode `bemtevi consent --yes` ou `bemtevi run ... --yes`.",
+                        f"consent not recorded to send screen/text to the provider ({planner_spec}). "
+                        "Run `bemtevi consent --yes` or `bemtevi run ... --yes`.",
+                        f"consentimiento no registrado para enviar pantalla/texto al proveedor ({planner_spec}). "
+                        "Ejecuta `bemtevi consent --yes` o `bemtevi run ... --yes`.",
+                    )
+                )
+            provider = create_provider(planner_spec, self.config, session_id=self.session_id)
+            return provider, make_decider(decider_spec, self.config)
+
         provider = None
         dec = None
-        if not instant_cmds:
+        if not instant_cmds and not provisional:
             try:
-                assume = self.assume_yes or (interactive is False)
-                if not ensure_consent(planner_spec, config=self.config, assume_yes=self.assume_yes, interactive=interactive):
-                    _ = assume
-                    raise ProviderError(
-                        T(
-                            f"consentimento não registrado para enviar tela/texto ao provedor ({planner_spec}). "
-                            "Rode `bemtevi consent --yes` ou `bemtevi run ... --yes`.",
-                            f"consent not recorded to send screen/text to the provider ({planner_spec}). "
-                            "Run `bemtevi consent --yes` or `bemtevi run ... --yes`.",
-                            f"consentimiento no registrado para enviar pantalla/texto al proveedor ({planner_spec}). "
-                            "Ejecuta `bemtevi consent --yes` o `bemtevi run ... --yes`.",
-                        )
-                    )
-                provider = create_provider(planner_spec, self.config, session_id=self.session_id)
-                dec = make_decider(decider_spec, self.config)
+                provider, dec = prepare_provider()
             except Exception as exc:
                 msg = str(exc)
                 journal.add("error", message=msg[:500])
@@ -632,6 +649,9 @@ class Runtime:
             max_turns=max_turns,
             private=private,
             instant_commands=instant_cmds,
+            instant_grammar=self.grammar if provisional and use_instant else None,
+            voice_revision=voice_revision,
+            prepare_provider=prepare_provider if provisional else None,
             on_event=on_event,
             context=context,
             background_mode=background_mode,
@@ -640,7 +660,7 @@ class Runtime:
         runner.agent_link = agent_link
         task = Task(
             id="task_" + uuid.uuid4().hex[:8],
-            goal=goal,
+            goal=journal_goal,
             mode=mode_obj,
             planner="instant" if instant_cmds else planner_spec,
             decider=decider_spec,
@@ -653,21 +673,25 @@ class Runtime:
 
         if background:
             def _target() -> None:
+                self._local_task.runner = task.runner
                 try:
                     task.runner.run()
                 except Exception as exc:  # pragma: no cover - defensive
                     task.error = str(exc)
                 finally:
+                    self._local_task.runner = None
                     task.updated_at = time.time()
 
             t = threading.Thread(target=_target, name=f"bemtevi-{task.id}", daemon=True)
             task.thread = t
             t.start()
-            return {"task_id": task.id, "status": "running", "run_dir": str(journal.run_dir), "goal": goal}
+            return {"task_id": task.id, "status": "running", "run_dir": str(journal.run_dir), "goal": journal_goal}
 
+        self._local_task.runner = runner
         try:
             res = runner.run()
         finally:
+            self._local_task.runner = None
             task.updated_at = time.time()
         res = dict(res)
         res.update({"task_id": task.id, "run_dir": str(journal.run_dir)})

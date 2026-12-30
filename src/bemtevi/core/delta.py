@@ -51,11 +51,11 @@ class ObservationDelta:
             self._implicit = False
             self._delta_count = 0
 
-    def take_continuation(self) -> str:
+    def take_continuation(self, *, metadata=False) -> str:
         """Consume the last delivered frame once. A failed call breaks the chain."""
         with self._lock:
             eligible, self._implicit = self._implicit, False
-            if eligible and self._last and self._last.image and self._delta_count < 4:
+            if eligible and self._last and (metadata or self._last.image) and self._delta_count < 4:
                 return self._last.token
         return "start"
 
@@ -72,7 +72,7 @@ class ObservationDelta:
 
     def render(self, obs: Observation, since: str, *, rebind: bool = False,
                allow_continuation: bool = False, verified_metadata: bool = False,
-               compact: bool = False) -> tuple[Observation, str]:
+               compact: bool = False, metadata_continuation: bool = False) -> tuple[Observation, str]:
         fg = obs.foreground
         pinned = self.allow_pinned_private and obs.pinned and bool(fg and fg.hwnd)
         keep_proof = verified_metadata and pinned and not rebind and not obs.image
@@ -103,7 +103,8 @@ class ObservationDelta:
             previous, self._last = self._last, current
             if not keep_proof:
                 self._presented = current if pinned and current.image else None
-            self._implicit = bool(allow_continuation and self.allow_pinned_private and obs.pinned and current.image)
+            self._implicit = bool(allow_continuation and self.allow_pinned_private and obs.pinned
+                                  and (current.image or metadata_continuation))
             if (rebind or not previous or previous.token != since or previous.surface != current.surface
                     or not 0 <= current.at - previous.at < 30):
                 self._delta_count = 0

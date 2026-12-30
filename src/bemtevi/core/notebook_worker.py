@@ -331,6 +331,246 @@ BOOTSTRAP = r"""
         return {status:'completed',groups:plan.length,completed,cancelled,replans};
     }
     expose('runPlan',runPlan);
+    // Routines retain only exact selectors and verified state transitions in
+    // the private interpreter closure, scoped to the lifetime of its window.
+    const routines = create(null);
+    let carryRoutines = false;
+    function restoreTable(encoded) {
+        if (typeof encoded !== 'string' || observationVersion !== 1) return;
+        const table = parse(encoded), labels = keys(table);
+        if (labels.length > 12) error('Invalid session routine table');
+        carryRoutines = true;
+        for (let i=0; i<labels.length; i++) {
+            const name = routineName(labels[i]);
+            routines[name] = deepFreeze(table[name]);
+        }
+    }
+    // Imported records are data. Validate them again with the same parser
+    // before an explicit invocation, including the original visual scope.
+    function recheckedSteps(steps) {
+        if (!isArray(steps) || !steps.length || steps.length > 6) error('Invalid saved routine');
+        const input = [];
+        for (let i=0; i<steps.length; i++) {
+            const a = steps[i].action, v = steps[i].verify;
+            const verify = v.metric ? {metric:v.metric} : {target:v.target,state:v.state};
+            if (v.metric && v.min !== null) verify.min = v.min;
+            if (v.metric && v.max !== null) verify.max = v.max;
+            apply(push,input,[a.press ? {press:a.press,verify} : {click:a.coordinate || a.click,verify}]);
+        }
+        const parsed = checkedRoutine(input);
+        if (checkedJson(steps,LIMITS.state,'Saved steps') !== checkedJson(parsed,LIMITS.state,'Rechecked steps'))
+            return null;
+        return parsed;
+    }
+    const routineNamePattern = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/;
+    let routineCalls = 0, routineActive = false, observationVersion = 0, simulated = null;
+    function routineName(name) {
+        if (typeof name !== 'string' || !apply(regexExec,routineNamePattern,[name]))
+            error('Routine names require 1–48 ASCII letters, digits, underscores or hyphens');
+        return name;
+    }
+    function checkedRoutine(steps) {
+        const data = parse(checkedJson(steps,LIMITS.result,'Routine steps'));
+        if (!isArray(data) || !data.length || data.length > 6)
+            error('Routine requires 1–6 verified control actions');
+        const result = [];
+        for (let i=0; i<data.length; i++) {
+            const step = data[i];
+            if (!step || isArray(step) || typeof step !== 'object' || keys(step).length !== 2
+                    || !step.verify || isArray(step.verify) || typeof step.verify !== 'object'
+                    || keys(step.verify).length < 2)
+                error('Each routine step requires one click or navigation key and verify');
+            let verify;
+            if (typeof step.verify.metric === 'string') {
+                const v = step.verify, comparison = current.comparison;
+                if (!apply(regexExec,/^[A-Za-z][A-Za-z0-9_]{0,63}$/,[v.metric])
+                        || (v.min === undefined && v.max === undefined)
+                        || keys(v).length !== 1 + (v.min === undefined ? 0 : 1) + (v.max === undefined ? 0 : 1)
+                        || (v.min !== undefined && !finite(v.min)) || (v.max !== undefined && !finite(v.max))
+                        || (v.min !== undefined && v.max !== undefined && v.min > v.max)
+                        || !comparison || !integer(comparison.scope_id) || comparison.scope_id < 0
+                        || comparison.scope_id >= 281474976710656 || v.metric === 'scope_id'
+                        || !finite(comparison[v.metric]))
+                    error('Visual verification requires an authorized, scoped numeric comparison');
+                verify = {metric:v.metric,min:v.min === undefined ? null : v.min,
+                    max:v.max === undefined ? null : v.max,scope:comparison.scope_id,request:comparison.request || null};
+            } else {
+                if (keys(step.verify).length !== 2) error('Invalid control verification');
+                const target = validSelector(step.verify.target), state = step.verify.state;
+                if (state !== 'visible' && state !== 'selected' && state !== 'unselected'
+                        && state !== 'expanded' && state !== 'collapsed'
+                        && state !== 'checked' && state !== 'unchecked' && state !== 'focused')
+                    error('Unknown routine verification state');
+                verify = {target,state};
+            }
+            let action;
+            if (typeof step.press === 'string') {
+                if (!apply(regexExec,/^(up|down|left|right|tab|shift\+tab|escape|space|home|end|pageup|pagedown|w|a|s|d)$/,[step.press]))
+                    error('Routine key is outside the navigation allowlist');
+                if (apply(regexExec,/^[wasd]$/,[step.press]) && !verify.metric)
+                    error('Movement keys require visual verification');
+                action = {press:step.press};
+            } else if (isArray(step.click)) {
+                if (!verify.metric || step.click.length !== 2)
+                    error('Coordinate routine actions require visual verification');
+                const capabilities = current.capabilities;
+                const viewport = capabilities && capabilities.page_rect ? capabilities.page_rect : null;
+                action = {coordinate:point(step.click[0],step.click[1]),viewport,
+                    width:current.width,height:current.height};
+            } else {
+                action = {click:validSelector(step.click)};
+            }
+            apply(push,result,[{action,verify}]);
+        }
+        return deepFreeze(result);
+    }
+    // Undefined means the comparison is unsafe, not that the state is false.
+    // A missing control can establish only a false precondition for visibility.
+    function routineCondition(verify) {
+        if (verify.metric) {
+            const c = current.comparison;
+            if (!c || c.scope_id !== verify.scope || !finite(c[verify.metric])) return undefined;
+            return (verify.min === null || c[verify.metric] >= verify.min)
+                && (verify.max === null || c[verify.metric] <= verify.max);
+        }
+        if (current.elements_complete !== true) return undefined;
+        let found = null;
+        for (let i=0; i<current.elements.length; i++) {
+            const element = current.elements[i];
+            if (element.role !== verify.target.role || element.name !== verify.target.name) continue;
+            if (found !== null || element.password || !element.selectable) return undefined;
+            found = element;
+        }
+        if (verify.state === 'visible') return found !== null && found.visible;
+        if (found === null || !found.visible) return undefined;
+        if (verify.state === 'focused') return found.focused;
+        if (verify.state === 'expanded' || verify.state === 'collapsed')
+            return typeof found.expanded === 'boolean' ? found.expanded === (verify.state === 'expanded') : undefined;
+        if (verify.state === 'selected' || verify.state === 'unselected')
+            return typeof found.selected === 'boolean' ? found.selected === (verify.state === 'selected') : undefined;
+        return found.toggle_state === 0 || found.toggle_state === 1
+            ? found.toggle_state === (verify.state === 'checked' ? 1 : 0) : undefined;
+    }
+    function routinePause(name, step, reason, completed) {
+        const value = {status:'needs_observation',routine:name,step,reason,completed};
+        planPause = {value:checkedJson(value,LIMITS.result,'Routine pause'),state:checkedState()};
+        return deepFreeze(value);
+    }
+    function* performRoutine(name, steps, learning) {
+        if (!executing || inspecting || actions.length || routineActive || planPause !== null)
+            error('Run routines at a clean checkpoint');
+        if (++routineCalls > 2) error('Routine invocation limit per cell');
+        routineActive = true;
+        try {
+            // A fresh host observation before each invocation, even when the
+            // current cell has already read a frame.
+            let before = observationVersion;
+            yield refreshToken;
+            if (observationVersion !== before+1) error('Routine requires a fresh host observation');
+            for (let i=0; i<steps.length; i++) {
+                const step = steps[i];
+                if (routineCondition(step.verify) !== false)
+                    return routinePause(name,i,'verification_precondition_not_false',i);
+                const action = step.action;
+                if (action.click) {
+                    if (current.elements_complete !== true)
+                        return routinePause(name,i,'metadata_incomplete',i);
+                    const target = resolve(action.click);
+                    if (!target.element) return routinePause(name,i,target.reason,i);
+                    enqueue('click',[target.element.id]);
+                } else {
+                    // Navigation may never type into a known password or edit
+                    // control. Coordinate replay needs a verified page viewport.
+                    for (let j=0;j<current.elements.length;j++) {
+                        const element = current.elements[j];
+                        const protectedControl = element.password || element.role === 'ComboBoxControl'
+                            || element.role === 'EditControl' || element.role === 'Edit' || element.role === 'textbox';
+                        if (protectedControl && element.focused)
+                            return routinePause(name,i,'protected_focus',i);
+                        if (action.coordinate && protectedControl && element.visible) {
+                            const [x,y] = action.coordinate, rect = element.rect;
+                            if (x >= rect[0] && x < rect[2] && y >= rect[1] && y < rect[3])
+                                return routinePause(name,i,'protected_coordinate',i);
+                        }
+                    }
+                    if (action.coordinate) {
+                        const capabilities = current.capabilities;
+                        const exclusivePage = capabilities && capabilities.transport === 'messages'
+                            && capabilities.focus_mode === 'exclusive' && capabilities.page_rect
+                            && capabilities.physical_pointer_independent === true;
+                        if (!capabilities || (capabilities.transport !== 'cdp' && !exclusivePage)
+                                || capabilities.coordinate_input === 'accessible_control_only')
+                            return routinePause(name,i,'coordinate_transport_not_supported',i);
+                        const viewport = capabilities.page_rect || null;
+                        const [x,y] = action.coordinate;
+                        if (action.width !== current.width || action.height !== current.height
+                                || stringify(viewport) !== stringify(action.viewport))
+                            return routinePause(name,i,'coordinate_viewport_changed',i);
+                        if (viewport === null && capabilities.detached !== true)
+                            return routinePause(name,i,'coordinate_viewport_missing',i);
+                        const rect = viewport || [0,0,current.width,current.height];
+                        if (x <= rect[0] || y <= rect[1] || x >= rect[2]-1 || y >= rect[3]-1)
+                            return routinePause(name,i,'coordinate_out_of_bounds',i);
+                        enqueue('click',[x,y]);
+                    } else {
+                        // Incomplete metadata cannot rule out a protected focus.
+                        if (current.elements_complete !== true)
+                            return routinePause(name,i,'metadata_incomplete',i);
+                        enqueue('press',[action.press]);
+                    }
+                }
+                before = observationVersion;
+                yield checkpointToken;
+                if (observationVersion !== before+1)
+                    error('Routine requires a fresh host action receipt');
+                const receipt = current.receipt;
+                if (!receipt || receipt.status !== 'completed' || receipt.completed !== 1 || receipt.cancelled !== 0)
+                    return routinePause(name,i,'action_not_confirmed',i);
+                if (simulated !== false)
+                    return routinePause(name,i,'action_not_delivered',i);
+                if (routineCondition(step.verify) !== true)
+                    return routinePause(name,i,'verification_failed',i+1);
+            }
+            if (learning) routines[name] = steps;
+            return {status:'completed',routine:name,steps:steps.length,learned:learning};
+        } finally {
+            routineActive = false;
+        }
+    }
+    expose('learnRoutine',function* (name,steps) {
+        name = routineName(name);
+        if (apply(hasOwn,routines,[name])) error('Forget the existing routine before learning a replacement');
+        if (keys(routines).length >= 12) error('Session routine limit reached');
+        return yield* performRoutine(name,checkedRoutine(steps),true);
+    });
+    expose('runRoutine',function* (name) {
+        name = routineName(name);
+        if (!apply(hasOwn,routines,[name])) error('Unknown session routine');
+        const steps = carryRoutines ? recheckedSteps(routines[name]) : routines[name];
+        if (!steps) return routinePause(name,0,'routine_scope_changed',0);
+        return yield* performRoutine(name,steps,false);
+    });
+    expose('listRoutines',(details=false) => {
+        const names = keys(routines);
+        if (details !== true) return names;
+        const result = [];
+        for (let i=0; i<names.length; i++) {
+            const name = names[i], steps = routines[name];
+            let comparison = null;
+            for (let j=0; j<steps.length; j++) {
+                if (steps[j].verify.request) comparison = steps[j].verify.request;
+            }
+            apply(push,result,[{name,steps:steps.length,comparison}]);
+        }
+        return result;
+    });
+    expose('forgetRoutine',name => {
+        if (!executing || inspecting || routineActive || planPause !== null) error('Cannot forget a routine now');
+        name = routineName(name);
+        if (!apply(hasOwn,routines,[name])) return false;
+        return remove(routines,name);
+    });
+
     expose('selectThen',function* (selection,destination,options={}) {
         const selected = parse(checkedJson(selection,LIMITS.ipc,'Selection'));
         if (!isArray(selected) || !selected.length || selected.length > LIMITS.batch)
@@ -465,13 +705,22 @@ BOOTSTRAP = r"""
             defineProperty(state,key,{value:descriptor(value,key).value,enumerable:true,writable:true,configurable:true});
         }
     }
-    return function dispatch(op, source, observationJson) {
-        current = deepFreeze(parse(observationJson));
+    return function dispatch(op, source, observationJson, sessionTable) {
+        observationVersion++;
+        // Keep the existing public checkpoint receipt shape. Only the
+        // trusted routine code consumes the host's simulation flag.
+        const observation = parse(observationJson);
+        simulated = observation.receipt ? observation.receipt.simulated : null;
+        if (observation.receipt) remove(observation.receipt,'simulated');
+        current = deepFreeze(observation);
         actions = [];
         let step;
         if (op === 'start') {
             if (generator !== null) error('Previous notebook cell is still running');
             planPause = null;
+            restoreTable(sessionTable);
+            routineCalls = 0;
+            routineActive = false;
             generator = new GeneratorFunction('"use strict";\n'+source)();
         } else if (op !== 'resume' || generator === null) {
             error('No paused notebook cell');
@@ -499,7 +748,8 @@ BOOTSTRAP = r"""
         generator = null;
         const value = step.value === undefined ? 'null' : checkedJson(step.value,LIMITS.result,'Notebook result');
         commitState(stateJson);
-        return '{"kind":"completed","actions":'+actionJson+',"value":'+value+'}';
+        const table = carryRoutines ? ',"routineTable":'+checkedJson(routines,LIMITS.state,'Saved routines') : '';
+        return '{"kind":"completed","actions":'+actionJson+',"value":'+value+table+'}';
     };
 })()
 """
@@ -551,7 +801,9 @@ def main():
             if (op not in {"start", "resume"} or not isinstance(source, str)
                     or len(source.encode("utf-8")) > MAX_SOURCE_BYTES or not isinstance(request.get("observation"), dict)):
                 raise ValueError("Invalid notebook request.")
-            result = bridge(op, source, json.dumps(request["observation"], ensure_ascii=True, separators=(",", ":")))
+            table = request.get("routineTable")
+            result = bridge(op, source, json.dumps(request["observation"], ensure_ascii=True, separators=(",", ":")),
+                            json.dumps(table, ensure_ascii=True, separators=(",", ":")) if isinstance(table, dict) else None)
             if not isinstance(result, str) or len(result.encode("utf-8")) > MAX_IPC_BYTES:
                 raise ValueError("Notebook interpreter returned an oversized or invalid response.")
             response = json.loads(result)

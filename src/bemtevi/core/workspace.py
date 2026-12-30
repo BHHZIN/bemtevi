@@ -497,12 +497,30 @@ class WorkspaceDesktop(BaseDesktop):
             self.scope_generation += 1
             self.pointer.hide()
 
+    def _exclusive(self):
+        return bool(getattr(getattr(self, "fence", None), "exclusive", False) is True)
+
+    def _focus_allowed(self, state):
+        from .focus_mode import matches
+
+        root, _, _, active, binding, _, display, _ = state
+        return (self._root_transport == "messages" and self.fence is not None
+                and root.hwnd == active.hwnd and binding.pid == self.bind.pid
+                and getattr(getattr(self.fence, "monitor", None), "hooked", False) is True
+                and matches(root, binding.pid, self._root_created, display))
+
+    def _exclusive_chromium(self, hwnd):
+        from .background import _is_chromium_window
+
+        return self._exclusive() and hwnd == self.bind.hwnd and _is_chromium_window(hwnd)
+
     def refresh_scope(self):
         """Only a new caller-requested observation may adopt changed coordinates or an owned popup."""
         with self._scope_lock:
             try:
                 state = self._read_scope()
-                changed = self._scope_invalid or self._scope_changed(state)
+                exclusive = self._focus_allowed(state)
+                changed = self._scope_invalid or self._scope_changed(state) or self._exclusive() != exclusive
                 if not changed:
                     return False
                 root, monitor, work, active, binding, thread, root_display, active_display = state
@@ -532,6 +550,7 @@ class WorkspaceDesktop(BaseDesktop):
                 self._native_drag_limited = self._root_drag_limited if root.hwnd == active.hwnd else False
                 if self.fence:
                     self.fence.bind = self.bind
+                    self.fence.exclusive = exclusive
                 self._scope_invalid = False
                 self.scope_generation += 1
                 return True
@@ -547,6 +566,8 @@ class WorkspaceDesktop(BaseDesktop):
                 if self._scope_invalid:
                     raise TargetUnavailable("O vínculo mudou. Observe novamente antes de agir.")
                 state = self._read_scope()
+                if self._exclusive() and not self._focus_allowed(state):
+                    raise TargetUnavailable("A autorização de foco mudou. Observe novamente antes de agir.")
                 if self._scope_changed(state):
                     raise TargetUnavailable("A geometria ou superfície mudou. Observe novamente antes de agir.")
                 return state[3]
@@ -652,21 +673,61 @@ class WorkspaceDesktop(BaseDesktop):
                 raise TargetUnavailable("Capture target is outside the current workspace surface.")
         browser = getattr(self, "browser", None) if self.active_binding.hwnd == self.bind.hwnd else None
         if browser is None:
-            image = window_pixels(hwnd, rect)
-            if getattr(self, "blender", None) is not None:
-                # An inactive GPU viewport can return a solid PrintWindow
-                # placeholder. Never treat an unrendered frame as editable UI.
-                from PIL import Image
-
-                with image.crop((image.width // 8, image.height // 8,
-                                 image.width * 7 // 8, image.height * 7 // 8)) as interior:
-                    with interior.resize((32, 32), Image.Resampling.BOX) as sample:
-                        if len(sample.getcolors(1024) or []) <= 2:
-                            image.close()
-                            raise TargetUnavailable("Managed application did not return a rendered window frame.")
-            return image
+            backend = getattr(self, "blender", None)
+            if backend is None:
+                return window_pixels(hwnd, rect)
+            with self._capture_route_lock:
+                return self._blender_pixels(backend, hwnd, rect)
         with self._capture_route_lock:
             return self._capture_browser_pixels(hwnd, rect)
+
+    @staticmethod
+    def _has_content(image):
+        from PIL import Image
+
+        with image.crop((image.width // 8, image.height // 8,
+                         image.width * 7 // 8, image.height * 7 // 8)) as interior:
+            with interior.resize((32, 32), Image.Resampling.BOX) as sample:
+                return len(sample.getcolors(1024) or []) > 2
+
+    def _blender_pixels(self, backend, hwnd, rect):
+        """Pin the first valid source; never substitute an unverified GPU frame."""
+        from PIL import Image
+
+        route = getattr(self, "capture_route", None)
+        if route != "blender-client":
+            try:
+                image = window_pixels(hwnd, rect)
+                if self._has_content(image):
+                    self.capture_route = "window"
+                    return image
+                image.close()
+                raise TargetUnavailable("Managed application did not return a rendered window frame.")
+            except TargetUnavailable:
+                if (route == "window" or getattr(backend, "scene_enabled", False) is not True
+                        or not getattr(self, "detached", False)):
+                    raise
+
+        def changed():
+            active = self._checked_scope_window()
+            return (self._closed or self.blender is not backend or active.hwnd != hwnd or self.bind.hwnd != hwnd
+                    or active.rect != rect or not separate_desktop(hwnd) or not backend.scene_enabled)
+
+        if changed():
+            raise TargetUnavailable("The managed Blender window changed.")
+        viewport = backend.native_viewport_rect()
+        x, y, r, b = viewport
+        left, top, right, bottom = rect
+        if not (left <= x < r <= right and top <= y < b <= bottom):
+            raise TargetUnavailable("Invalid Blender capture viewport.")
+        with backend.capture_scene(abort_check=changed) as page:
+            if (changed() or backend.native_viewport_rect() != viewport or page.size != (r-x, b-y)
+                    or not self._has_content(page)):
+                raise TargetUnavailable("The rendered Blender viewport is unverified.")
+            result = Image.new("RGB", (right-left, bottom-top))
+            result.paste(page, (x-left, y-top))
+        self.capture_route = "blender-client"
+        return result
 
     def _capture_browser_pixels(self, hwnd: int, rect: Rect):
         from PIL import Image
@@ -796,6 +857,9 @@ class WorkspaceDesktop(BaseDesktop):
             notes.append("Elevated window: read-only for this session. The Windows integrity boundary blocks input.")
         caps = self.input_capabilities()
         notes.append("INPUT CAPABILITIES: " + ", ".join(f"{key}={str(value).lower()}" for key, value in caps.items()))
+        if caps.get("focus_mode") == "exclusive":
+            notes.append("Exclusive focus authorized for this secondary window. The independent cursor still applies. "
+                         "Physical typing interrupts input. Never request an OS focus switch or retry uncertain actions.")
         if getattr(self, "transport", "messages") == "cdp":
             notes.append("CDP: entrada da página autorizada. Controles externos visíveis usam entrada vinculada à janela.")
             if getattr(self, "capture_route", None) == "cdp-page":
@@ -803,7 +867,11 @@ class WorkspaceDesktop(BaseDesktop):
         elif getattr(self, "transport", "messages") == "blender":
             notes.append("Managed application: independent window-local keyboard, click, hover and pointer paths. Use the current frame; application events are scoped to this project.")
         else:
-            notes.append("Transporte independente: controles acessíveis e mensagens da janela.")
+            if caps.get("coordinate_input") == "accessible_control_only":
+                notes.append("Use exact accessible page controls (#N). Raw Chromium pointer messages can steal "
+                             "focus. For a canvas or drag, use a managed browser with the user's permission.")
+            else:
+                notes.append("Transporte independente: controles acessíveis e mensagens da janela.")
         if getattr(self, "_native_drag_limited", False):
             notes.append("Esta superfície nativa WinUI não aceita arrastos por mensagens. Use controles acessíveis compatíveis; nenhum toque global será acionado automaticamente.")
         if getattr(self, "touch_unavailable", False):
@@ -881,7 +949,8 @@ class WorkspaceDesktop(BaseDesktop):
 
     def input_in_scope(self, point, foreground):
         if point is None:
-            if foreground == self.bind.hwnd or foreground == self.active_binding.hwnd:
+            # In exclusive mode typing on either display interrupts the batch.
+            if self._exclusive() or foreground == self.bind.hwnd or foreground == self.active_binding.hwnd:
                 return True
             if hasattr(self, "_scope_lock"):
                 try:
@@ -980,9 +1049,10 @@ class WorkspaceDesktop(BaseDesktop):
         if getattr(self, "detached", False):
             if self.transport not in ("messages", "cdp", "blender") or not separate_desktop(hwnd):
                 raise TouchInterrupted("A área de trabalho de teste mudou")
-        elif not fg or fg == hwnd or self.input_in_scope(None, fg) or self.input_in_scope(win32gui.GetCursorPos(), fg):
+        elif (not fg or (not self._exclusive() and (fg == hwnd or self.input_in_scope(None, fg)))
+              or self.input_in_scope(win32gui.GetCursorPos(), fg)):
             raise TouchInterrupted("Aguardando você sair da janela do agente")
-        if fg and window_pid(fg) == b.pid and win32gui.GetAncestor(fg, 3) == hwnd:
+        if fg and fg != hwnd and window_pid(fg) == b.pid and win32gui.GetAncestor(fg, 3) == hwnd:
             raise TouchInterrupted("Um diálogo da janela vinculada está em primeiro plano")
         if hasattr(self, "fence") and not hasattr(self, "_scope_lock") and self._dialog_visible():
             raise TouchInterrupted("Ação suspensa por um diálogo da janela vinculada.")
@@ -1000,6 +1070,11 @@ class WorkspaceDesktop(BaseDesktop):
             raise TargetUnavailable("The point lies outside the managed application's event surface.")
         if self._managed_input() is not None and getattr(self, "capture_route", None) == "cdp-page":
             raise TargetUnavailable("A coordenada está fora da página visível. Use um controle acessível da janela.")
+        if self._exclusive_chromium(hwnd):
+            from .browser_cdp import _renderer_rect
+
+            if not contains(_renderer_rect(hwnd), point):
+                raise TargetUnavailable("Foco exclusivo limitado ao conteúdo da página.")
         if not WindowsDesktop.point_on_target(hwnd, *point):
             raise TouchInterrupted("Janela encoberta. Ação interrompida.")
 
@@ -1012,10 +1087,19 @@ class WorkspaceDesktop(BaseDesktop):
 
     def input_capabilities(self):
         """The chosen safe route, without asserting an application's visual effect."""
+        from .background import shared_chromium_window
         from .transport_capabilities import input_capabilities
 
-        return input_capabilities(getattr(self, "transport", "messages"),
-                                  native_drag_limited=getattr(self, "_native_drag_limited", False))
+        transport = getattr(self, "transport", "messages")
+        result = input_capabilities(transport, native_drag_limited=getattr(self, "_native_drag_limited", False))
+        if (transport == "blender" and getattr(self.blender, "scene_enabled", False) is True
+                and self.active_binding.hwnd == self.bind.hwnd):
+            result["scene_creation"] = True
+        if self._exclusive():
+            result["focus_mode"] = "exclusive"
+        elif transport in ("messages", "touch") and shared_chromium_window(self.active_binding.hwnd):
+            result.update(coordinate_input="accessible_control_only", continuous_path="unavailable")
+        return result
 
     def _managed_input(self):
         if self.active_binding.hwnd != self.bind.hwnd:
@@ -1051,6 +1135,17 @@ class WorkspaceDesktop(BaseDesktop):
 
         return check
 
+    @_guarded
+    def add_scene(self, hwnd, primitives, abort_check):
+        self._guard(hwnd, None, abort_check)
+        if (self.transport != "blender" or self._managed_input() is not self.blender
+                or getattr(self.blender, "scene_enabled", False) is not True
+                or self.active_binding.hwnd != self.bind.hwnd):
+            raise TargetUnavailable("Scene creation is not authorized for this surface.")
+        result = self.blender.add_scene(primitives, abort_check=self._managed_abort(hwnd, abort_check))
+        self._guard(hwnd, None, abort_check)
+        return result
+
     def move_background(self, hwnd, x, y, abort_check=None):
         # A logical cursor move retains the old semantics unless a managed
         # browser can deliver a genuine, pointer-independent hover event.
@@ -1070,9 +1165,11 @@ class WorkspaceDesktop(BaseDesktop):
 
     @_guarded
     def stroke(self, hwnd, points, abort_check=None, *, delay=0.007):
-        if self._uses_touch():
-            return self._stroke(hwnd, points, abort_check, delay=delay)
         from . import background
+
+        if self._uses_touch():
+            background.refuse_chromium_pointer(hwnd)
+            return self._stroke(hwnd, points, abort_check, delay=delay)
 
         # Same scoped path and guard semantics as touch, without activating
         # the target or synthesising a physical mouse event.
@@ -1087,6 +1184,8 @@ class WorkspaceDesktop(BaseDesktop):
             self._guard(hwnd, None, abort_check)
             self.show_cursor(path[-1])
             return result
+        if not self._exclusive_chromium(hwnd):
+            background.refuse_chromium_pointer(hwnd)
         self.browser_keyboard = False
         for point in path:
             if abort_check and abort_check():
@@ -1099,7 +1198,7 @@ class WorkspaceDesktop(BaseDesktop):
 
         result = background.drag_background(
             hwnd, *path[0], *path[-1], lambda: self._guard(hwnd, None, abort_check),
-            on_sample=sample, path=path, delay=delay,
+            on_sample=sample, path=path, delay=delay, **({"exclusive": True} if self._exclusive_chromium(hwnd) else {}),
         )
         if result[0]:
             self._cursor = path[-1]
@@ -1189,6 +1288,30 @@ class WorkspaceDesktop(BaseDesktop):
     def click_background(self, hwnd, x, y, button="left", count=1, element=None, abort_check=None):
         from . import background
 
+        if self._exclusive_chromium(hwnd):
+            self._guard(hwnd, (x, y), abort_check)
+            result = background.click_background(
+                hwnd, x, y, button, count, element, lambda: self._guard(hwnd, (x, y), abort_check),
+                patterns=False, exclusive=True,
+            )
+            self._cursor = (x, y)
+            self._guard(hwnd, None, abort_check)
+            return result
+        if not self._managed_contains((x, y)) and background.shared_chromium_window(hwnd):
+            self._guard(hwnd, None, abort_check)
+            if not (contains(self._rect, (x, y)) and contains(self.active_binding.monitor, (x, y))):
+                raise TargetUnavailable("Controle fora da janela vinculada.")
+            self.browser_keyboard = False
+            if element is not None and button == "left" and count == 1:
+                used = background.click_chromium_control(
+                    hwnd, element, x, y, lambda: self._guard(hwnd, None, abort_check),
+                )
+                if used:
+                    self._cursor = (x, y)
+                    self._guard(hwnd, None, abort_check)
+                    return True, f"UIA {used}"
+            raise TargetUnavailable(background._CHROMIUM_POINTER_UNAVAILABLE)
+
         if (getattr(self, "requested_transport", "messages") == "auto" and not getattr(self, "_office", False)
                 and getattr(self, "blender", None) is None
                 and element is not None and button == "left" and count == 1
@@ -1243,6 +1366,8 @@ class WorkspaceDesktop(BaseDesktop):
             self._guard(hwnd, None, abort_check)
             self.show_cursor(path[-1])
             return result
+        if not self._exclusive_chromium(hwnd):
+            background.refuse_chromium_pointer(hwnd)
         self.browser_keyboard = False
         if self._uses_touch():
             return self._stroke(hwnd, path, abort_check)
@@ -1254,7 +1379,8 @@ class WorkspaceDesktop(BaseDesktop):
             self.show_cursor(point)
 
         result = background.drag_background(
-            hwnd, x1, y1, x2, y2, lambda: self._guard(hwnd, None, abort_check), on_sample=sample
+            hwnd, x1, y1, x2, y2, lambda: self._guard(hwnd, None, abort_check), on_sample=sample,
+            **({"exclusive": True} if self._exclusive_chromium(hwnd) else {}),
         )
         self._cursor = x2, y2
         self._guard(hwnd, None, abort_check)
