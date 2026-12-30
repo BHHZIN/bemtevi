@@ -38,6 +38,8 @@ def test_scoped_continuation_is_single_use_and_resets_periodically():
 def test_verified_metadata_never_renews_proof_or_supplies_an_implicit_token(monkeypatch):
     cache = ObservationDelta(allow_pinned_private=True)
     obs = replace(FakeDesktop().observe(), pinned=True, private=True)
+    # Use an exactly representable baseline so the 30-second boundary is deterministic.
+    monkeypatch.setattr("bemtevi.core.delta.time.monotonic", lambda: 100.0)
     cache.render(obs, "start", allow_continuation=True)
     original = cache._last.at
     monkeypatch.setattr("bemtevi.core.delta.time.monotonic", lambda: original + 29)
